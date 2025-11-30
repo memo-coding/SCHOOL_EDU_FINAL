@@ -10,7 +10,7 @@ const generateToken = (id) => {
 };
 
 const register = asyncHandler(async (req, res) => {
-  const { username, email, password, role, personal_info } = req.body;
+  const { username, email, password, personal_info } = req.body;
 
   const existingUser = await User.findOne({
     $or: [{ email }, { username }]
@@ -24,15 +24,11 @@ const register = asyncHandler(async (req, res) => {
     });
   }
 
-  const userRole = role && [ROLES.ADMIN, ROLES.TEACHER, ROLES.STUDENT].includes(role) 
-    ? role 
-    : ROLES.STUDENT;
-
   const user = await User.create({
     username,
     email,
     password,
-    role: userRole,
+    role: ROLES.STUDENT,
     personal_info
   });
 

@@ -42,8 +42,6 @@ const teacherSchema = new mongoose.Schema({
   toObject: { virtuals: true }
 });
 
-teacherSchema.index({ teacher_code: 1 });
-teacherSchema.index({ user_id: 1 });
 teacherSchema.index({ status: 1 });
 teacherSchema.index({ subjects: 1 });
 

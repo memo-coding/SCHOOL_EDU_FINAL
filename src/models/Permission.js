@@ -34,8 +34,6 @@ const permissionSchema = new mongoose.Schema({
   timestamps: true
 });
 
-permissionSchema.index({ role: 1 });
-
 permissionSchema.statics.getDefaultPermissions = function() {
   return [
     {

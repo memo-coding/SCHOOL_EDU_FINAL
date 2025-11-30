@@ -60,9 +60,7 @@ const studentSchema = new mongoose.Schema({
   toObject: { virtuals: true }
 });
 
-studentSchema.index({ student_code: 1 });
 studentSchema.index({ class_id: 1 });
-studentSchema.index({ user_id: 1 });
 studentSchema.index({ academic_status: 1 });
 studentSchema.index({ fee_status: 1 });
 

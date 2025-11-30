@@ -38,7 +38,6 @@ const subjectSchema = new mongoose.Schema({
   toObject: { virtuals: true }
 });
 
-subjectSchema.index({ subject_code: 1 });
 subjectSchema.index({ category: 1 });
 subjectSchema.index({ status: 1 });
 
