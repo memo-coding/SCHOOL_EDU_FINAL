@@ -1,0 +1,33 @@
+const express = require('express');
+const router = express.Router();
+
+const authRoutes = require('./authRoutes');
+const studentRoutes = require('./studentRoutes');
+const teacherRoutes = require('./teacherRoutes');
+const classRoutes = require('./classRoutes');
+const subjectRoutes = require('./subjectRoutes');
+const classSubjectRoutes = require('./classSubjectRoutes');
+const feeRoutes = require('./feeRoutes');
+const absenceRoutes = require('./absenceRoutes');
+
+router.use('/auth', authRoutes);
+router.use('/students', studentRoutes);
+router.use('/teachers', teacherRoutes);
+router.use('/classes', classRoutes);
+router.use('/subjects', subjectRoutes);
+router.use('/class-subjects', classSubjectRoutes);
+router.use('/fees', feeRoutes);
+router.use('/absences', absenceRoutes);
+
+router.get('/health', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'API is running',
+    data: {
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime()
+    }
+  });
+});
+
+module.exports = router;
