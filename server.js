@@ -33,6 +33,7 @@ app.get('/', (req, res) => {
       documentation: '/api/health',
       endpoints: {
         auth: '/api/auth',
+        users: '/api/users',
         students: '/api/students',
         teachers: '/api/teachers',
         classes: '/api/classes',

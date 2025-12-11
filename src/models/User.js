@@ -25,9 +25,8 @@ const personalInfoSchema = new mongoose.Schema({
   last_name: { type: String, required: true, trim: true },
   phones: [phoneSchema],
   addresses: [addressSchema],
-  birth_date: { type: Date },
   gender: { type: String, enum: ['male', 'female'] },
-  national_id: { type: String, trim: true },
+  national_id: { type: String, trim: true },      
   emergency_contact: emergencyContactSchema
 }, { _id: false });
 

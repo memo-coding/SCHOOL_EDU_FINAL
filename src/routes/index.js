@@ -9,8 +9,10 @@ const subjectRoutes = require('./subjectRoutes');
 const classSubjectRoutes = require('./classSubjectRoutes');
 const feeRoutes = require('./feeRoutes');
 const absenceRoutes = require('./absenceRoutes');
+const userRoutes = require('./userRoutes');
 
 router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
 router.use('/students', studentRoutes);
 router.use('/teachers', teacherRoutes);
 router.use('/classes', classRoutes);
