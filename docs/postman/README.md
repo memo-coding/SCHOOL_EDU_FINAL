@@ -15,7 +15,7 @@ This README provides instructions on how to use the Postman collection for the S
 3. **Set Up Environment Variables**:
    - Create a new environment in Postman by clicking on the gear icon in the top right corner and selecting "Manage Environments".
    - Add the following variables:
-     - `baseUrl`: The base URL for your API (e.g., `http://localhost:5000`).
+     - `baseUrl`: The base URL for your API (e.g., `http://localhost:5001`).
      - `jwtToken`: This will hold the JWT token for authentication after logging in.
 
 ## Authentication

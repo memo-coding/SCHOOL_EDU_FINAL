@@ -8,7 +8,7 @@ const initializeData = async () => {
     await Permission.initializePermissions();
 
     const superAdminExists = await User.findOne({ role: ROLES.SUPER_ADMIN });
-    
+
     if (!superAdminExists) {
       const superAdmin = await User.create({
         username: 'superadmin',
@@ -25,6 +25,16 @@ const initializeData = async () => {
       console.log('Super Admin created:', superAdmin.email);
     } else {
       console.log('Super Admin already exists');
+    }
+
+    // Migration: Fix ClassSubject status
+    console.log('Checking for ClassSubjects with missing status...');
+    const result = await ClassSubject.updateMany(
+      { $or: [{ status: { $exists: false } }, { status: null }, { status: '' }] },
+      { $set: { status: 'active' } }
+    );
+    if (result.modifiedCount > 0) {
+      console.log(`Fixed status for ${result.modifiedCount} ClassSubjects`);
     }
 
     console.log('Default data initialization complete');
@@ -183,7 +193,7 @@ const seedDemoData = async () => {
     await classes[0].updateStudentCount();
 
     const superAdmin = await User.findOne({ role: ROLES.SUPER_ADMIN });
-    
+
     await Fee.insertMany([
       {
         student_id: student1._id,

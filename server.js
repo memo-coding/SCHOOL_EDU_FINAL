@@ -58,14 +58,14 @@ app.use((req, res) => {
 
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
 
 const startServer = async () => {
   try {
     await connectDB();
-    
+
     await initializeData();
-    
+
     if (process.env.SEED_DEMO_DATA === 'true') {
       await seedDemoData();
     }

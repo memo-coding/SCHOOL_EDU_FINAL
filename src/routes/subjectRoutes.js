@@ -5,7 +5,8 @@ const {
   getSubject,
   createSubject,
   updateSubject,
-  deleteSubject
+  deleteSubject,
+  getSubjectsWithStudents
 } = require('../controllers/subjectController');
 const { protect, checkPermission } = require('../middleware/auth');
 const { subjectValidators, mongoIdValidator, paginationValidator } = require('../middleware/validators');
@@ -13,6 +14,7 @@ const { subjectValidators, mongoIdValidator, paginationValidator } = require('..
 router.use(protect);
 
 router.get('/', checkPermission('subjects', 'read'), paginationValidator, getSubjects);
+router.get('/with-students', checkPermission('subjects', 'read'), paginationValidator, getSubjectsWithStudents);
 router.get('/:id', checkPermission('subjects', 'read'), mongoIdValidator, getSubject);
 router.post('/', checkPermission('subjects', 'create'), subjectValidators.create, createSubject);
 router.put('/:id', checkPermission('subjects', 'update'), subjectValidators.update, updateSubject);

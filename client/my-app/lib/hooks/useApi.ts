@@ -7,10 +7,10 @@ import {
   UseMutationOptions,
 } from '@tanstack/react-query';
 
-// الـ Base URL بتاع الـ API (غيّره حسب مشروعك)
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+// API Base URL
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
 
-// دالة fetch عامة مع معالجة الأخطاء العربي
+// Generic fetcher function
 async function fetcher<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${endpoint}`, {
     headers: {
@@ -22,52 +22,61 @@ async function fetcher<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw new Error(error.message || `خطأ ${res.status}`);
+    throw new Error(error.message || `Error ${res.status}`);
   }
 
   return res.json();
 }
 
-// الهوك السحري اللي هتستخدمه في كل المشروع
-function useApi<TData = unknown, TError = Error, TVariables = void>(
-  key: string | any[],
+// Hook for fetching data (GET)
+export function useApiQuery<TData = unknown, TError = Error>(
+  key: string | unknown[],
   endpoint: string,
-  options?: {
-    query?: UseQueryOptions<TData, TError>;
-    mutation?: UseMutationOptions<TData, TError, TVariables>;
-    method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
-  }
+  options?: UseQueryOptions<TData, TError>
+) {
+  return useQuery<TData, TError>({
+    queryKey: Array.isArray(key) ? key : [key],
+    queryFn: () => fetcher<TData>(endpoint),
+    staleTime: 1000 * 60 * 5, // 5 minutes default cache
+    ...options,
+  });
+}
+
+// Hook for modifying data (POST, PUT, DELETE, PATCH)
+export function useApiMutation<TData = unknown, TError = Error, TVariables = void>(
+  key: string | unknown[],
+  endpoint: string,
+  method: 'POST' | 'PUT' | 'DELETE' | 'PATCH' = 'POST',
+  options?: UseMutationOptions<TData, TError, TVariables>
 ) {
   const queryClient = useQueryClient();
-  const method = options?.method || 'GET';
 
-  // GET Request → useQuery
-  if (method === 'GET') {
-    return useQuery<TData, TError>({
-      queryKey: Array.isArray(key) ? key : [key],
-      queryFn: () => fetcher<TData>(endpoint),
-      staleTime: 1000 * 60 * 5, // 5 دقايق كاش افتراضي
-      ...options?.query,
-    });
-  }
-
-  // POST / PUT / DELETE / PATCH → useMutation
   return useMutation<TData, TError, TVariables>({
     mutationFn: (variables) =>
       fetcher<TData>(endpoint, {
         method,
-        body: JSON.stringify(variables),
+        body: variables ? JSON.stringify(variables) : undefined,
       }),
-    onSuccess: () => {
-      // تحديث أي كويري فيها نفس الكلمة المفتاحية تلقائياً
+    onSuccess: (data, variables, context) => {
+      // Invalidate queries based on the key
       if (Array.isArray(key)) {
         queryClient.invalidateQueries({ queryKey: key.slice(0, 1) });
       } else {
         queryClient.invalidateQueries({ queryKey: [key.split('/')[0]] });
       }
+
+      (options?.onSuccess as any)?.(data, variables, context);
     },
-    ...options?.mutation,
+    ...options,
   });
 }
+
+// Backward compatibility (deprecated) - DO NOT USE IN NEW CODE
+// This is kept only if there are existing import references, but since we are fixing errors, 
+// we should prefer the split hooks. The original default export implementation was broken.
+const useApi = {
+  query: useApiQuery,
+  mutation: useApiMutation
+};
 
 export default useApi;

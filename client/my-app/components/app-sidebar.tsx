@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { LayoutDashboard, Users, GraduationCap, School, BookOpen, Calendar, Settings } from "lucide-react"
+import { LayoutDashboard, Users, GraduationCap, School, BookOpen, Calendar, Settings, UserCheck } from "lucide-react"
 
 const sidebarItems = [
     {
@@ -35,6 +35,11 @@ const sidebarItems = [
         title: "Schedule",
         href: "/dashboard/schedule",
         icon: Calendar,
+    },
+    {
+        title: "Attendance",
+        href: "/dashboard/attendance",
+        icon: UserCheck,
     },
     {
         title: "Settings",

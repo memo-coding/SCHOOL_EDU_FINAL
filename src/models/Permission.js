@@ -34,7 +34,7 @@ const permissionSchema = new mongoose.Schema({
   timestamps: true
 });
 
-permissionSchema.statics.getDefaultPermissions = function() {
+permissionSchema.statics.getDefaultPermissions = function () {
   return [
     {
       role: 'super_admin',
@@ -89,7 +89,7 @@ permissionSchema.statics.getDefaultPermissions = function() {
       description: 'View own data only',
       permissions: {
         users: { create: false, read: false, update: false, delete: false },
-        students: { create: false, read: false, update: false, delete: false },
+        students: { create: false, read: true, update: false, delete: false },
         teachers: { create: false, read: true, update: false, delete: false },
         classes: { create: false, read: true, update: false, delete: false },
         subjects: { create: false, read: true, update: false, delete: false },
@@ -103,9 +103,9 @@ permissionSchema.statics.getDefaultPermissions = function() {
   ];
 };
 
-permissionSchema.statics.initializePermissions = async function() {
+permissionSchema.statics.initializePermissions = async function () {
   const defaultPermissions = this.getDefaultPermissions();
-  
+
   for (const perm of defaultPermissions) {
     await this.findOneAndUpdate(
       { role: perm.role },
@@ -113,7 +113,7 @@ permissionSchema.statics.initializePermissions = async function() {
       { upsert: true, new: true }
     );
   }
-  
+
   console.log('Default permissions initialized');
 };
 

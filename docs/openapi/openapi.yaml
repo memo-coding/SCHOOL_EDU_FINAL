@@ -4,7 +4,7 @@ info:
   description: API documentation for the School Management System backend.
   version: 1.0.0
 servers:
-  - url: http://localhost:5000/api
+  - url: http://localhost:5001/api
     description: Development server
 paths:
   /auth/register:

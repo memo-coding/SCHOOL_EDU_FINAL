@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { User, Student, Class, Absence, Fee, ClassSubject } = require('../models');
+const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION, ROLES } = require('../config/constants');
 
@@ -8,27 +8,94 @@ const getStudents = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
-  
+  const mongoFilter = {};
+
   if (req.query.class_id) {
-    filter.class_id = req.query.class_id;
+    mongoFilter.class_id = new mongoose.Types.ObjectId(req.query.class_id);
   }
   if (req.query.academic_status) {
-    filter.academic_status = req.query.academic_status;
+    mongoFilter.academic_status = req.query.academic_status;
   }
   if (req.query.fee_status) {
-    filter.fee_status = req.query.fee_status;
+    mongoFilter.fee_status = req.query.fee_status;
   }
 
+  if (req.user.role === ROLES.STUDENT) {
+    mongoFilter.user_id = new mongoose.Types.ObjectId(req.user._id);
+  }
+
+  const pipeline = [
+    { $match: mongoFilter },
+    { $sort: { createdAt: -1 } },
+    { $skip: skip },
+    { $limit: limit },
+    // Join with users
+    {
+      $lookup: {
+        from: 'users',
+        localField: 'user_id',
+        foreignField: '_id',
+        as: 'user_id'
+      }
+    },
+    { $unwind: '$user_id' },
+    // Join with classes
+    {
+      $lookup: {
+        from: 'classes',
+        localField: 'class_id',
+        foreignField: '_id',
+        as: 'class_id'
+      }
+    },
+    { $unwind: '$class_id' },
+    // Join with absences to count approved ones
+    {
+      $lookup: {
+        from: 'absences',
+        let: { studentId: '$_id' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$student_id', '$$studentId'] },
+                  { $eq: ['$status', 'approved'] }
+                ]
+              }
+            }
+          },
+          { $count: 'count' }
+        ],
+        as: 'absence_count'
+      }
+    },
+    {
+      $addFields: {
+        total_absences: {
+          $ifNull: [{ $arrayElemAt: ['$absence_count.count', 0] }, 0]
+        }
+      }
+    },
+    // Clean up temporary fields
+    { $project: { absence_count: 0 } },
+    // Project user_id fields to match populate behavior
+    {
+      $project: {
+        'user_id.password': 0,
+        'user_id.otp': 0,
+        'user_id.otp_expires': 0,
+        'user_id.refresh_token': 0
+      }
+    }
+  ];
+
   const [students, total] = await Promise.all([
-    Student.find(filter)
-      .populate('user_id', 'username email personal_info is_active')
-      .populate('class_id', 'class_name grade section academic_year')
-      .skip(skip)
-      .limit(limit)
-      .sort({ createdAt: -1 }),
-    Student.countDocuments(filter)
+    Student.aggregate(pipeline),
+    Student.countDocuments(mongoFilter)
   ]);
+
+  console.log(`[DEBUG] getStudents (Aggregation): Found ${students.length} students out of ${total} total`);
 
   res.status(200).json({
     success: true,
@@ -80,14 +147,35 @@ const getStudentDetails = asyncHandler(async (req, res) => {
     });
   }
 
-  const classSubjects = await ClassSubject.find({ 
-    class_id: student.class_id._id,
-    status: 'active'
+  const studentSubjects = await StudentSubject.find({
+    student_id: studentId,
+    status: 'enrolled'
   })
-    .populate('subject_id', 'subject_name subject_code credits')
-    .populate('teachers.teacher_id', 'teacher_code');
+    .populate({
+      path: 'class_subject_id',
+      populate: {
+        path: 'subject_id',
+        select: 'subject_name subject_code credits'
+      }
+    })
+    .populate({
+      path: 'class_subject_id',
+      populate: {
+        path: 'teachers.teacher_id',
+        select: 'teacher_code'
+      }
+    });
 
-  const absenceCount = await Absence.countDocuments({ 
+  const subjects = studentSubjects
+    .filter(ss => ss.class_subject_id && ss.class_subject_id.subject_id)
+    .map(ss => ({
+      _id: ss.class_subject_id._id,
+      subject_id: ss.class_subject_id.subject_id,
+      teachers: ss.class_subject_id.teachers,
+      status: ss.status
+    }));
+
+  const absenceCount = await Absence.countDocuments({
     student_id: studentId,
     status: 'approved'
   });
@@ -105,7 +193,7 @@ const getStudentDetails = asyncHandler(async (req, res) => {
     message: 'Student details retrieved successfully',
     data: {
       student,
-      subjects: classSubjects,
+      subjects: subjects,
       attendance: {
         total_absences: absenceCount,
         by_subject: absenceBySubject
@@ -236,7 +324,7 @@ const updateStudent = asyncHandler(async (req, res) => {
 
 const deleteStudent = asyncHandler(async (req, res) => {
   const student = await Student.findById(req.params.id);
-  
+
   if (!student) {
     return res.status(404).json({
       success: false,

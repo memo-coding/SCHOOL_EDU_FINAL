@@ -20,4 +20,8 @@ router.post('/', checkPermission('students', 'create'), studentValidators.create
 router.put('/:id', checkPermission('students', 'update'), studentValidators.update, updateStudent);
 router.delete('/:id', checkPermission('students', 'delete'), mongoIdValidator, deleteStudent);
 
+const studentSubjectRoutes = require('./studentSubjectRoutes');
+
+router.use('/:studentId/subjects', studentSubjectRoutes);
+
 module.exports = router;

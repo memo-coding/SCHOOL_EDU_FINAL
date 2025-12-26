@@ -4,6 +4,7 @@ const Teacher = require('./Teacher');
 const Class = require('./Class');
 const Subject = require('./Subject');
 const ClassSubject = require('./ClassSubject');
+const StudentSubject = require('./StudentSubject');
 const Absence = require('./Absence');
 const Fee = require('./Fee');
 const Permission = require('./Permission');
@@ -17,5 +18,6 @@ module.exports = {
   ClassSubject,
   Absence,
   Fee,
-  Permission
+  Permission,
+  StudentSubject
 };

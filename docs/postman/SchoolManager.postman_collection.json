@@ -7,10 +7,22 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:5000" },
-    { "key": "token", "value": "" },
-    { "key": "id", "value": "" },
-    { "key": "student_id", "value": "" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5001"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "id",
+      "value": ""
+    },
+    {
+      "key": "student_id",
+      "value": ""
+    }
   ],
   "item": [
     {
@@ -21,7 +33,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -29,8 +44,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/register",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "register"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
             }
           },
           "response": []
@@ -40,7 +61,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -48,8 +72,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "login"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
             }
           },
           "response": []
@@ -66,8 +96,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/auth/me",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "auth", "me"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
             }
           },
           "response": []
@@ -89,8 +125,13 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/students",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "students"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students"
+              ]
             }
           },
           "response": []
@@ -107,8 +148,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/students/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "students", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -118,7 +165,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -126,8 +176,13 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/students",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "students"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students"
+              ]
             }
           },
           "response": []
@@ -137,7 +192,10 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -145,8 +203,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/students/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "students", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -158,8 +222,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/students/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "students", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -181,8 +251,13 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/teachers",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "teachers"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "teachers"
+              ]
             }
           },
           "response": []
@@ -199,8 +274,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/teachers/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "teachers", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "teachers",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -210,7 +291,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -218,8 +302,13 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/teachers",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "teachers"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "teachers"
+              ]
             }
           },
           "response": []
@@ -229,7 +318,10 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -237,8 +329,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/teachers/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "teachers", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "teachers",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -260,8 +358,13 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/classes",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "classes"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "classes"
+              ]
             }
           },
           "response": []
@@ -278,8 +381,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/classes/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "classes", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "classes",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -289,7 +398,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -297,8 +409,13 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/classes",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "classes"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "classes"
+              ]
             }
           },
           "response": []
@@ -308,7 +425,10 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -316,8 +436,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/classes/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "classes", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "classes",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -339,8 +465,13 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/subjects",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "subjects"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subjects"
+              ]
             }
           },
           "response": []
@@ -357,8 +488,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/subjects/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "subjects", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subjects",
+                "{{id}}"
+              ]
             }
           },
           "response": []
@@ -368,7 +505,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -376,8 +516,13 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/subjects",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "subjects"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subjects"
+              ]
             }
           },
           "response": []
@@ -399,8 +544,13 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/fees",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "fees"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "fees"
+              ]
             }
           },
           "response": []
@@ -417,8 +567,15 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/fees/student/{{student_id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "fees", "student", "{{student_id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "fees",
+                "student",
+                "{{student_id}}"
+              ]
             }
           },
           "response": []
@@ -428,7 +585,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -436,8 +596,13 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/fees",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "fees"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "fees"
+              ]
             }
           },
           "response": []
@@ -447,7 +612,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -455,8 +623,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/fees/payment",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "fees", "payment"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "fees",
+                "payment"
+              ]
             }
           },
           "response": []
@@ -478,8 +652,13 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/absences",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "absences"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "absences"
+              ]
             }
           },
           "response": []
@@ -489,7 +668,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -497,8 +679,13 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/absences",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "absences"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "absences"
+              ]
             }
           },
           "response": []
@@ -508,7 +695,10 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -516,8 +706,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/absences/{{id}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "absences", "{{id}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "absences",
+                "{{id}}"
+              ]
             }
           },
           "response": []

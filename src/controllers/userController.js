@@ -17,6 +17,43 @@ exports.getAllUsers = async (req, res, next) => {
     }
 };
 
+// @desc    Create new user
+// @route   POST /api/users
+// @access  Private
+exports.createUser = async (req, res, next) => {
+    try {
+        const { username, email, password, role, personal_info } = req.body;
+
+        // Check if user already exists
+        const existingUser = await User.findOne({ $or: [{ email }, { username }] });
+        if (existingUser) {
+            return res.status(400).json({
+                success: false,
+                message: 'User with this email or username already exists'
+            });
+        }
+
+        // Create user
+        const user = await User.create({
+            username,
+            email,
+            password,
+            role: role || 'student',
+            personal_info
+        });
+
+        // Return user without password
+        const userResponse = await User.findById(user._id).select('-password');
+
+        res.status(201).json({
+            success: true,
+            data: userResponse
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 // @desc    Update user
 // @route   PUT /api/users/:id
 // @access  Private

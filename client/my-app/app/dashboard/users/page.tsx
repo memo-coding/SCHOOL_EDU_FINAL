@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
 
-import { MoreHorizontal, Pencil, Trash, AlertCircle, ChevronDown, Check, Users, GraduationCap, School, ShieldAlert } from "lucide-react"
+import { MoreHorizontal, Pencil, Trash, AlertCircle, ChevronDown, Check, Users, GraduationCap, School, ShieldAlert, Plus, BookOpen, Settings, X } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
@@ -57,6 +57,20 @@ interface PersonalInfo {
     addresses: Address[]
 }
 
+interface Subject {
+    subject_id: {
+        _id: string
+        subject_name: string
+        subject_code: string
+        credits: number
+    }
+    status: string
+}
+
+interface StudentSubjects {
+    [userId: string]: Subject[]
+}
+
 interface User {
     _id: string
     username: string
@@ -73,9 +87,26 @@ export default function UsersPage() {
 
     const [editingUser, setEditingUser] = useState<User | null>(null)
     const [deletingUserId, setDeletingUserId] = useState<string | null>(null)
+    const [isCreating, setIsCreating] = useState(false)
 
-    // Form state for editing
+    // Form state for editing/creating
     const [formData, setFormData] = useState<Partial<User>>({})
+    const [createPassword, setCreatePassword] = useState("")
+
+    // Subjects state for students
+    const [studentSubjects, setStudentSubjects] = useState<StudentSubjects>({})
+    const [loadingSubjects, setLoadingSubjects] = useState<Set<string>>(new Set())
+
+    // Subject management state
+    const [managingSubjectsFor, setManagingSubjectsFor] = useState<{
+        userId: string
+        studentId: string
+        classId: string
+        className: string
+    } | null>(null)
+    const [availableSubjects, setAvailableSubjects] = useState<any[]>([])
+    const [classSubjectsForManagement, setClassSubjectsForManagement] = useState<any[]>([])
+    const [loadingManagement, setLoadingManagement] = useState(false)
 
     // Filter state
     type FilterKey = 'username' | 'email' | 'role' | 'fullName' | 'phone' | 'address'
@@ -203,6 +234,22 @@ export default function UsersPage() {
         fetchUsers()
     }, [router])
 
+    const handleCreateClick = () => {
+        setIsCreating(true)
+        setCreatePassword("")
+        setFormData({
+            username: "",
+            email: "",
+            role: "student",
+            personal_info: {
+                first_name: "",
+                last_name: "",
+                phones: [],
+                addresses: []
+            }
+        })
+    }
+
     const handleUpdateClick = (user: User) => {
         setEditingUser(user)
         setFormData(JSON.parse(JSON.stringify(user))) // Deep copy to avoid reference issues
@@ -210,6 +257,48 @@ export default function UsersPage() {
 
     const handleDeleteClick = (userId: string) => {
         setDeletingUserId(userId)
+    }
+
+    const handleSaveCreate = async () => {
+        try {
+            const token = localStorage.getItem("token")
+            const response = await fetch('/api/users', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    username: formData.username,
+                    email: formData.email,
+                    password: createPassword,
+                    role: formData.role,
+                    personal_info: formData.personal_info
+                })
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => null)
+                console.error("Create failed:", response.status, errorData)
+                throw new Error(errorData?.message || `Failed to create user: ${response.status} ${response.statusText}`)
+            }
+
+            const result = await response.json()
+            if (result.success) {
+                // Refresh users list
+                const refreshResponse = await fetch("/api/users", {
+                    headers: { Authorization: `Bearer ${token}` },
+                })
+                const refreshResult = await refreshResponse.json()
+                if (refreshResult.success && Array.isArray(refreshResult.data)) {
+                    setUsers(refreshResult.data)
+                }
+                setIsCreating(false)
+            }
+        } catch (error) {
+            console.error(error)
+            setError(error instanceof Error ? error.message : "Failed to create user")
+        }
     }
 
     const handleConfirmDelete = async () => {
@@ -279,6 +368,218 @@ export default function UsersPage() {
         }))
     }
 
+    // Fetch subjects for a student user
+    const fetchStudentSubjects = async (userId: string) => {
+        // Skip if already loaded or currently loading
+        if (studentSubjects[userId] || loadingSubjects.has(userId)) {
+            return
+        }
+
+        try {
+            setLoadingSubjects(prev => new Set(prev).add(userId))
+            const token = localStorage.getItem("token")
+
+            // First, get all students to find the student record for this user
+            const studentResponse = await fetch("/api/students?limit=1000", {
+                headers: { Authorization: `Bearer ${token}` }
+            })
+
+            if (!studentResponse.ok) {
+                throw new Error("Failed to fetch students")
+            }
+
+            const studentResult = await studentResponse.json()
+
+            if (studentResult.success && studentResult.data?.students) {
+                // Find the student record matching this user ID
+                const student = studentResult.data.students.find(
+                    (s: any) => s.user_id._id === userId || s.user_id === userId
+                )
+
+                if (student) {
+                    // Fetch detailed student info with subjects
+                    const detailsResponse = await fetch(
+                        `/api/students/${student._id}/details`,
+                        { headers: { Authorization: `Bearer ${token}` } }
+                    )
+
+                    if (!detailsResponse.ok) {
+                        throw new Error("Failed to fetch student details")
+                    }
+
+                    const detailsResult = await detailsResponse.json()
+
+                    if (detailsResult.success && detailsResult.data.subjects) {
+                        setStudentSubjects(prev => ({
+                            ...prev,
+                            [userId]: detailsResult.data.subjects
+                        }))
+                    } else {
+                        // No subjects found
+                        setStudentSubjects(prev => ({ ...prev, [userId]: [] }))
+                    }
+                } else {
+                    // User is a student but no student record found
+                    setStudentSubjects(prev => ({ ...prev, [userId]: [] }))
+                }
+            } else {
+                setStudentSubjects(prev => ({ ...prev, [userId]: [] }))
+            }
+        } catch (error) {
+            console.error('Failed to fetch student subjects:', error)
+            setStudentSubjects(prev => ({ ...prev, [userId]: [] }))
+        } finally {
+            setLoadingSubjects(prev => {
+                const next = new Set(prev)
+                next.delete(userId)
+                return next
+            })
+        }
+    }
+
+    // Subject management functions
+    const fetchAvailableSubjects = async () => {
+        try {
+            const token = localStorage.getItem("token")
+            const response = await fetch("/api/subjects?limit=1000", {
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            const result = await response.json()
+            if (result.success && result.data?.subjects) {
+                setAvailableSubjects(result.data.subjects)
+            }
+        } catch (error) {
+            console.error('Failed to fetch available subjects:', error)
+        }
+    }
+
+    const fetchClassSubjectsForManagement = async (classId: string) => {
+        try {
+            const token = localStorage.getItem("token")
+            const response = await fetch(`/api/class-subjects?class_id=${classId}&limit=1000`, {
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            const result = await response.json()
+            if (result.success && result.data?.class_subjects) {
+                setClassSubjectsForManagement(result.data.class_subjects)
+            }
+        } catch (error) {
+            console.error('Failed to fetch class subjects:', error)
+        }
+    }
+
+    const handleManageSubjects = async (userId: string) => {
+        try {
+            const token = localStorage.getItem("token")
+
+            // Get student record to find their class
+            const studentResponse = await fetch("/api/students?limit=1000", {
+                headers: { Authorization: `Bearer ${token}` }
+            })
+            const studentResult = await studentResponse.json()
+
+            if (studentResult.success && studentResult.data?.students) {
+                const student = studentResult.data.students.find(
+                    (s: any) => s.user_id._id === userId || s.user_id === userId
+                )
+
+                if (!student || !student.class_id) {
+                    setError("Student has no assigned class")
+                    return
+                }
+
+                const classId = student.class_id._id || student.class_id
+                const className = student.class_id.class_name || "Class"
+
+                // Set dialog state
+                setManagingSubjectsFor({
+                    userId,
+                    studentId: student._id,
+                    classId,
+                    className
+                })
+
+                // Fetch available subjects and class subjects
+                await Promise.all([
+                    fetchAvailableSubjects(),
+                    fetchClassSubjectsForManagement(classId)
+                ])
+            }
+        } catch (error) {
+            console.error('Failed to open subject management:', error)
+            setError(error instanceof Error ? error.message : "Failed to open subject management")
+        }
+    }
+
+    const handleAddSubject = async (subjectId: string) => {
+        if (!managingSubjectsFor) return
+
+        setLoadingManagement(true)
+        try {
+            const token = localStorage.getItem("token")
+            const response = await fetch('/api/class-subjects', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    class_id: managingSubjectsFor.classId,
+                    subject_id: subjectId
+                })
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => null)
+                throw new Error(errorData?.message || "Failed to add subject")
+            }
+
+            // Refresh class subjects and invalidate student subjects cache
+            await fetchClassSubjectsForManagement(managingSubjectsFor.classId)
+            setStudentSubjects(prev => {
+                const next = { ...prev }
+                delete next[managingSubjectsFor.userId]
+                return next
+            })
+        } catch (error) {
+            console.error(error)
+            setError(error instanceof Error ? error.message : "Failed to add subject")
+        } finally {
+            setLoadingManagement(false)
+        }
+    }
+
+    const handleRemoveSubject = async (classSubjectId: string) => {
+        if (!managingSubjectsFor) return
+
+        setLoadingManagement(false)
+        try {
+            const token = localStorage.getItem("token")
+            const response = await fetch(`/api/class-subjects/${classSubjectId}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` }
+            })
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => null)
+                throw new Error(errorData?.message || "Failed to remove subject")
+            }
+
+            // Refresh class subjects and invalidate student subjects cache
+            await fetchClassSubjectsForManagement(managingSubjectsFor.classId)
+            setStudentSubjects(prev => {
+                const next = { ...prev }
+                delete next[managingSubjectsFor.userId]
+                return next
+            })
+        } catch (error) {
+            console.error(error)
+            setError(error instanceof Error ? error.message : "Failed to remove subject")
+        } finally {
+            setLoadingManagement(false)
+        }
+    }
+
     const columns: ColumnDef<User>[] = useMemo(() => [
         {
             accessorKey: "username",
@@ -298,8 +599,10 @@ export default function UsersPage() {
             id: "full_name",
             header: "Full Name",
             cell: ({ row }) => {
-                const { first_name, last_name } = row.original.personal_info
-                return <div>{`${first_name} ${last_name}`}</div>
+                const personaInfo = row.original.personal_info
+                if (!personaInfo) return <div>N/A</div>
+                const { first_name, last_name } = personaInfo
+                return <div>{`${first_name || ''} ${last_name || ''}`}</div>
             },
         },
         {
@@ -458,7 +761,13 @@ export default function UsersPage() {
 
     return (
         <div className="p-6">
-            <h1 className="text-2xl font-bold mb-6">Users Dashboard</h1>
+            <div className="flex justify-between items-center mb-6">
+                <h1 className="text-2xl font-bold">Users Dashboard</h1>
+                <Button onClick={handleCreateClick}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create User
+                </Button>
+            </div>
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
                 <Card>
@@ -536,6 +845,93 @@ export default function UsersPage() {
             )}
 
             <DataTable columns={columns} data={filteredUsers} />
+
+            {/* Create Dialog */}
+            <Dialog open={isCreating} onOpenChange={(open) => !open && setIsCreating(false)}>
+                <DialogContent className="max-h-[80vh] overflow-y-auto max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Create New User</DialogTitle>
+                        <DialogDescription>
+                            Add a new user to the system.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="grid gap-2">
+                                <Label htmlFor="create_username">Username *</Label>
+                                <Input
+                                    id="create_username"
+                                    value={formData.username || ""}
+                                    onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="create_email">Email *</Label>
+                                <Input
+                                    id="create_email"
+                                    type="email"
+                                    value={formData.email || ""}
+                                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="grid gap-2">
+                                <Label htmlFor="create_password">Password *</Label>
+                                <Input
+                                    id="create_password"
+                                    type="password"
+                                    value={createPassword}
+                                    onChange={(e) => setCreatePassword(e.target.value)}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label>Role *</Label>
+                                <select
+                                    className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                                    value={formData.role || ""}
+                                    onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                                >
+                                    <option value="student">Student</option>
+                                    <option value="teacher">Teacher</option>
+                                    <option value="admin">Admin</option>
+                                    <option value="super_admin">Super Admin</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="grid gap-2">
+                                <Label htmlFor="create_first_name">First Name</Label>
+                                <Input
+                                    id="create_first_name"
+                                    value={formData.personal_info?.first_name || ""}
+                                    onChange={(e) => setFormData({
+                                        ...formData,
+                                        personal_info: { ...formData.personal_info!, first_name: e.target.value }
+                                    })}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="create_last_name">Last Name</Label>
+                                <Input
+                                    id="create_last_name"
+                                    value={formData.personal_info?.last_name || ""}
+                                    onChange={(e) => setFormData({
+                                        ...formData,
+                                        personal_info: { ...formData.personal_info!, last_name: e.target.value }
+                                    })}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
+                        <Button onClick={handleSaveCreate}>Create User</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Update Dialog */}
             <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
@@ -762,6 +1158,107 @@ export default function UsersPage() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+            {/* Subject Management Dialog */}
+            <Dialog open={!!managingSubjectsFor} onOpenChange={(open) => !open && setManagingSubjectsFor(null)}>
+                <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Manage Subjects for {managingSubjectsFor?.className}</DialogTitle>
+                        <DialogDescription>
+                            <Alert className="mt-2">
+                                <AlertCircle className="h-4 w-4" />
+                                <AlertDescription>
+                                    <strong>Note:</strong> Changes will affect all students in this class
+                                </AlertDescription>
+                            </Alert>
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4">
+                        {/* Current Subjects */}
+                        <div>
+                            <h3 className="text-sm font-medium mb-3">Current Subjects</h3>
+                            {classSubjectsForManagement.length === 0 ? (
+                                <div className="text-sm text-muted-foreground text-center py-4 border rounded-md">
+                                    No subjects assigned to this class
+                                </div>
+                            ) : (
+                                <div className="space-y-2">
+                                    {classSubjectsForManagement.map((classSubject) => (
+                                        <div
+                                            key={classSubject._id}
+                                            className="flex items-center justify-between p-3 border rounded-md hover:bg-muted/50"
+                                        >
+                                            <div className="flex-1">
+                                                <div className="font-medium">
+                                                    {classSubject.subject_id.subject_name}
+                                                </div>
+                                                <div className="text-sm text-muted-foreground">
+                                                    {classSubject.subject_id.subject_code} • {classSubject.subject_id.credits} credits
+                                                </div>
+                                            </div>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                onClick={() => handleRemoveSubject(classSubject._id)}
+                                                disabled={loadingManagement}
+                                            >
+                                                <X className="h-4 w-4 text-red-500" />
+                                                <span className="sr-only">Remove</span>
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Add Subject */}
+                        <div>
+                            <h3 className="text-sm font-medium mb-3">Add Subject</h3>
+                            <div className="flex gap-2">
+                                <select
+                                    className="flex-1 h-10 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                    onChange={(e) => {
+                                        if (e.target.value) {
+                                            handleAddSubject(e.target.value)
+                                            e.target.value = ""
+                                        }
+                                    }}
+                                    disabled={loadingManagement}
+                                >
+                                    <option value="">Select a subject to add...</option>
+                                    {availableSubjects
+                                        .filter(subject =>
+                                            !classSubjectsForManagement.some(
+                                                cs => cs.subject_id._id === subject._id
+                                            )
+                                        )
+                                        .map(subject => (
+                                            <option key={subject._id} value={subject._id}>
+                                                {subject.subject_name} ({subject.subject_code})
+                                            </option>
+                                        ))
+                                    }
+                                </select>
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-2">
+                                Select a subject from the dropdown to add it to this class
+                            </p>
+                        </div>
+
+                        {loadingManagement && (
+                            <div className="flex items-center justify-center py-4">
+                                <div className="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
+                                <span className="ml-2 text-sm text-muted-foreground">Processing...</span>
+                            </div>
+                        )}
+                    </div>
+
+                    <DialogFooter>
+                        <Button onClick={() => setManagingSubjectsFor(null)}>Done</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }
