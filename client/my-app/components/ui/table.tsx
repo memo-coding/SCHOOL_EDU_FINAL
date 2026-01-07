@@ -118,17 +118,33 @@ TableCaption.displayName = "TableCaption"
 interface DataTableProps<TData, TValue> {
     columns: ColumnDef<TData, TValue>[]
     data: TData[]
+    pageCount?: number
+    currentPage?: number
+    onPageChange?: (page: number) => void
 }
 
 export function DataTable<TData, TValue>({
     columns,
     data,
+    pageCount,
+    currentPage,
+    onPageChange
 }: DataTableProps<TData, TValue>) {
+    const manualPagination = pageCount !== undefined && onPageChange !== undefined
+
     const table = useReactTable({
         data,
         columns,
         getCoreRowModel: getCoreRowModel(),
-        getPaginationRowModel: getPaginationRowModel(),
+        getPaginationRowModel: manualPagination ? undefined : getPaginationRowModel(),
+        pageCount: pageCount,
+        manualPagination: manualPagination,
+        state: manualPagination ? {
+            pagination: {
+                pageIndex: (currentPage || 1) - 1,
+                pageSize: 10,
+            }
+        } : undefined,
     })
 
     return (
@@ -176,22 +192,48 @@ export function DataTable<TData, TValue>({
                 </TableBody>
             </Table>
             <div className="flex items-center justify-end space-x-2 py-4 px-4 border-t">
-                <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => table.previousPage()}
-                    disabled={!table.getCanPreviousPage()}
-                >
-                    <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => table.nextPage()}
-                    disabled={!table.getCanNextPage()}
-                >
-                    <ChevronRight className="h-4 w-4" />
-                </Button>
+                {manualPagination ? (
+                    <>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onPageChange(Math.max(1, (currentPage || 1) - 1))}
+                            disabled={(currentPage || 1) <= 1}
+                        >
+                            <ChevronLeft className="h-4 w-4" />
+                        </Button>
+                        <span className="text-sm font-medium">
+                            Page {currentPage} of {pageCount}
+                        </span>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onPageChange(Math.min(pageCount || 1, (currentPage || 1) + 1))}
+                            disabled={(currentPage || 1) >= (pageCount || 1)}
+                        >
+                            <ChevronRight className="h-4 w-4" />
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => table.previousPage()}
+                            disabled={!table.getCanPreviousPage()}
+                        >
+                            <ChevronLeft className="h-4 w-4" />
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => table.nextPage()}
+                            disabled={!table.getCanNextPage()}
+                        >
+                            <ChevronRight className="h-4 w-4" />
+                        </Button>
+                    </>
+                )}
             </div>
         </div>
     )

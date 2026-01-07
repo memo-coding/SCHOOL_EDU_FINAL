@@ -1,6 +1,8 @@
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const { User, Student, Teacher } = require('../models');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
+const sendEmail = require('../utils/sendEmail');
 const { ROLES, JWT_EXPIRE } = require('../config/constants');
 
 const generateToken = (id) => {
@@ -174,10 +176,99 @@ const changePassword = asyncHandler(async (req, res) => {
   });
 });
 
+const forgotPassword = asyncHandler(async (req, res) => {
+  const user = await User.findOne({ email: req.body.email });
+
+  if (!user) {
+    return res.status(404).json({
+      success: false,
+      message: 'User not found',
+      errors: ['There is no user with that email']
+    });
+  }
+
+  const resetToken = user.getResetPasswordToken();
+  await user.save({ validateBeforeSave: false });
+
+  // Create reset URL - point to frontend client URL (default port 3000 locally)
+  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000';
+  const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
+
+  const message = `You are receiving this email because you (or someone else) has requested the reset of a password. Please use the following link to reset your password: \n\n ${resetUrl}`;
+  const html = `
+    <h1>Password Reset Request</h1>
+    <p>You are receiving this email because you (or someone else) has requested the reset of a password.</p>
+    <p>Please click on the following link to reset your password:</p>
+    <a href="${resetUrl}" clicktracking=off>${resetUrl}</a>
+    <p>If you did not request this, please ignore this email.</p>
+  `;
+
+  try {
+    await sendEmail({
+      email: user.email,
+      subject: 'Password Reset Token',
+      message,
+      html
+    });
+
+    res.status(200).json({
+      success: true,
+      data: 'Email sent'
+    });
+  } catch (err) {
+    console.error('Email send error:', err);
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpire = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    return res.status(500).json({
+      success: false,
+      message: 'Email could not be sent',
+      errors: [err.message]
+    });
+  }
+});
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const resetPasswordToken = crypto
+    .createHash('sha256')
+    .update(req.params.resettoken)
+    .digest('hex');
+
+  const user = await User.findOne({
+    resetPasswordToken,
+    resetPasswordExpire: { $gt: Date.now() }
+  });
+
+  if (!user) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid token',
+      errors: ['Invalid or expired password reset token']
+    });
+  }
+
+  // Set new password
+  user.password = req.body.password;
+  user.resetPasswordToken = undefined;
+  user.resetPasswordExpire = undefined;
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Password reset successful',
+    data: {
+      token: generateToken(user._id)
+    }
+  });
+});
+
 module.exports = {
   register,
   login,
   getMe,
   updateProfile,
-  changePassword
+  changePassword,
+  forgotPassword,
+  resetPassword
 };

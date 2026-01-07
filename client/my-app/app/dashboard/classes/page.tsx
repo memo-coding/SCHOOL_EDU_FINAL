@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
+import { ColumnDef } from "@tanstack/react-table"
+import { DataTable } from "@/components/ui/table"
 
 import { ChevronDown, AlertCircle, Check, School, Users, BookOpen, Plus, Pencil, Trash } from "lucide-react"
 
@@ -52,6 +54,8 @@ export default function ClassesPage() {
     const [classes, setClasses] = useState<ClassData[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
+    const [allAvailableSubjects, setAllAvailableSubjects] = useState<any[]>([])
+    const [selectedSubjectIds, setSelectedSubjectIds] = useState<Set<string>>(new Set())
     const router = useRouter()
 
     const [editingClass, setEditingClass] = useState<ClassData | null>(null)
@@ -122,7 +126,7 @@ export default function ClassesPage() {
     }, [classes])
 
     useEffect(() => {
-        const fetchClasses = async () => {
+        const fetchInitialData = async () => {
             try {
                 const token = localStorage.getItem("token")
                 if (!token) {
@@ -130,39 +134,41 @@ export default function ClassesPage() {
                     return
                 }
 
-                const response = await fetch("/api/classes?limit=1000", {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                })
+                const [classesRes, subjectsRes] = await Promise.all([
+                    fetch("/api/classes?limit=1000", {
+                        headers: { Authorization: `Bearer ${token}` },
+                    }),
+                    fetch("/api/subjects?limit=1000", {
+                        headers: { Authorization: `Bearer ${token}` },
+                    })
+                ])
 
-                if (!response.ok) {
-                    throw new Error("Failed to fetch classes")
+                if (!classesRes.ok) throw new Error("Failed to fetch classes")
+
+                const classesResult = await classesRes.json()
+                if (classesResult.success && classesResult.data && Array.isArray(classesResult.data.classes)) {
+                    setClasses(classesResult.data.classes)
                 }
 
-                const result = await response.json()
-                if (result.success && result.data && Array.isArray(result.data.classes)) {
-                    setClasses(result.data.classes)
-                } else {
-                    console.error("Unexpected response format", result)
-                    setError("Unexpected response format")
+                if (subjectsRes.ok) {
+                    const subjectsResult = await subjectsRes.json()
+                    if (subjectsResult.success && Array.isArray(subjectsResult.data.subjects)) {
+                        setAllAvailableSubjects(subjectsResult.data.subjects)
+                    }
                 }
             } catch (err) {
-                if (err instanceof Error) {
-                    setError(err.message)
-                } else {
-                    setError("An unknown error occurred")
-                }
+                setError(err instanceof Error ? err.message : "An unknown error occurred")
             } finally {
                 setLoading(false)
             }
         }
 
-        fetchClasses()
+        fetchInitialData()
     }, [router])
 
     const handleCreateClick = () => {
         setIsCreating(true)
+        setSelectedSubjectIds(new Set())
         setFormData({
             class_name: "",
             grade: 1,
@@ -184,6 +190,10 @@ export default function ClassesPage() {
     }
 
     const handleSaveCreate = async () => {
+        if (!formData.class_name || !formData.grade || !formData.section || !formData.academic_year || !formData.capacity) {
+            setError("Please fill in all required fields marked with *")
+            return
+        }
         try {
             const token = localStorage.getItem("token")
             const response = await fetch('/api/classes', {
@@ -198,14 +208,16 @@ export default function ClassesPage() {
                     section: formData.section,
                     academic_year: formData.academic_year,
                     capacity: formData.capacity,
-                    room_number: formData.room_number
+                    room_number: formData.room_number,
+                    subject_ids: Array.from(selectedSubjectIds)
                 })
             })
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => null)
                 console.error("Create failed:", response.status, errorData)
-                throw new Error(errorData?.message || `Failed to create class: ${response.status} ${response.statusText}`)
+                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to create class: ${response.status} ${response.statusText}`
+                throw new Error(errorMessage)
             }
 
             const result = await response.json()
@@ -248,7 +260,8 @@ export default function ClassesPage() {
             if (!response.ok) {
                 const errorData = await response.json().catch(() => null)
                 console.error("Update failed:", response.status, errorData)
-                throw new Error(errorData?.message || `Failed to update class: ${response.status} ${response.statusText}`)
+                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to update class: ${response.status} ${response.statusText}`
+                throw new Error(errorMessage)
             }
 
             const result = await response.json()
@@ -294,6 +307,60 @@ export default function ClassesPage() {
             setDeletingClassId(null)
         }
     }
+
+    const columns: ColumnDef<ClassData>[] = [
+        {
+            accessorKey: "class_name",
+            header: "Class Name",
+            cell: ({ row }) => <div className="font-medium">{row.getValue("class_name")}</div>,
+        },
+        {
+            accessorKey: "grade",
+            header: "Grade",
+        },
+        {
+            accessorKey: "section",
+            header: "Section",
+        },
+        {
+            accessorKey: "academic_year",
+            header: "Academic Year",
+        },
+        {
+            accessorKey: "current_students",
+            header: "Students",
+        },
+        {
+            accessorKey: "capacity",
+            header: "Capacity",
+        },
+        {
+            accessorKey: "room_number",
+            header: "Room",
+            cell: ({ row }) => <div>{row.getValue("room_number") || 'N/A'}</div>,
+        },
+        {
+            accessorKey: "status",
+            header: "Status",
+            cell: ({ row }) => <div className="capitalize">{row.getValue("status")}</div>,
+        },
+        {
+            id: "actions",
+            header: "Actions",
+            cell: ({ row }) => (
+                <div className="flex gap-2">
+                    <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(row.original)}>
+                        <Pencil className="h-4 w-4" />
+                        <span className="sr-only">Update</span>
+                    </Button>
+                    <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(row.original._id)}>
+                        <Trash className="h-4 w-4 text-red-500" />
+                        <span className="sr-only">Delete</span>
+                    </Button>
+                </div>
+            ),
+        }
+    ]
 
     const renderFilter = (key: FilterKey, label: string) => {
         const options = filterOptions[key]
@@ -447,59 +514,7 @@ export default function ClassesPage() {
                 </div>
             )}
 
-            <div className="rounded-md border">
-                <div className="overflow-x-auto">
-                    <table className="w-full">
-                        <thead>
-                            <tr className="border-b bg-muted/50">
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Class Name</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Grade</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Section</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Academic Year</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Students</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Capacity</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Room</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Status</th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filteredClasses.length === 0 ? (
-                                <tr>
-                                    <td colSpan={9} className="h-24 text-center">
-                                        No classes found.
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredClasses.map((classItem) => (
-                                    <tr key={classItem._id} className="border-b transition-colors hover:bg-muted/50">
-                                        <td className="p-4 font-medium">{classItem.class_name}</td>
-                                        <td className="p-4">{classItem.grade}</td>
-                                        <td className="p-4">{classItem.section}</td>
-                                        <td className="p-4">{classItem.academic_year}</td>
-                                        <td className="p-4">{classItem.current_students}</td>
-                                        <td className="p-4">{classItem.capacity}</td>
-                                        <td className="p-4">{classItem.room_number || 'N/A'}</td>
-                                        <td className="p-4 capitalize">{classItem.status}</td>
-                                        <td className="p-4">
-                                            <div className="flex gap-2">
-                                                <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(classItem)}>
-                                                    <Pencil className="h-4 w-4" />
-                                                    <span className="sr-only">Update</span>
-                                                </Button>
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(classItem._id)}>
-                                                    <Trash className="h-4 w-4 text-red-500" />
-                                                    <span className="sr-only">Delete</span>
-                                                </Button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <DataTable columns={columns} data={filteredClasses} />
 
             {/* Create Dialog */}
             <Dialog open={isCreating} onOpenChange={(open) => !open && setIsCreating(false)}>
@@ -518,6 +533,7 @@ export default function ClassesPage() {
                                 value={formData.class_name || ""}
                                 onChange={(e) => setFormData({ ...formData, class_name: e.target.value })}
                                 placeholder="e.g., Grade 1 - Section A"
+                                required
                             />
                         </div>
 
@@ -531,6 +547,7 @@ export default function ClassesPage() {
                                     max="12"
                                     value={formData.grade || ""}
                                     onChange={(e) => setFormData({ ...formData, grade: parseInt(e.target.value) || 1 })}
+                                    required
                                 />
                             </div>
 
@@ -541,6 +558,7 @@ export default function ClassesPage() {
                                     value={formData.section || ""}
                                     onChange={(e) => setFormData({ ...formData, section: e.target.value.toUpperCase() })}
                                     placeholder="e.g., A"
+                                    required
                                 />
                             </div>
                         </div>
@@ -553,6 +571,7 @@ export default function ClassesPage() {
                                     value={formData.academic_year || ""}
                                     onChange={(e) => setFormData({ ...formData, academic_year: e.target.value })}
                                     placeholder="e.g., 2024"
+                                    required
                                 />
                             </div>
 
@@ -576,6 +595,35 @@ export default function ClassesPage() {
                                 onChange={(e) => setFormData({ ...formData, room_number: e.target.value })}
                                 placeholder="e.g., 101"
                             />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label>Assign Core Subjects</Label>
+                            <div className="grid grid-cols-2 gap-2 p-3 border rounded-md max-h-[200px] overflow-y-auto bg-muted/20">
+                                {allAvailableSubjects.map(subject => (
+                                    <div key={subject._id} className="flex items-center space-x-2">
+                                        <input
+                                            type="checkbox"
+                                            id={`subject-${subject._id}`}
+                                            checked={selectedSubjectIds.has(subject._id)}
+                                            onChange={(e) => {
+                                                const next = new Set(selectedSubjectIds)
+                                                if (e.target.checked) next.add(subject._id)
+                                                else next.delete(subject._id)
+                                                setSelectedSubjectIds(next)
+                                            }}
+                                            className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                                        />
+                                        <Label
+                                            htmlFor={`subject-${subject._id}`}
+                                            className="text-sm font-normal cursor-pointer"
+                                        >
+                                            {subject.subject_name}
+                                        </Label>
+                                    </div>
+                                ))}
+                            </div>
+                            <p className="text-[10px] text-muted-foreground">Select subjects to be automatically assigned to this class.</p>
                         </div>
                     </div>
                     <DialogFooter>

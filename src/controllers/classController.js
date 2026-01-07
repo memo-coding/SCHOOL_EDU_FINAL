@@ -8,7 +8,7 @@ const getClasses = asyncHandler(async (req, res) => {
   const skip = (page - 1) * limit;
 
   const filter = {};
-  
+
   if (req.query.grade) {
     filter.grade = req.query.grade;
   }
@@ -79,7 +79,7 @@ const getClass = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: 'Class retrieved successfully',
-    data: { 
+    data: {
       class: classDoc,
       students,
       subjects: classSubjects
@@ -88,7 +88,7 @@ const getClass = asyncHandler(async (req, res) => {
 });
 
 const createClass = asyncHandler(async (req, res) => {
-  const { class_name, grade, section, academic_year, capacity, head_teacher, room_number } = req.body;
+  const { class_name, grade, section, academic_year, capacity, head_teacher, room_number, subject_ids } = req.body;
 
   const existingClass = await Class.findOne({ grade, section, academic_year });
   if (existingClass) {
@@ -119,6 +119,17 @@ const createClass = asyncHandler(async (req, res) => {
     head_teacher,
     room_number
   });
+
+  // Handle initial subject assignment
+  if (Array.isArray(subject_ids) && subject_ids.length > 0) {
+    const classSubjects = subject_ids.map(subjectId => ({
+      class_id: newClass._id,
+      subject_id: subjectId,
+      academic_year: academic_year,
+      status: 'active'
+    }));
+    await ClassSubject.insertMany(classSubjects);
+  }
 
   const populatedClass = await Class.findById(newClass._id)
     .populate('head_teacher', 'teacher_code');
@@ -173,7 +184,7 @@ const updateClass = asyncHandler(async (req, res) => {
 
 const deleteClass = asyncHandler(async (req, res) => {
   const classDoc = await Class.findById(req.params.id);
-  
+
   if (!classDoc) {
     return res.status(404).json({
       success: false,
@@ -182,9 +193,9 @@ const deleteClass = asyncHandler(async (req, res) => {
     });
   }
 
-  const activeStudents = await Student.countDocuments({ 
-    class_id: classDoc._id, 
-    academic_status: 'active' 
+  const activeStudents = await Student.countDocuments({
+    class_id: classDoc._id,
+    academic_status: 'active'
   });
 
   if (activeStudents > 0) {

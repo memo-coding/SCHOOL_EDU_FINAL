@@ -1,9 +1,12 @@
 "use client"
 
 import { useEffect, useState, useCallback, useMemo } from "react"
+import { useLanguage } from "@/context/LanguageContext"
+import { useTheme } from "@/context/ThemeContext"
 import { useRouter } from "next/navigation"
-import { ColumnDef, Row } from "@tanstack/react-table"
+import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 import {
     Calendar,
     User,
@@ -20,7 +23,8 @@ import {
     ChevronDown,
     Check,
     PieChart as PieChartIcon,
-    BarChart3
+    BarChart3,
+    RefreshCw
 } from "lucide-react"
 
 import {
@@ -69,6 +73,13 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
 
 interface Absence {
     _id: string
@@ -96,6 +107,7 @@ interface Absence {
     session: 'morning' | 'afternoon'
     period: string
     reason: string
+    reason_details?: string
     status: 'pending' | 'approved' | 'rejected'
 }
 
@@ -121,6 +133,10 @@ interface ClassSubject {
 }
 
 export default function AttendancePage() {
+    const { t, language, dir } = useLanguage()
+    const { theme } = useTheme()
+    const router = useRouter()
+
     const [absences, setAbsences] = useState<Absence[]>([])
     const [students, setStudents] = useState<Student[]>([])
     const [availableSubjects, setAvailableSubjects] = useState<ClassSubject[]>([])
@@ -130,8 +146,12 @@ export default function AttendancePage() {
     const [submitting, setSubmitting] = useState(false)
     const [selectedAbsence, setSelectedAbsence] = useState<Absence | null>(null)
     const [isViewDialogOpen, setIsViewDialogOpen] = useState(false)
+    const [subjectsLoading, setSubjectsLoading] = useState(false)
 
     // Form state
+    const [statsRange, setStatsRange] = useState("daily")
+    const [statsData, setStatsData] = useState<any[]>([])
+    const [loadingStats, setLoadingStats] = useState(false)
     const [formData, setFormData] = useState({
         student_id: '',
         class_subject_id: '',
@@ -184,8 +204,6 @@ export default function AttendancePage() {
         }
     }, [absences])
 
-    const router = useRouter()
-
     const fetchInitialData = useCallback(async () => {
         try {
             const token = localStorage.getItem("token")
@@ -223,8 +241,48 @@ export default function AttendancePage() {
         fetchInitialData()
     }, [fetchInitialData])
 
+    useEffect(() => {
+        if (!isReportDialogOpen) {
+            setFormData({
+                student_id: '',
+                class_subject_id: '',
+                date: new Date().toISOString().split('T')[0],
+                reason: 'other',
+                reason_details: '',
+                session: 'morning',
+                period: 'full_day'
+            })
+            setAvailableSubjects([])
+        }
+    }, [isReportDialogOpen])
+
+    useEffect(() => {
+        const fetchStats = async () => {
+            setLoadingStats(true)
+            try {
+                const token = localStorage.getItem("token")
+                const response = await fetch(`/api/dashboard/attendance-stats?range=${statsRange}`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+                const result = await response.json()
+                if (result.success) {
+                    setStatsData(result.data)
+                }
+            } catch (err) {
+                console.error("Failed to fetch attendance stats", err)
+            } finally {
+                setLoadingStats(false)
+            }
+        }
+        fetchStats()
+    }, [statsRange])
+
     const fetchStudentSubjects = useCallback(async (studentId: string) => {
-        if (!studentId) return
+        if (!studentId) {
+            setAvailableSubjects([])
+            return
+        }
+        setSubjectsLoading(true)
         try {
             const token = localStorage.getItem("token")
             const response = await fetch(`/api/students/${studentId}/details`, {
@@ -232,18 +290,28 @@ export default function AttendancePage() {
             })
             if (response.ok) {
                 const result = await response.json()
-                if (result.success && result.data?.subjects) {
-                    // Map from enrolled subjects to ClassSubject structure
+                if (result.success && Array.isArray(result.data?.subjects)) {
+                    console.log(`Fetched ${result.data.subjects.length} subjects for student ${studentId}`)
                     const subjects = result.data.subjects.map((s: any) => ({
                         _id: s._id,
-                        class_id: result.data.student.class_id,
+                        class_id: s.class_id || result.data.student?.class_id,
                         subject_id: s.subject_id
                     }))
                     setAvailableSubjects(subjects)
+                } else {
+                    console.warn("No subjects found in result.data.subjects", result)
+                    setAvailableSubjects([])
                 }
+            } else {
+                const errorResult = await response.json().catch(() => ({}))
+                console.error("Failed response from student details API", response.status, errorResult)
+                setAvailableSubjects([])
             }
         } catch (err) {
             console.error("Failed to fetch student subjects", err)
+            setAvailableSubjects([])
+        } finally {
+            setSubjectsLoading(false)
         }
     }, [])
 
@@ -293,6 +361,17 @@ export default function AttendancePage() {
 
     const handleReportSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
+
+        // Client-side validation
+        if (!formData.student_id) {
+            setError("Please select a student")
+            return
+        }
+        if (!formData.date) {
+            setError("Please select a date")
+            return
+        }
+
         setSubmitting(true)
         setError(null)
 
@@ -304,12 +383,24 @@ export default function AttendancePage() {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${token}`
                 },
-                body: JSON.stringify(formData)
+                body: JSON.stringify({
+                    student_id: formData.student_id,
+                    class_subject_id: formData.class_subject_id || undefined, // Send undefined if empty to avoid MongoId errors on backend if not optional
+                    date: formData.date,
+                    reason: formData.reason,
+                    reason_details: formData.reason_details,
+                    session: formData.session,
+                    period: formData.period
+                })
             })
 
             const result = await response.json()
             if (!response.ok) {
-                throw new Error(result.message || "Failed to report absence")
+                // Parse detailed backend errors
+                const errorMessage = result.errors && result.errors.length > 0
+                    ? result.errors.join(", ")
+                    : (result.message || "Failed to report absence")
+                throw new Error(errorMessage)
             }
 
             setIsReportDialogOpen(false)
@@ -429,7 +520,7 @@ export default function AttendancePage() {
                 return (
                     <div className="flex flex-col">
                         <span className="font-medium">{cs?.class_id?.class_name || 'N/A'}</span>
-                        <span className="text-xs text-muted-foreground">{cs?.subject_id?.subject_name || 'N/A'}</span>
+                        <span className="text-xs text-muted-foreground">{cs?.subject_id?.subject_name || t("general")}</span>
                     </div>
                 )
             },
@@ -577,7 +668,7 @@ export default function AttendancePage() {
                         </DialogHeader>
                         <form onSubmit={handleReportSubmit} className="space-y-4 py-4">
                             <div className="space-y-2">
-                                <Label htmlFor="student">Student</Label>
+                                <Label htmlFor="student">Student <span className="text-destructive">*</span></Label>
                                 <select
                                     id="student"
                                     className="w-full p-2 border rounded-md bg-background"
@@ -588,7 +679,7 @@ export default function AttendancePage() {
                                     }}
                                     required
                                 >
-                                    <option value="">Select a student...</option>
+                                    <option value="">{t("selectStudent")}</option>
                                     {students.map(s => (
                                         <option key={s._id} value={s._id}>
                                             {s.user_id?.personal_info?.first_name} {s.user_id?.personal_info?.last_name} ({s.student_code})
@@ -596,27 +687,65 @@ export default function AttendancePage() {
                                     ))}
                                 </select>
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-2 relative">
                                 <Label htmlFor="subject">Subject</Label>
+                                {subjectsLoading && (
+                                    <div className="absolute right-3 top-9">
+                                        <RefreshCw className="h-4 w-4 animate-spin text-muted-foreground" />
+                                    </div>
+                                )}
                                 <select
                                     id="subject"
                                     className="w-full p-2 border rounded-md bg-background"
                                     value={formData.class_subject_id}
                                     onChange={(e) => setFormData({ ...formData, class_subject_id: e.target.value })}
-                                    disabled={!formData.student_id}
-                                    required
+                                    disabled={!formData.student_id || subjectsLoading}
                                 >
-                                    <option value="">Select a subject...</option>
-                                    {availableSubjects.map(sub => (
+                                    <option value="">
+                                        {subjectsLoading ? "Loading subjects..." : t("selectSubject")}
+                                    </option>
+                                    {!subjectsLoading && availableSubjects.map(sub => (
                                         <option key={sub._id} value={sub._id}>
-                                            {sub.subject_id?.subject_name} ({sub.class_id?.class_name})
+                                            {sub.subject_id?.subject_name} ({sub.class_id?.class_name || 'N/A'})
                                         </option>
                                     ))}
                                 </select>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor="date">Date</Label>
+                                    <Label htmlFor="session">{t("session")} <span className="text-destructive">*</span></Label>
+                                    <select
+                                        id="session"
+                                        className="w-full p-2 border rounded-md bg-background"
+                                        value={formData.session}
+                                        onChange={(e) => setFormData({ ...formData, session: e.target.value as any })}
+                                        required
+                                    >
+                                        <option value="morning">{t("morning")}</option>
+                                        <option value="afternoon">{t("afternoon")}</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="period">{t("period")} <span className="text-destructive">*</span></Label>
+                                    <select
+                                        id="period"
+                                        className="w-full p-2 border rounded-md bg-background"
+                                        value={formData.period}
+                                        onChange={(e) => setFormData({ ...formData, period: e.target.value })}
+                                        required
+                                    >
+                                        <option value="full_day">{t("fullDay")}</option>
+                                        <option value="first_period">{t("firstPeriod")}</option>
+                                        <option value="second_period">{t("secondPeriod")}</option>
+                                        <option value="third_period">{t("thirdPeriod")}</option>
+                                        <option value="fourth_period">{t("fourthPeriod")}</option>
+                                        <option value="fifth_period">{t("fifthPeriod")}</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="date">Date <span className="text-destructive">*</span></Label>
                                     <Input
                                         id="date"
                                         type="date"
@@ -626,7 +755,7 @@ export default function AttendancePage() {
                                     />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="reason">Reason</Label>
+                                    <Label htmlFor="reason">Reason <span className="text-destructive">*</span></Label>
                                     <select
                                         id="reason"
                                         className="w-full p-2 border rounded-md bg-background"
@@ -710,31 +839,54 @@ export default function AttendancePage() {
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">
                 <Card className="col-span-4">
-                    <CardHeader>
-                        <CardTitle>Daily Attendance</CardTitle>
-                        <CardDescription>Absences over the last 7 days.</CardDescription>
+                    <CardHeader className="flex flex-row items-center justify-between">
+                        <div>
+                            <CardTitle>Attendance Analytics</CardTitle>
+                            <CardDescription>
+                                {statsRange === 'daily' ? 'Absences over the last 7 days.' :
+                                    statsRange === 'monthly' ? 'Absences by month.' : 'Absences by year.'}
+                            </CardDescription>
+                        </div>
+                        <Select value={statsRange} onValueChange={setStatsRange}>
+                            <SelectTrigger className="w-[120px] h-8">
+                                <SelectValue placeholder="Range" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="daily">Daily</SelectItem>
+                                <SelectItem value="monthly">Monthly</SelectItem>
+                                <SelectItem value="yearly">Yearly</SelectItem>
+                            </SelectContent>
+                        </Select>
                     </CardHeader>
                     <CardContent className="pl-2">
-                        <ChartContainer config={chartConfig} className="min-h-[200px] w-full">
-                            <BarChart data={stats.dailyStats}>
-                                <CartesianGrid vertical={false} />
-                                <XAxis
-                                    dataKey="date"
-                                    tickLine={false}
-                                    tickMargin={10}
-                                    axisLine={false}
-                                    tickFormatter={(value) => {
-                                        const date = new Date(value)
-                                        return date.toLocaleDateString("en-US", { weekday: "short" })
-                                    }}
-                                />
-                                <ChartTooltip
-                                    cursor={false}
-                                    content={<ChartTooltipContent hideLabel />}
-                                />
-                                <Bar dataKey="count" fill="var(--color-count)" radius={8} />
-                            </BarChart>
-                        </ChartContainer>
+                        {loadingStats ? (
+                            <div className="h-[200px] flex items-center justify-center text-sm text-muted-foreground">
+                                Loading stats...
+                            </div>
+                        ) : (
+                            <ChartContainer config={chartConfig} className="min-h-[200px] w-full">
+                                <BarChart data={statsData}>
+                                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                                    <XAxis
+                                        dataKey="label"
+                                        tickLine={false}
+                                        tickMargin={10}
+                                        axisLine={false}
+                                    />
+                                    <YAxis
+                                        tickLine={false}
+                                        axisLine={false}
+                                        tickMargin={10}
+                                        width={30}
+                                    />
+                                    <ChartTooltip
+                                        cursor={false}
+                                        content={<ChartTooltipContent />}
+                                    />
+                                    <Bar dataKey="absences" fill="var(--color-count)" radius={8} />
+                                </BarChart>
+                            </ChartContainer>
+                        )}
                     </CardContent>
                 </Card>
                 <Card className="col-span-3">

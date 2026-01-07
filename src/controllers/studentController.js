@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject } = require('../models');
+const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject, Setting } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION, ROLES } = require('../config/constants');
 
@@ -22,6 +22,25 @@ const getStudents = asyncHandler(async (req, res) => {
 
   if (req.user.role === ROLES.STUDENT) {
     mongoFilter.user_id = new mongoose.Types.ObjectId(req.user._id);
+  }
+
+  // Optimized Search Logic: Search User collection first for performance
+  if (req.query.search) {
+    const searchRegex = new RegExp(req.query.search, 'i');
+    const matchingUsers = await User.find({
+      $or: [
+        { email: searchRegex },
+        { 'personal_info.first_name': searchRegex },
+        { 'personal_info.last_name': searchRegex }
+      ]
+    }).select('_id').lean();
+
+    const userIds = matchingUsers.map(u => u._id);
+
+    mongoFilter.$or = [
+      { student_code: searchRegex },
+      { user_id: { $in: userIds } }
+    ];
   }
 
   const pipeline = [
@@ -65,6 +84,11 @@ const getStudents = asyncHandler(async (req, res) => {
               }
             }
           },
+          {
+            $group: {
+              _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }
+            }
+          },
           { $count: 'count' }
         ],
         as: 'absence_count'
@@ -77,11 +101,10 @@ const getStudents = asyncHandler(async (req, res) => {
         }
       }
     },
-    // Clean up temporary fields
-    { $project: { absence_count: 0 } },
-    // Project user_id fields to match populate behavior
+    // Project user_id fields
     {
       $project: {
+        absence_count: 0,
         'user_id.password': 0,
         'user_id.otp': 0,
         'user_id.otp_expires': 0,
@@ -90,18 +113,87 @@ const getStudents = asyncHandler(async (req, res) => {
     }
   ];
 
-  const [students, total] = await Promise.all([
+  // Fetch data, total for pagination
+  const promises = [
     Student.aggregate(pipeline),
     Student.countDocuments(mongoFilter)
-  ]);
+  ];
 
-  console.log(`[DEBUG] getStudents (Aggregation): Found ${students.length} students out of ${total} total`);
+  // Only calculate global stats if explicitly requested to save resources (optimization phase 2)
+  if (req.query.include_stats === 'true') {
+    promises.push(Student.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          active: {
+            $sum: { $cond: [{ $eq: ['$academic_status', 'active'] }, 1, 0] }
+          },
+          graduated: {
+            $sum: { $cond: [{ $eq: ['$academic_status', 'graduated'] }, 1, 0] }
+          },
+          suspended: {
+            $sum: { $cond: [{ $eq: ['$academic_status', 'suspended'] }, 1, 0] }
+          }
+        }
+      }
+    ]));
+  }
+
+  const results = await Promise.all(promises);
+  const students = results[0];
+  const total = results[1];
+  const globalStats = req.query.include_stats === 'true' ? results[2] : [];
+
+  const stats = globalStats[0] || (req.query.include_stats === 'true' ? { total: 0, active: 0, graduated: 0, suspended: 0 } : null);
+
+  console.log(`[DEBUG] getStudents: Found ${students.length} students out of ${total} total`);
+
+  // Calculate days present in backend to improve performance
+  const weekendDaysSetting = await Setting.findOne({ key: 'weekend_days' });
+  const weekendDays = weekendDaysSetting ? weekendDaysSetting.value : [0, 6];
+  const now = new Date();
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+
+  const processedStudents = students.map(student => {
+    const startDate = new Date(student.enrollment_date || student.createdAt);
+    startDate.setHours(0, 0, 0, 0);
+
+    const timeDiff = today.getTime() - startDate.getTime();
+    if (timeDiff < 0) {
+      return { ...student, days_present: 0 };
+    }
+
+    const totalDays = Math.floor(timeDiff / (24 * 3600 * 1000)) + 1;
+    const fullWeeks = Math.floor(totalDays / 7);
+    const remainingDays = totalDays % 7;
+
+    // Math-based calculation (Optimization Phase 2)
+    let weekdaysCount = fullWeeks * (7 - weekendDays.length);
+
+    // Check remaining days at the end of the range
+    let tempDate = new Date(startDate);
+    tempDate.setDate(tempDate.getDate() + (fullWeeks * 7));
+    for (let i = 0; i < remainingDays; i++) {
+      if (!weekendDays.includes(tempDate.getDay())) {
+        weekdaysCount++;
+      }
+      tempDate.setDate(tempDate.getDate() + 1);
+    }
+
+    return {
+      ...student,
+      days_present: Math.max(0, weekdaysCount - (student.total_absences || 0))
+    };
+  });
 
   res.status(200).json({
     success: true,
     message: 'Students retrieved successfully',
     data: {
-      students,
+      students: processedStudents,
+      stats,
       pagination: {
         current_page: page,
         total_pages: Math.ceil(total / limit),
@@ -147,33 +239,70 @@ const getStudentDetails = asyncHandler(async (req, res) => {
     });
   }
 
-  const studentSubjects = await StudentSubject.find({
-    student_id: studentId,
-    status: 'enrolled'
-  })
-    .populate({
-      path: 'class_subject_id',
-      populate: {
-        path: 'subject_id',
-        select: 'subject_name subject_code credits'
-      }
-    })
-    .populate({
-      path: 'class_subject_id',
-      populate: {
-        path: 'teachers.teacher_id',
-        select: 'teacher_code'
-      }
-    });
+  const classId = student.class_id?._id || student.class_id;
 
-  const subjects = studentSubjects
-    .filter(ss => ss.class_subject_id && ss.class_subject_id.subject_id)
-    .map(ss => ({
-      _id: ss.class_subject_id._id,
-      subject_id: ss.class_subject_id.subject_id,
-      teachers: ss.class_subject_id.teachers,
-      status: ss.status
-    }));
+  const [studentSubjects, classSubjects] = await Promise.all([
+    StudentSubject.find({ student_id: studentId, status: 'enrolled' })
+      .populate({
+        path: 'class_subject_id',
+        populate: [
+          {
+            path: 'subject_id',
+            select: 'subject_name subject_code credits'
+          },
+          {
+            path: 'class_id',
+            select: 'class_name grade section'
+          },
+          {
+            path: 'teachers.teacher_id',
+            select: 'teacher_code'
+          }
+        ]
+      }),
+    ClassSubject.find({ class_id: classId, status: 'active' })
+      .populate('subject_id', 'subject_name subject_code credits')
+      .populate('class_id', 'class_name grade section')
+      .populate('teachers.teacher_id', 'teacher_code')
+  ]);
+
+  console.log(`[DEBUG] getStudentDetails for student ${student.student_code}:`);
+  console.log(`  - Student ID: ${studentId}`);
+  console.log(`  - Class ID found: ${classId}`);
+  console.log(`  - StudentSubjects count: ${studentSubjects.length}`);
+  console.log(`  - ClassSubjects count: ${classSubjects.length}`);
+
+  // Combine and deduplicate subjects
+  const subjectMap = new Map();
+
+  // 1. Add class subjects first (base list)
+  classSubjects.forEach(cs => {
+    if (cs.subject_id) {
+      subjectMap.set(cs._id.toString(), {
+        _id: cs._id,
+        subject_id: cs.subject_id,
+        class_id: cs.class_id,
+        teachers: cs.teachers,
+        source: 'class'
+      });
+    }
+  });
+
+  // 2. Add/Override with individual student subjects
+  studentSubjects.forEach(ss => {
+    if (ss.class_subject_id && ss.class_subject_id.subject_id) {
+      subjectMap.set(ss.class_subject_id._id.toString(), {
+        _id: ss.class_subject_id._id,
+        subject_id: ss.class_subject_id.subject_id,
+        class_id: ss.class_subject_id.class_id,
+        teachers: ss.class_subject_id.teachers,
+        status: ss.status,
+        source: 'individual'
+      });
+    }
+  });
+
+  const subjects = Array.from(subjectMap.values());
 
   const absenceCount = await Absence.countDocuments({
     student_id: studentId,
@@ -207,7 +336,7 @@ const getStudentDetails = asyncHandler(async (req, res) => {
 });
 
 const createStudent = asyncHandler(async (req, res) => {
-  const { user_id, class_id, student_code, parent_info, enrollment_date } = req.body;
+  const { user_id, class_id, student_code, parent_info, enrollment_date, subject_ids } = req.body;
 
   const user = await User.findById(user_id);
   if (!user) {
@@ -250,6 +379,16 @@ const createStudent = asyncHandler(async (req, res) => {
     parent_info,
     enrollment_date
   });
+
+  // Handle initial subject enrollment
+  if (Array.isArray(subject_ids) && subject_ids.length > 0) {
+    const studentSubjects = subject_ids.map(classSubjectId => ({
+      student_id: student._id,
+      class_subject_id: classSubjectId,
+      status: 'enrolled'
+    }));
+    await StudentSubject.insertMany(studentSubjects);
+  }
 
   await classExists.updateStudentCount();
 

@@ -40,7 +40,9 @@ app.get('/', (req, res) => {
         subjects: '/api/subjects',
         class_subjects: '/api/class-subjects',
         fees: '/api/fees',
-        absences: '/api/absences'
+        absences: '/api/absences',
+        notifications: '/api/notifications',
+        schedules: '/api/schedules'
       }
     }
   });

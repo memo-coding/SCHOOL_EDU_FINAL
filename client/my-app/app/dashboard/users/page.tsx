@@ -67,6 +67,13 @@ interface Subject {
     status: string
 }
 
+interface ClassInfo {
+    _id: string
+    class_name: string
+    grade: number
+    section: string
+}
+
 interface StudentSubjects {
     [userId: string]: Subject[]
 }
@@ -81,6 +88,7 @@ interface User {
 
 export default function UsersPage() {
     const [users, setUsers] = useState<User[]>([])
+    const [classes, setClasses] = useState<ClassInfo[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
     const router = useRouter()
@@ -90,8 +98,11 @@ export default function UsersPage() {
     const [isCreating, setIsCreating] = useState(false)
 
     // Form state for editing/creating
-    const [formData, setFormData] = useState<Partial<User>>({})
+    const [formData, setFormData] = useState<Partial<User> & { class_id?: string; student_id?: string; subject_ids?: string[] }>({})
     const [createPassword, setCreatePassword] = useState("")
+    const [selectedStudentSubjectIds, setSelectedStudentSubjectIds] = useState<Set<string>>(new Set())
+    const [classSubjectsForSelection, setClassSubjectsForSelection] = useState<any[]>([])
+    const [loadingClassSubjects, setLoadingClassSubjects] = useState(false)
 
     // Subjects state for students
     const [studentSubjects, setStudentSubjects] = useState<StudentSubjects>({})
@@ -203,23 +214,31 @@ export default function UsersPage() {
                     return
                 }
 
-                const response = await fetch("/api/users", {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                })
+                // Fetch users and classes in parallel
+                const [usersResponse, classesResponse] = await Promise.all([
+                    fetch("/api/users", {
+                        headers: { Authorization: `Bearer ${token}` },
+                    }),
+                    fetch("/api/classes?limit=100", {
+                        headers: { Authorization: `Bearer ${token}` },
+                    })
+                ])
 
-                if (!response.ok) {
-                    throw new Error("Failed to fetch users")
+                if (!usersResponse.ok) throw new Error("Failed to fetch users")
+                // Classes fetch might fail if not authorized etc, but we shouldn't block users list
+
+                const usersResult = await usersResponse.json()
+                if (usersResult.success && Array.isArray(usersResult.data)) {
+                    setUsers(usersResult.data)
                 }
 
-                const result = await response.json()
-                if (result.success && Array.isArray(result.data)) {
-                    setUsers(result.data)
-                } else {
-                    console.error("Unexpected response format", result)
-                    setError("Unexpected response format")
+                if (classesResponse.ok) {
+                    const classesResult = await classesResponse.json()
+                    if (classesResult.success && classesResult.data && Array.isArray(classesResult.data.classes)) {
+                        setClasses(classesResult.data.classes)
+                    }
                 }
+
             } catch (err) {
                 if (err instanceof Error) {
                     setError(err.message)
@@ -246,13 +265,44 @@ export default function UsersPage() {
                 last_name: "",
                 phones: [],
                 addresses: []
-            }
+            },
+            class_id: ""
         })
+        setSelectedStudentSubjectIds(new Set())
+        setClassSubjectsForSelection([])
     }
 
-    const handleUpdateClick = (user: User) => {
+    const handleUpdateClick = async (user: User) => {
         setEditingUser(user)
-        setFormData(JSON.parse(JSON.stringify(user))) // Deep copy to avoid reference issues
+        // Initialize form data with user info
+        const initialData: typeof formData = JSON.parse(JSON.stringify(user))
+
+        // If user is student, try to find their student profile to populate class
+        if (user.role === 'student') {
+            try {
+                const token = localStorage.getItem("token")
+                // Fetch all students to find this user
+                const response = await fetch("/api/students?limit=1000", {
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+                const result = await response.json()
+
+                if (result.success && result.data?.students) {
+                    const student = result.data.students.find(
+                        (s: any) => s.user_id._id === user._id || s.user_id === user._id
+                    )
+
+                    if (student) {
+                        initialData.student_id = student._id
+                        initialData.class_id = typeof student.class_id === 'object' ? student.class_id._id : student.class_id
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to fetch student profile for update", e)
+            }
+        }
+
+        setFormData(initialData)
     }
 
     const handleDeleteClick = (userId: string) => {
@@ -260,8 +310,19 @@ export default function UsersPage() {
     }
 
     const handleSaveCreate = async () => {
+        setError(null)
+        if (!formData.username || !formData.email || !createPassword || !formData.personal_info?.first_name || !formData.personal_info?.last_name || !formData.role) {
+            setError("Please fill in all required fields marked with *")
+            return
+        }
+        if (formData.role === 'student' && !formData.class_id) {
+            setError("Students must be assigned to a class")
+            return
+        }
         try {
             const token = localStorage.getItem("token")
+
+            // 1. Create User
             const response = await fetch('/api/users', {
                 method: 'POST',
                 headers: {
@@ -280,12 +341,35 @@ export default function UsersPage() {
             if (!response.ok) {
                 const errorData = await response.json().catch(() => null)
                 console.error("Create failed:", response.status, errorData)
-                throw new Error(errorData?.message || `Failed to create user: ${response.status} ${response.statusText}`)
+                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to create user: ${response.status} ${response.statusText}`
+                throw new Error(errorMessage)
             }
 
             const result = await response.json()
+            const newUser = result.data
+
+            // 2. If Student Role and Class Selected -> Create Student Profile
+            if (formData.role === 'student' && formData.class_id && result.success) {
+                try {
+                    await fetch('/api/students', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${token}`
+                        },
+                        body: JSON.stringify({
+                            user_id: newUser._id,
+                            class_id: formData.class_id,
+                            subject_ids: Array.from(selectedStudentSubjectIds)
+                        })
+                    })
+                } catch (studentErr) {
+                    console.error("Failed to create student profile automatically", studentErr)
+                }
+            }
+
+            // Refresh users list
             if (result.success) {
-                // Refresh users list
                 const refreshResponse = await fetch("/api/users", {
                     headers: { Authorization: `Bearer ${token}` },
                 })
@@ -331,24 +415,85 @@ export default function UsersPage() {
 
         try {
             const token = localStorage.getItem("token")
+
+            // 1. Update User Profile
             const response = await fetch(`/api/users/${editingUser._id}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${token}`
                 },
-                body: JSON.stringify(formData)
+                body: JSON.stringify({
+                    username: formData.username,
+                    email: formData.email,
+                    role: formData.role,
+                    personal_info: formData.personal_info
+                })
             })
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => null)
                 console.error("Update failed:", response.status, errorData)
-                throw new Error(errorData?.message || `Failed to update user: ${response.status} ${response.statusText}`)
+                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to update user: ${response.status} ${response.statusText}`
+                throw new Error(errorMessage)
             }
 
             const result = await response.json()
+
+            // 2. Handle Student Profile (Create or Update)
+            if (formData.role === 'student') {
+                if (formData.class_id) { // If a class is selected
+                    if (formData.student_id) {
+                        // Update existing student
+                        await fetch(`/api/students/${formData.student_id}`, {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${token}`
+                            },
+                            body: JSON.stringify({
+                                class_id: formData.class_id
+                            })
+                        })
+                    } else {
+                        // Create new student profile
+                        await fetch('/api/students', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${token}`
+                            },
+                            body: JSON.stringify({
+                                user_id: editingUser._id,
+                                class_id: formData.class_id
+                            })
+                        })
+                    }
+                } else if (formData.student_id) {
+                    // If class_id is removed but student_id exists, delete student profile
+                    await fetch(`/api/students/${formData.student_id}`, {
+                        method: 'DELETE',
+                        headers: { Authorization: `Bearer ${token}` }
+                    })
+                }
+            } else if (editingUser.role === 'student' && formData.student_id) {
+                // If role changed from student and student_id exists, delete student profile
+                await fetch(`/api/students/${formData.student_id}`, {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+            }
+
+
             if (result.success) {
-                setUsers(users.map(u => u._id === editingUser._id ? result.data : u))
+                // Refresh list
+                const refreshResponse = await fetch("/api/users", {
+                    headers: { Authorization: `Bearer ${token}` },
+                })
+                const refreshResult = await refreshResponse.json()
+                if (refreshResult.success && Array.isArray(refreshResult.data)) {
+                    setUsers(refreshResult.data)
+                }
                 setEditingUser(null)
             }
         } catch (error) {
@@ -887,8 +1032,9 @@ export default function UsersPage() {
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label>Role *</Label>
+                                <Label htmlFor="role">Role</Label>
                                 <select
+                                    id="role"
                                     className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                                     value={formData.role || ""}
                                     onChange={(e) => setFormData({ ...formData, role: e.target.value })}
@@ -901,11 +1047,97 @@ export default function UsersPage() {
                             </div>
                         </div>
 
+                        {formData.role === 'student' && (
+                            <>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="class_id">Assign to Class</Label>
+                                    <select
+                                        id="class_id"
+                                        className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                                        value={formData.class_id || ""}
+                                        onChange={async (e) => {
+                                            const classId = e.target.value
+                                            setFormData({ ...formData, class_id: classId })
+
+                                            if (classId) {
+                                                setLoadingClassSubjects(true)
+                                                try {
+                                                    const token = localStorage.getItem("token")
+                                                    const response = await fetch(`/api/class-subjects?class_id=${classId}&limit=1000`, {
+                                                        headers: { Authorization: `Bearer ${token}` }
+                                                    })
+                                                    const result = await response.json()
+                                                    if (result.success && result.data?.class_subjects) {
+                                                        setClassSubjectsForSelection(result.data.class_subjects)
+                                                        // Auto-select all subjects by default for new students
+                                                        setSelectedStudentSubjectIds(new Set(result.data.class_subjects.map((cs: any) => cs._id)))
+                                                    }
+                                                } catch (err) {
+                                                    console.error("Failed to fetch subjects for class", err)
+                                                } finally {
+                                                    setLoadingClassSubjects(false)
+                                                }
+                                            } else {
+                                                setClassSubjectsForSelection([])
+                                                setSelectedStudentSubjectIds(new Set())
+                                            }
+                                        }}
+                                    >
+                                        <option value="">Select a Class...</option>
+                                        {classes.map((cls) => (
+                                            <option key={cls._id} value={cls._id}>
+                                                {cls.class_name} - Grade {cls.grade} ({cls.section})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                {formData.class_id && (
+                                    <div className="grid gap-2">
+                                        <Label>Subject Enrollment</Label>
+                                        {loadingClassSubjects ? (
+                                            <div className="text-sm text-muted-foreground">Loading subjects...</div>
+                                        ) : (
+                                            <div className="grid grid-cols-2 gap-2 p-3 border rounded-md max-h-[150px] overflow-y-auto bg-muted/20">
+                                                {classSubjectsForSelection.length === 0 ? (
+                                                    <div className="col-span-2 text-sm text-muted-foreground italic">No subjects found for this class.</div>
+                                                ) : (
+                                                    classSubjectsForSelection.map(cs => (
+                                                        <div key={cs._id} className="flex items-center space-x-2">
+                                                            <input
+                                                                type="checkbox"
+                                                                id={`student-subject-${cs._id}`}
+                                                                checked={selectedStudentSubjectIds.has(cs._id)}
+                                                                onChange={(e) => {
+                                                                    const next = new Set(selectedStudentSubjectIds)
+                                                                    if (e.target.checked) next.add(cs._id)
+                                                                    else next.delete(cs._id)
+                                                                    setSelectedStudentSubjectIds(next)
+                                                                }}
+                                                                className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                                                            />
+                                                            <Label
+                                                                htmlFor={`student-subject-${cs._id}`}
+                                                                className="text-xs font-normal cursor-pointer"
+                                                            >
+                                                                {cs.subject_id?.subject_name}
+                                                            </Label>
+                                                        </div>
+                                                    ))
+                                                )}
+                                            </div>
+                                        )}
+                                        <p className="text-[10px] text-muted-foreground">Select subjects the student will be enrolled in.</p>
+                                    </div>
+                                )}
+                            </>
+                        )}
+
                         <div className="grid grid-cols-2 gap-4">
                             <div className="grid gap-2">
-                                <Label htmlFor="create_first_name">First Name</Label>
+                                <Label htmlFor="new-firstname">First Name</Label>
                                 <Input
-                                    id="create_first_name"
+                                    id="new-firstname"
                                     value={formData.personal_info?.first_name || ""}
                                     onChange={(e) => setFormData({
                                         ...formData,
@@ -914,9 +1146,9 @@ export default function UsersPage() {
                                 />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="create_last_name">Last Name</Label>
+                                <Label htmlFor="new-lastname">Last Name</Label>
                                 <Input
-                                    id="create_last_name"
+                                    id="new-lastname"
                                     value={formData.personal_info?.last_name || ""}
                                     onChange={(e) => setFormData({
                                         ...formData,
@@ -995,6 +1227,25 @@ export default function UsersPage() {
                             </select>
                         </div>
 
+                        {formData.role === 'student' && (
+                            <div className="grid gap-2">
+                                <Label htmlFor="edit-class">Class</Label>
+                                <select
+                                    id="edit-class"
+                                    className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                                    value={formData.class_id || ""}
+                                    onChange={(e) => setFormData({ ...formData, class_id: e.target.value })}
+                                >
+                                    <option value="">Select a Class...</option>
+                                    {classes.map((cls) => (
+                                        <option key={cls._id} value={cls._id}>
+                                            {cls.class_name} - Grade {cls.grade} ({cls.section})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
                         <div className="grid gap-2">
                             <div className="flex items-center justify-between">
                                 <Label>Phone Numbers</Label>
@@ -1043,6 +1294,7 @@ export default function UsersPage() {
                                                 }))
                                             }}
                                             placeholder="Number"
+                                            required
                                         />
                                         <Button
                                             type="button"

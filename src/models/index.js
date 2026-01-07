@@ -8,6 +8,8 @@ const StudentSubject = require('./StudentSubject');
 const Absence = require('./Absence');
 const Fee = require('./Fee');
 const Permission = require('./Permission');
+const Schedule = require('./Schedule');
+const Setting = require('./Setting');
 
 module.exports = {
   User,
@@ -19,5 +21,7 @@ module.exports = {
   Absence,
   Fee,
   Permission,
-  StudentSubject
+  StudentSubject,
+  Schedule,
+  Setting
 };

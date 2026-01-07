@@ -233,7 +233,7 @@ export default function SubjectsPage() {
         }
     }
 
-    const handleSaveCreate = async () => {
+    const _handleSaveCreate = async () => {
         try {
             const token = localStorage.getItem("token")
             const response = await fetch('/api/subjects', {
@@ -254,7 +254,8 @@ export default function SubjectsPage() {
             if (!response.ok) {
                 const errorData = await response.json().catch(() => null)
                 console.error("Create failed:", response.status, errorData)
-                throw new Error(errorData?.message || `Failed to create subject: ${response.status} ${response.statusText}`)
+                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to create subject: ${response.status} ${response.statusText}`
+                throw new Error(errorMessage)
             }
 
             const result = await response.json()
@@ -277,8 +278,23 @@ export default function SubjectsPage() {
         }
     }
 
+    const handleSaveCreate = async () => {
+        setError(null) // Clear previous errors
+        if (!formData.subject_name || !formData.subject_code || !formData.credits || !formData.category) {
+            setError("Please fill in all required fields marked with *")
+            return
+        }
+        await _handleSaveCreate()
+    }
+
     const handleSaveUpdate = async () => {
         if (!editingSubject) return
+
+        setError(null) // Clear previous errors
+        if (!formData.subject_name || !formData.credits || !formData.category || !formData.status) {
+            setError("Please fill in all required fields marked with *")
+            return
+        }
 
         try {
             const token = localStorage.getItem("token")
@@ -300,7 +316,8 @@ export default function SubjectsPage() {
             if (!response.ok) {
                 const errorData = await response.json().catch(() => null)
                 console.error("Update failed:", response.status, errorData)
-                throw new Error(errorData?.message || `Failed to update subject: ${response.status} ${response.statusText}`)
+                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to update subject: ${response.status} ${response.statusText}`
+                throw new Error(errorMessage)
             }
 
             const result = await response.json()
@@ -600,6 +617,7 @@ export default function SubjectsPage() {
                                 value={formData.subject_name || ""}
                                 onChange={(e) => setFormData({ ...formData, subject_name: e.target.value })}
                                 placeholder="e.g., Mathematics"
+                                required
                             />
                         </div>
 
@@ -610,6 +628,7 @@ export default function SubjectsPage() {
                                 value={formData.subject_code || ""}
                                 onChange={(e) => setFormData({ ...formData, subject_code: e.target.value.toUpperCase() })}
                                 placeholder="e.g., MATH001"
+                                required
                             />
                         </div>
 

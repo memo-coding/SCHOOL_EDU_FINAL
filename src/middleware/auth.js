@@ -18,9 +18,9 @@ const protect = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    
+
     const user = await User.findById(decoded.id);
-    
+
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -50,6 +50,7 @@ const protect = async (req, res, next) => {
 
 const authorize = (...roles) => {
   return (req, res, next) => {
+    console.log(`[Authorize] User Role: ${req.user.role}, Allowed Roles: ${roles}`);
     if (!roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
@@ -65,7 +66,7 @@ const checkPermission = (resource, action) => {
   return async (req, res, next) => {
     try {
       const permission = await Permission.findOne({ role: req.user.role });
-      
+
       if (!permission) {
         return res.status(403).json({
           success: false,
@@ -75,7 +76,7 @@ const checkPermission = (resource, action) => {
       }
 
       const resourcePermissions = permission.permissions[resource];
-      
+
       if (!resourcePermissions || !resourcePermissions[action]) {
         return res.status(403).json({
           success: false,
@@ -103,7 +104,7 @@ const isOwnerOrAdmin = (getResourceUserId) => {
       }
 
       const resourceUserId = await getResourceUserId(req);
-      
+
       if (resourceUserId && resourceUserId.toString() === req.user._id.toString()) {
         return next();
       }

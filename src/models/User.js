@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const phoneSchema = new mongoose.Schema({
   number: { type: String, trim: true },
@@ -26,7 +27,7 @@ const personalInfoSchema = new mongoose.Schema({
   phones: [phoneSchema],
   addresses: [addressSchema],
   gender: { type: String, enum: ['male', 'female'] },
-  national_id: { type: String, trim: true },      
+  national_id: { type: String, trim: true },
   emergency_contact: emergencyContactSchema
 }, { _id: false });
 
@@ -55,7 +56,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'teacher', 'student'],
+    enum: ['super_admin', 'admin', 'supervisor', 'teacher', 'student'],
     default: 'student'
   },
   personal_info: {
@@ -68,15 +69,19 @@ const userSchema = new mongoose.Schema({
   },
   last_login: {
     type: Date
-  }
+  },
+  resetPasswordToken: String,
+  resetPasswordExpire: Date
 }, {
   timestamps: true
 });
 
 userSchema.index({ role: 1 });
 userSchema.index({ is_active: 1 });
+userSchema.index({ 'personal_info.first_name': 1 });
+userSchema.index({ 'personal_info.last_name': 1 });
 
-userSchema.pre('save', async function(next) {
+userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {
     return next();
   }
@@ -85,14 +90,29 @@ userSchema.pre('save', async function(next) {
   next();
 });
 
-userSchema.methods.matchPassword = async function(enteredPassword) {
+userSchema.methods.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
-userSchema.methods.toJSON = function() {
+userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.password;
+  delete obj.resetPasswordToken;
+  delete obj.resetPasswordExpire;
   return obj;
+};
+
+userSchema.methods.getResetPasswordToken = function () {
+  const resetToken = crypto.randomBytes(20).toString('hex');
+
+  this.resetPasswordToken = crypto
+    .createHash('sha256')
+    .update(resetToken)
+    .digest('hex');
+
+  this.resetPasswordExpire = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+  return resetToken;
 };
 
 module.exports = mongoose.model('User', userSchema);

@@ -24,6 +24,19 @@ export interface Stats {
         overdue: number
         partial: number
     }
+    financialHealth?: {
+        paid: number
+        pending: number
+        overdue: number
+        partial: number
+    }
+    classCapacity?: {
+        _id: string
+        class_name: string
+        section: string
+        capacity: number
+        current_students: number
+    }[]
     recentActivity?: any[]
 }
 

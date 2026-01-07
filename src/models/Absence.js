@@ -9,7 +9,7 @@ const absenceSchema = new mongoose.Schema({
   class_subject_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'ClassSubject',
-    required: [true, 'Class subject is required']
+    required: false
   },
   date: {
     type: Date,
@@ -64,31 +64,32 @@ absenceSchema.index({ date: 1 });
 absenceSchema.index({ class_subject_id: 1 });
 absenceSchema.index({ status: 1 });
 absenceSchema.index({ student_id: 1, date: 1 });
+absenceSchema.index({ student_id: 1, status: 1 });
 absenceSchema.index({ reported_by: 1 });
 
-absenceSchema.statics.getAbsenceCount = async function(studentId, startDate, endDate) {
+absenceSchema.statics.getAbsenceCount = async function (studentId, startDate, endDate) {
   const match = { student_id: studentId, status: 'approved' };
   if (startDate && endDate) {
     match.date = { $gte: startDate, $lte: endDate };
   }
-  
+
   const result = await this.aggregate([
     { $match: match },
     { $group: { _id: null, count: { $sum: 1 } } }
   ]);
-  
+
   return result.length > 0 ? result[0].count : 0;
 };
 
-absenceSchema.statics.getAbsenceBySubject = async function(studentId) {
+absenceSchema.statics.getAbsenceBySubject = async function (studentId) {
   return await this.aggregate([
     { $match: { student_id: studentId, status: 'approved' } },
-    { 
-      $group: { 
-        _id: '$class_subject_id', 
+    {
+      $group: {
+        _id: '$class_subject_id',
         count: { $sum: 1 },
         dates: { $push: '$date' }
-      } 
+      }
     },
     {
       $lookup: {
@@ -98,7 +99,7 @@ absenceSchema.statics.getAbsenceBySubject = async function(studentId) {
         as: 'class_subject'
       }
     },
-    { $unwind: '$class_subject' },
+    { $unwind: { path: '$class_subject', preserveNullAndEmptyArrays: true } },
     {
       $lookup: {
         from: 'subjects',
@@ -107,11 +108,11 @@ absenceSchema.statics.getAbsenceBySubject = async function(studentId) {
         as: 'subject'
       }
     },
-    { $unwind: '$subject' },
+    { $unwind: { path: '$subject', preserveNullAndEmptyArrays: true } },
     {
       $project: {
-        subject_name: '$subject.subject_name',
-        subject_code: '$subject.subject_code',
+        subject_name: { $ifNull: ['$subject.subject_name', 'General'] },
+        subject_code: { $ifNull: ['$subject.subject_code', 'GEN'] },
         count: 1,
         dates: 1
       }

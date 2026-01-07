@@ -52,7 +52,7 @@ const studentSchema = new mongoose.Schema({
   fee_status: {
     type: String,
     enum: ['paid', 'pending', 'overdue', 'partial'],
-    default: 'pending'
+    default: 'overdue'
   }
 }, {
   timestamps: true,
@@ -76,7 +76,7 @@ studentSchema.virtual('fees', {
   foreignField: 'student_id'
 });
 
-studentSchema.statics.generateStudentCode = async function() {
+studentSchema.statics.generateStudentCode = async function () {
   const year = new Date().getFullYear().toString().slice(-2);
   const count = await this.countDocuments() + 1;
   return `STU${year}${count.toString().padStart(5, '0')}`;

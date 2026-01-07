@@ -11,6 +11,8 @@ const feeRoutes = require('./feeRoutes');
 const absenceRoutes = require('./absenceRoutes');
 const userRoutes = require('./userRoutes');
 const dashboardRoutes = require('./dashboardRoutes');
+const scheduleRoutes = require('./scheduleRoutes');
+const notificationRoutes = require('./notificationRoutes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -22,6 +24,8 @@ router.use('/class-subjects', classSubjectRoutes);
 router.use('/fees', feeRoutes);
 router.use('/absences', absenceRoutes);
 router.use('/dashboard', dashboardRoutes);
+router.use('/schedules', scheduleRoutes);
+router.use('/notifications', notificationRoutes);
 
 router.get('/health', (req, res) => {
   res.status(200).json({
