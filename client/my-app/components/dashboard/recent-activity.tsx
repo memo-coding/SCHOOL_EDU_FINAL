@@ -3,8 +3,10 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Activity, UserPlus, AlertCircle, Clock } from "lucide-react"
-
 import { useRouter } from "next/navigation"
+import { useLanguage } from "@/context/LanguageContext"
+import { formatDistanceToNow } from 'date-fns'
+import { ar, enUS } from 'date-fns/locale'
 
 interface ActivityItem {
     type: 'new_student' | 'absence_report' | 'new_user'
@@ -21,6 +23,7 @@ interface RecentActivityProps {
 
 export function RecentActivity({ activities }: RecentActivityProps) {
     const router = useRouter()
+    const { t, language } = useLanguage()
 
     const getIcon = (type: string) => {
         switch (type) {
@@ -31,14 +34,14 @@ export function RecentActivity({ activities }: RecentActivityProps) {
     }
 
     const formatTime = (dateString: string) => {
-        const date = new Date(dateString)
-        const now = new Date()
-        const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000)
-
-        if (diffInSeconds < 60) return 'Just now'
-        if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`
-        if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`
-        return date.toLocaleDateString()
+        try {
+            return formatDistanceToNow(new Date(dateString), {
+                addSuffix: true,
+                locale: language === 'ar' ? ar : enUS
+            })
+        } catch {
+            return dateString
+        }
     }
 
     const handleActivityClick = (activity: ActivityItem) => {
@@ -53,17 +56,17 @@ export function RecentActivity({ activities }: RecentActivityProps) {
         <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <div className="space-y-1">
-                    <CardTitle>Recent Activity</CardTitle>
-                    <CardDescription>Latest actions in the system</CardDescription>
+                    <CardTitle>{t("recentActivity") || "Recent Activity"}</CardTitle>
+                    <CardDescription>{t("recentActivityDesc") || "Latest actions in the system"}</CardDescription>
                 </div>
                 <Button variant="link" className="text-xs" onClick={() => router.push('/dashboard/activities')}>
-                    See All
+                    {t("seeAll") || "See All"}
                 </Button>
             </CardHeader>
             <CardContent>
                 <div className="space-y-8">
                     {activities.length === 0 && (
-                        <p className="text-sm text-muted-foreground">No recent activity.</p>
+                        <p className="text-sm text-muted-foreground">{t("noRecentActivity") || "No recent activity."}</p>
                     )}
                     {activities.map((activity, index) => (
                         <div

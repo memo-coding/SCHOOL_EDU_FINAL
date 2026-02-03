@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Users, GraduationCap, School, UserCog } from "lucide-react"
+import { Users, GraduationCap, School, UserCog, Activity, UserPlus, AlertCircle, Clock } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { useLanguage } from "@/context/LanguageContext"
+import { formatDistanceToNow } from 'date-fns'
+import { ar, enUS } from 'date-fns/locale'
 
 export interface Stats {
     students: {
@@ -41,6 +45,7 @@ export interface Stats {
 }
 
 export function StatsCards({ stats }: { stats: Stats | null }) {
+    const { t } = useLanguage()
     if (!stats) return null
 
     return (
@@ -48,56 +53,56 @@ export function StatsCards({ stats }: { stats: Stats | null }) {
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">
-                        Total Students
+                        {t("totalStudents") || "Total Students"}
                     </CardTitle>
-                    <GraduationCap className="h-4 w-4 text-muted-foreground" />
+                    <GraduationCap className="h-6 w-6 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                    <div className="text-2xl font-bold">{stats.students.total}</div>
+                    <div className="text-2xl font-bold">{stats?.students?.total || 0}</div>
                     <p className="text-xs text-muted-foreground">
-                        {stats.students.active} active
+                        {stats?.students?.active || 0} {t("active") || "active"}
                     </p>
                 </CardContent>
             </Card>
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">
-                        Teachers
+                        {t("teachers") || "Teachers"}
                     </CardTitle>
-                    <Users className="h-4 w-4 text-muted-foreground" />
+                    <Users className="h-6 w-6 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                    <div className="text-2xl font-bold">{stats.teachers.total}</div>
+                    <div className="text-2xl font-bold">{stats?.teachers?.total || 0}</div>
                     <p className="text-xs text-muted-foreground">
-                        +0 new this month
+                        {t("registeredTeachers") || "+0 new this month"}
                     </p>
                 </CardContent>
             </Card>
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">
-                        Classes
+                        {t("classes") || "Classes"}
                     </CardTitle>
-                    <School className="h-4 w-4 text-muted-foreground" />
+                    <School className="h-6 w-6 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                    <div className="text-2xl font-bold">{stats.classes.total}</div>
+                    <div className="text-2xl font-bold">{stats?.classes?.total || 0}</div>
                     <p className="text-xs text-muted-foreground">
-                        Across all grades
+                        {t("acrossAllGrades") || "Across all grades"}
                     </p>
                 </CardContent>
             </Card>
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">
-                        System Users
+                        {t("systemUsers") || "System Users"}
                     </CardTitle>
-                    <UserCog className="h-4 w-4 text-muted-foreground" />
+                    <UserCog className="h-6 w-6 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                    <div className="text-2xl font-bold">{stats.users.total}</div>
+                    <div className="text-2xl font-bold">{stats?.users?.total || 0}</div>
                     <p className="text-xs text-muted-foreground">
-                        Registered accounts
+                        {t("registeredAccounts") || "Registered accounts"}
                     </p>
                 </CardContent>
             </Card>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Search, X, ChevronDown, Check } from "lucide-react"
+import { X, ChevronDown, Check } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,18 +11,9 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useLanguage } from "../../../../context/LanguageContext"
-import { StudentFilters as FilterType } from "../../../../context/StudentContext"
-
-interface StudentFiltersProps {
-    search: string
-    onSearchChange: (val: string) => void
-    onSearchClear: () => void
-    filters: FilterType
-    onFilterChange: (updates: Partial<FilterType>) => void
-    classes: any[]
-    hasActiveFilters: boolean
-    onReset: () => void
-}
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import { setFilters, resetFilters } from "@/store/slices/studentSlice"
+import { FilterMenu } from "@/components/shared"
 
 type FilterKey = 'academic_status' | 'fee_status' | 'class_id'
 
@@ -30,78 +21,31 @@ export function StudentFilters({
     search,
     onSearchChange,
     onSearchClear,
-    filters,
-    onFilterChange,
     classes,
-    hasActiveFilters,
-    onReset
-}: StudentFiltersProps) {
+}: {
+    search: string
+    onSearchChange: (val: string) => void
+    onSearchClear: () => void
+    classes: any[]
+}) {
     const { t, language } = useLanguage()
+    const dispatch = useAppDispatch()
+    const { filters } = useAppSelector((state) => state.students)
+    const hasActiveFilters = filters.status !== "" || filters.fees !== "" || filters.classId !== "" || filters.search !== ""
+
     const [searchQueries, setSearchQueries] = useState<Record<FilterKey, string>>({
         academic_status: "",
         fee_status: "",
         class_id: ""
     })
 
-    const renderFilter = (key: FilterKey, label: string, options: { label: string, value: string }[]) => {
-        const searchQuery = searchQueries[key]
-        const filterKeyMap: Record<FilterKey, keyof FilterType> = {
-            'academic_status': 'status',
-            'fee_status': 'fees',
-            'class_id': 'classId'
-        }
-        const stateKey = filterKeyMap[key]
-        const currentValue = filters[stateKey]
-
-        const setFilter = (val: string) => onFilterChange({ [stateKey]: val, page: 1 })
-
-        const filteredOptions = options.filter(opt =>
-            opt.label.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-
-        return (
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="w-full justify-between" title={(currentValue as string) || `Filter by ${label}`}>
-                        <span className="truncate">{options.find(o => o.value === currentValue)?.label || label}</span>
-                        <ChevronDown className="ml-2 h-4 w-4 opacity-50 flex-shrink-0" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-[200px] p-0" align="start">
-                    <div className="p-2 border-b">
-                        <Input
-                            placeholder={`${t("search")} ${label}...`}
-                            value={searchQuery}
-                            onChange={(e) => setSearchQueries(prev => ({ ...prev, [key]: e.target.value }))}
-                            className="h-8"
-                            autoFocus
-                        />
-                    </div>
-                    <div className="max-h-[300px] overflow-y-auto p-1">
-                        <DropdownMenuItem onSelect={() => setFilter("")}>
-                            <div className="flex items-center w-full">
-                                <span className="flex-1">All</span>
-                                {currentValue === "" && <Check className="h-4 w-4 ml-2" />}
-                            </div>
-                        </DropdownMenuItem>
-                        {filteredOptions.length === 0 && (
-                            <div className="p-2 text-sm text-muted-foreground text-center">
-                                No results
-                            </div>
-                        )}
-                        {filteredOptions.map((opt) => (
-                            <DropdownMenuItem key={opt.value} onSelect={() => setFilter(opt.value)}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1 truncate">{opt.label}</span>
-                                    {currentValue === opt.value && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                        ))}
-                    </div>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        )
+    const onReset = () => {
+        onSearchClear()
+        dispatch(resetFilters())
     }
+
+    const onFilterChange = (updates: any) => dispatch(setFilters(updates))
+
 
     return (
         <div className="flex flex-col gap-4 mb-6">
@@ -123,22 +67,37 @@ export function StudentFilters({
                     )}
                 </div>
 
-                {renderFilter('class_id', t("classes"), classes.map(c => ({
-                    label: `${c.class_name} - ${c.grade}`,
-                    value: c._id
-                })))}
+                <FilterMenu
+                    label={t("classes")}
+                    options={classes.map(c => ({
+                        label: `${c.class_name} - ${c.grade}`,
+                        value: c._id
+                    }))}
+                    currentValue={filters.classId}
+                    onSelect={(val) => onFilterChange({ classId: val, page: 1 })}
+                />
 
-                {renderFilter('academic_status', t("status"), [
-                    { label: language === 'ar' ? 'نشط' : "Active", value: "active" },
-                    { label: language === 'ar' ? 'متخرج' : "Graduated", value: "graduated" },
-                    { label: language === 'ar' ? 'موقوف' : "Suspended", value: "suspended" }
-                ])}
+                <FilterMenu
+                    label={t("status")}
+                    options={[
+                        { label: language === 'ar' ? 'نشط' : "Active", value: "active" },
+                        { label: language === 'ar' ? 'متخرج' : "Graduated", value: "graduated" },
+                        { label: language === 'ar' ? 'موقوف' : "Suspended", value: "suspended" }
+                    ]}
+                    currentValue={filters.status}
+                    onSelect={(val) => onFilterChange({ status: val, page: 1 })}
+                />
 
-                {renderFilter('fee_status', t("fees"), [
-                    { label: language === 'ar' ? 'مدفوع' : "Paid", value: "paid" },
-                    { label: language === 'ar' ? 'قيد الانتظار' : "Pending", value: "pending" },
-                    { label: language === 'ar' ? 'متأخر' : "Overdue", value: "overdue" }
-                ])}
+                <FilterMenu
+                    label={t("fees")}
+                    options={[
+                        { label: language === 'ar' ? 'مدفوع' : "Paid", value: "paid" },
+                        { label: language === 'ar' ? 'قيد الانتظار' : "Pending", value: "pending" },
+                        { label: language === 'ar' ? 'متأخر' : "Overdue", value: "overdue" }
+                    ]}
+                    currentValue={filters.fees}
+                    onSelect={(val) => onFilterChange({ fees: val, page: 1 })}
+                />
             </div>
 
             {hasActiveFilters && (

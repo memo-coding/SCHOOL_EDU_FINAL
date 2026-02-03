@@ -1,8 +1,10 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import api from "@/lib/axios"
+import { toast } from "sonner"
 import {
     BarChart,
     Bar,
@@ -26,45 +28,69 @@ import {
     Users,
     Activity,
     FileText,
-    Download
+    Download,
+    Calendar
 } from "lucide-react"
 import { useLanguage } from "@/context/LanguageContext"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
 import { Button } from "@/components/ui/button"
 
+interface FinancialHealth {
+    paid: number;
+    pending: number;
+    overdue: number;
+    partial: number;
+    totalCollected: number;
+}
+
+interface StudentStats {
+    total: number;
+    active: number;
+}
+
+interface ClassCapacityStats {
+    class_name: string;
+    current_students: number;
+    capacity: number;
+}
+
+interface DashboardStatsData {
+    financialHealth: FinancialHealth;
+    students: StudentStats;
+    classCapacity: ClassCapacityStats[];
+}
+
+interface AttendanceStatsData {
+    month: string;
+    absences: number;
+}
+
 export default function ReportsPage() {
     const { t, dir } = useLanguage()
-    const [stats, setStats] = useState<any>(null)
-    const [attendanceData, setAttendanceData] = useState<any[]>([])
+    const [stats, setStats] = useState<DashboardStatsData | null>(null)
+    const [attendanceData, setAttendanceData] = useState<AttendanceStatsData[]>([])
     const [isLoading, setIsLoading] = useState(true)
 
     useEffect(() => {
         fetchData()
     }, [])
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
-            const token = localStorage.getItem("token")
             const [statsRes, attendanceRes] = await Promise.all([
-                fetch("/api/dashboard/stats", {
-                    headers: { Authorization: `Bearer ${token}` }
-                }),
-                fetch("/api/dashboard/attendance-stats", {
-                    headers: { Authorization: `Bearer ${token}` }
-                })
+                api.get("/dashboard/stats"),
+                api.get("/dashboard/attendance-stats")
             ])
 
-            const statsJson = await statsRes.json()
-            const attendanceJson = await attendanceRes.json()
-
-            if (statsJson.success) setStats(statsJson.data)
-            if (attendanceJson.success) setAttendanceData(attendanceJson.data)
-        } catch (error) {
+            if (statsRes.data.success) setStats(statsRes.data.data)
+            if (attendanceRes.data.success) setAttendanceData(attendanceRes.data.data)
+        } catch (error: any) {
             console.error("Failed to fetch report data", error)
+            toast.error(error.response?.data?.message || "Failed to load report data")
         } finally {
             setIsLoading(false)
         }
-    }
+    }, [])
 
     if (isLoading) return <div className="p-8 text-center">{t("loading")}</div>
 

@@ -1,28 +1,33 @@
 "use client"
 
+import { useEffect } from "react"
 import { AppSidebar } from "@/components/app-sidebar"
+import ChatWidget from "@/components/ChatWidget"
 
-import { StudentProvider } from "@/context/StudentContext"
-import { UserProvider } from "@/context/UserContext"
-import { DashboardDataProvider } from "@/context/DashboardDataContext"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import { fetchMe } from "@/store/slices/authSlice"
 
 export default function DashboardLayout({
     children,
 }: {
     children: React.ReactNode
 }) {
+    const dispatch = useAppDispatch()
+    const { token, initialized } = useAppSelector((state) => state.auth)
+
+    useEffect(() => {
+        if (initialized && token) {
+            dispatch(fetchMe())
+        }
+    }, [dispatch, token, initialized])
+
     return (
-        <DashboardDataProvider>
-            <UserProvider>
-                <StudentProvider>
-                    <div className="flex h-screen bg-background">
-                        <AppSidebar />
-                        <main className="flex-1 overflow-y-auto bg-muted/10">
-                            {children}
-                        </main>
-                    </div>
-                </StudentProvider>
-            </UserProvider>
-        </DashboardDataProvider>
+        <div className="flex h-screen bg-background p-2">
+            <AppSidebar />
+            <main className="flex-1 overflow-y-auto bg-card m-2 rounded-2xl shadow-sm transition-all duration-300">
+                {children}
+            </main>
+            <ChatWidget />
+        </div>
     )
 }

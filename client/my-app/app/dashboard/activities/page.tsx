@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ChevronDown, Search, Filter, X, Check, AlertCircle } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { FilterMenu, LoadingSpinner } from "@/components/shared"
 
 interface Activity {
     id: string
@@ -153,75 +154,62 @@ export default function ActivitiesPage() {
         <div className="p-6 space-y-6">
             <h1 className="text-3xl font-bold tracking-tight">System Activities</h1>
 
-            <div className="flex flex-col md:flex-row gap-4 items-start md:items-end">
-                <div className="flex-1 w-full space-y-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+                <div className="space-y-2">
                     <Label htmlFor="search">Search</Label>
                     <div className="relative">
                         <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                         <Input
                             id="search"
                             placeholder="Search actor or target..."
-                            className="pl-8"
+                            className="pl-8 h-9"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                         />
                     </div>
                 </div>
-                <div className="w-full md:w-[200px] space-y-2">
+                <div className="space-y-2">
                     <Label>Activity Type</Label>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="outline" className="w-full justify-between font-normal">
-                                {type === "all" ? "All Types" : type === "new_student" ? "New Student" : "Absence Report"}
-                                <ChevronDown className="ml-2 h-4 w-4 opacity-50" />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent className="w-[200px]">
-                            <DropdownMenuItem onSelect={() => setType("all")}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1">All Types</span>
-                                    {type === "all" && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => setType("new_student")}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1">New Student</span>
-                                    {type === "new_student" && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => setType("absence_report")}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1">Absence Report</span>
-                                    {type === "absence_report" && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    <FilterMenu
+                        label="Type"
+                        options={[
+                            { label: "All Types", value: "all" },
+                            { label: "New Student", value: "new_student" },
+                            { label: "Absence Report", value: "absence_report" }
+                        ]}
+                        currentValue={type}
+                        onSelect={setType}
+                        placeholder="Select type..."
+                    />
                 </div>
-                <div className="w-full md:w-[150px] space-y-2">
+                <div className="space-y-2">
                     <Label htmlFor="start">Start Date</Label>
                     <Input
                         id="start"
                         type="date"
                         value={startDate}
                         onChange={(e) => setStartDate(e.target.value)}
+                        className="h-9"
                     />
                 </div>
-                <div className="w-full md:w-[150px] space-y-2">
+                <div className="space-y-2">
                     <Label htmlFor="end">End Date</Label>
                     <Input
                         id="end"
                         type="date"
                         value={endDate}
                         onChange={(e) => setEndDate(e.target.value)}
+                        className="h-9"
                     />
                 </div>
-                {(type !== "all" || search || startDate || endDate) && (
-                    <Button variant="ghost" onClick={resetFilters} className="h-9 px-2 lg:px-3 w-full md:w-auto">
-                        <X className="mr-2 h-4 w-4" />
-                        Reset
-                    </Button>
-                )}
+                <div className="flex gap-2">
+                    {(type !== "all" || search || startDate || endDate) && (
+                        <Button variant="ghost" onClick={resetFilters} className="h-9 flex-1">
+                            <X className="mr-2 h-4 w-4" />
+                            Reset
+                        </Button>
+                    )}
+                </div>
             </div>
 
             <Card>
@@ -233,7 +221,9 @@ export default function ActivitiesPage() {
                 </CardHeader>
                 <CardContent>
                     {loading ? (
-                        <div className="p-4 text-center">Loading activities...</div>
+                        <div className="p-8 flex justify-center">
+                            <LoadingSpinner text="Loading activities..." />
+                        </div>
                     ) : (
                         <>
                             <Table>

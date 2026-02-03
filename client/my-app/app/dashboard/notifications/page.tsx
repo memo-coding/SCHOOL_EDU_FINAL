@@ -6,19 +6,22 @@ import { Bell, CheckCircle2, AlertTriangle, Info, Trash2, Send, Filter, MoreVert
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Input } from "@/components/ui/input"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useLanguage } from "@/context/LanguageContext"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { formatDistanceToNow } from 'date-fns'
 import { ar, enUS } from 'date-fns/locale'
 import { toast } from "sonner"
+import { FilterMenu, LoadingSpinner } from "@/components/shared"
+import api from "@/lib/axios"
 
 export default function NotificationsPage() {
     const { t, language, dir } = useLanguage()
     const [notifications, setNotifications] = useState<any[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [search, setSearch] = useState("")
+    const [typeFilter, setTypeFilter] = useState<string>("")
     const [userRole, setUserRole] = useState("")
     const [users, setUsers] = useState<any[]>([])
     const [isSendOpen, setIsSendOpen] = useState(false)
@@ -32,67 +35,58 @@ export default function NotificationsPage() {
         type: "info"
     })
 
+    const fetchNotifications = useCallback(async () => {
+        setIsLoading(true)
+        try {
+            const res = await api.get("/notifications")
+            if (res.data.success && Array.isArray(res.data.data)) {
+                setNotifications(res.data.data)
+            } else {
+                setNotifications([])
+            }
+        } catch (error: any) {
+            console.error("Failed to fetch notifications", error)
+            toast.error(error.response?.data?.message || "Failed to fetch notifications")
+            setNotifications([])
+        } finally {
+            setIsLoading(false)
+        }
+    }, [])
+
+    const fetchUsers = useCallback(async () => {
+        try {
+            const res = await api.get("/users")
+            if (res.data.success && Array.isArray(res.data.data)) {
+                setUsers(res.data.data)
+            } else {
+                setUsers([])
+            }
+        } catch (error: any) {
+            console.error("Failed to fetch users", error)
+            toast.error(error.response?.data?.message || "Failed to fetch users")
+            setUsers([])
+        }
+    }, [])
+
     useEffect(() => {
-        const user = JSON.parse(localStorage.getItem("user") || "{}")
+        const userStr = localStorage.getItem("user")
+        const user = JSON.parse(userStr || "{}")
         setUserRole(user.role || "")
         fetchNotifications()
         if (["super_admin", "admin"].includes(user.role)) {
             fetchUsers()
         }
-    }, [])
-
-    const fetchNotifications = async () => {
-        setIsLoading(true)
-        try {
-            const token = localStorage.getItem("token")
-            const res = await fetch("/api/notifications", {
-                headers: { "Authorization": `Bearer ${token}` }
-            })
-            const result = await res.json()
-            if (result.success && Array.isArray(result.data)) {
-                setNotifications(result.data)
-            } else {
-                setNotifications([])
-            }
-        } catch (error) {
-            console.error("Failed to fetch notifications", error)
-            setNotifications([])
-        } finally {
-            setIsLoading(false)
-        }
-    }
-
-    const fetchUsers = async () => {
-        try {
-            const token = localStorage.getItem("token")
-            const res = await fetch("/api/users", {
-                headers: { "Authorization": `Bearer ${token}` }
-            })
-            const result = await res.json()
-            if (result.success && Array.isArray(result.data)) {
-                setUsers(result.data)
-            } else {
-                setUsers([])
-            }
-        } catch (error) {
-            console.error("Failed to fetch users", error)
-            setUsers([])
-        }
-    }
+    }, [fetchNotifications, fetchUsers])
 
     const markAsRead = async (id: string) => {
         try {
-            const token = localStorage.getItem("token")
-            const res = await fetch(`/api/notifications/${id}/read`, {
-                method: "PATCH",
-                headers: { "Authorization": `Bearer ${token}` }
-            })
-            const result = await res.json()
-            if (result.success) {
+            const res = await api.patch(`/notifications/${id}/read`)
+            if (res.data.success) {
                 setNotifications(notifications.map(n => n._id === id ? { ...n, is_read: true } : n))
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error("Failed to mark as read", error)
+            toast.error(error.response?.data?.message || "Failed to mark as read")
         }
     }
 
@@ -103,32 +97,27 @@ export default function NotificationsPage() {
         if (unreadCount === 0) return
 
         try {
-            const token = localStorage.getItem("token")
             await Promise.all(notifications.filter(n => !n.is_read).map(n =>
-                fetch(`/api/notifications/${n._id}/read`, {
-                    method: "PATCH",
-                    headers: { "Authorization": `Bearer ${token}` }
-                })
+                api.patch(`/notifications/${n._id}/read`)
             ))
             setNotifications(notifications.map(n => ({ ...n, is_read: true })))
-        } catch (error) {
+            toast.success(t("allMarkedRead") || "All notifications marked as read")
+        } catch (error: any) {
             console.error("Failed to mark all as read", error)
+            toast.error(error.response?.data?.message || "Failed to mark all as read")
         }
     }
 
     const deleteNotification = async (id: string) => {
         try {
-            const token = localStorage.getItem("token")
-            const res = await fetch(`/api/notifications/${id}`, {
-                method: "DELETE",
-                headers: { "Authorization": `Bearer ${token}` }
-            })
-            const result = await res.json()
-            if (result.success) {
+            const res = await api.delete(`/notifications/${id}`)
+            if (res.data.success) {
                 setNotifications(notifications.filter(n => n._id !== id))
+                toast.success(t("notificationDeleted") || "Notification deleted")
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error("Failed to delete notification", error)
+            toast.error(error.response?.data?.message || "Failed to delete notification")
         }
     }
 
@@ -136,17 +125,8 @@ export default function NotificationsPage() {
         e.preventDefault()
         setIsSending(true)
         try {
-            const token = localStorage.getItem("token")
-            const res = await fetch("/api/notifications/send", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${token}`
-                },
-                body: JSON.stringify(sendForm)
-            })
-            const result = await res.json()
-            if (result.success) {
+            const res = await api.post("/notifications/send", sendForm)
+            if (res.data.success) {
                 toast.success(t("notificationSent") || "Notification sent successfully!")
                 setIsSendOpen(false)
                 setSendForm({
@@ -158,12 +138,10 @@ export default function NotificationsPage() {
                     type: "info"
                 })
                 fetchNotifications()
-            } else {
-                toast.error(result.message || "Failed to send notification")
             }
         } catch (error: any) {
             console.error("Failed to send notification", error)
-            toast.error(error.message || "An unexpected error occurred")
+            toast.error(error.response?.data?.message || "Failed to send notification")
         } finally {
             setIsSending(false)
         }
@@ -182,7 +160,9 @@ export default function NotificationsPage() {
     const filteredNotifications = notifications.filter(n => {
         const title = language === "ar" ? n.titleAr : n.titleEn
         const desc = language === "ar" ? n.messageAr : n.messageEn
-        return title.toLowerCase().includes(search.toLowerCase()) || desc.toLowerCase().includes(search.toLowerCase())
+        const matchesSearch = title.toLowerCase().includes(search.toLowerCase()) || desc.toLowerCase().includes(search.toLowerCase())
+        const matchesType = !typeFilter || n.type === typeFilter
+        return matchesSearch && matchesType
     })
 
     const unreadCount = notifications.filter(n => !n.is_read).length
@@ -314,23 +294,43 @@ export default function NotificationsPage() {
 
             <Separator className="opacity-50" />
 
-            <div className="flex items-center gap-2 max-w-md bg-muted/30 p-1 rounded-lg border">
-                <Input
-                    placeholder={t("search")}
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="border-none bg-transparent focus-visible:ring-0"
-                />
-                <div className="p-2 text-muted-foreground">
-                    <Filter className="h-4 w-4" />
+            <div className="flex flex-col md:flex-row items-center gap-4 bg-muted/30 p-4 rounded-xl border">
+                <div className="relative flex-1 w-full">
+                    <Bell className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                        placeholder={t("search")}
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className="pl-10 bg-background"
+                    />
                 </div>
+                <div className="w-full md:w-[200px] flex items-center gap-2">
+                    <Filter className="h-4 w-4 text-muted-foreground hidden md:block" />
+                    <FilterMenu
+                        label="Type"
+                        options={[
+                            { label: "Information", value: "info" },
+                            { label: "Success", value: "success" },
+                            { label: "Warning", value: "warning" },
+                            { label: "Error", value: "error" }
+                        ]}
+                        currentValue={typeFilter}
+                        onSelect={setTypeFilter}
+                        className="flex-1"
+                    />
+                </div>
+                {(search || typeFilter) && (
+                    <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setTypeFilter(""); }}>
+                        <Trash2 className="h-4 w-4 me-2" />
+                        {t("reset") || "Reset"}
+                    </Button>
+                )}
             </div>
 
             <div className="space-y-4">
                 {isLoading ? (
                     <div className="flex flex-col items-center justify-center py-20 space-y-4">
-                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-                        <p className="text-muted-foreground animate-pulse">{t("loading") || "Loading notifications..."}</p>
+                        <LoadingSpinner text={t("loading") || "Loading notifications..."} />
                     </div>
                 ) : filteredNotifications.length > 0 ? (
                     filteredNotifications.map((notification) => (

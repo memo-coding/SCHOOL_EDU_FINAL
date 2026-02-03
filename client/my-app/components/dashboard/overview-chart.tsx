@@ -16,6 +16,8 @@ import {
     ChartTooltip,
     ChartTooltipContent,
 } from "@/components/ui/chart"
+import { useLanguage } from "@/context/LanguageContext"
+import api from "@/lib/axios"
 import {
     Select,
     SelectContent,
@@ -32,6 +34,7 @@ const chartConfig = {
 } satisfies ChartConfig
 
 export function OverviewChart() {
+    const { t } = useLanguage()
     const [data, setData] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [range, setRange] = useState("monthly")
@@ -40,13 +43,9 @@ export function OverviewChart() {
         const fetchData = async () => {
             setLoading(true)
             try {
-                const token = localStorage.getItem("token")
-                const response = await fetch(`/api/dashboard/attendance-stats?range=${range}`, {
-                    headers: { Authorization: `Bearer ${token}` }
-                })
-                const result = await response.json()
-                if (result.success) {
-                    setData(result.data)
+                const response = await api.get(`/dashboard/attendance-stats?range=${range}`)
+                if (response.data.success) {
+                    setData(response.data.data)
                 }
             } catch (error) {
                 console.error("Failed to fetch attendance stats:", error)
@@ -59,10 +58,10 @@ export function OverviewChart() {
 
     const getRangeLabel = () => {
         switch (range) {
-            case "daily": return "Last 7 Days"
-            case "weekly": return "Last 4 Weeks"
-            case "monthly": return "Last 12 Months"
-            default: return "Last 12 Months"
+            case "daily": return t("last7Days") || "Last 7 Days"
+            case "weekly": return t("last4Weeks") || "Last 4 Weeks"
+            case "monthly": return t("last12Months") || "Last 12 Months"
+            default: return t("last12Months") || "Last 12 Months"
         }
     }
 
@@ -70,19 +69,19 @@ export function OverviewChart() {
         <Card className="flex flex-col">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-7">
                 <div className="space-y-1">
-                    <CardTitle>Attendance Overview</CardTitle>
+                    <CardTitle>{t("attendanceOverview") || "Attendance Overview"}</CardTitle>
                     <CardDescription>
                         {getRangeLabel()}
                     </CardDescription>
                 </div>
                 <Select value={range} onValueChange={setRange}>
                     <SelectTrigger className="w-[120px] h-8">
-                        <SelectValue placeholder="Select range" />
+                        <SelectValue placeholder={t("selectRange") || "Select range"} />
                     </SelectTrigger>
                     <SelectContent>
-                        <SelectItem value="daily">Daily</SelectItem>
-                        <SelectItem value="weekly">Weekly</SelectItem>
-                        <SelectItem value="monthly">Monthly</SelectItem>
+                        <SelectItem value="daily">{t("daily") || "Daily"}</SelectItem>
+                        <SelectItem value="weekly">{t("weekly") || "Weekly"}</SelectItem>
+                        <SelectItem value="monthly">{t("monthly") || "Monthly"}</SelectItem>
                     </SelectContent>
                 </Select>
             </CardHeader>
@@ -90,7 +89,7 @@ export function OverviewChart() {
                 <div className="h-[300px] w-full">
                     {loading ? (
                         <div className="h-full w-full flex items-center justify-center text-sm text-muted-foreground">
-                            Loading chart data...
+                            {t("loadingChart") || "Loading chart data..."}
                         </div>
                     ) : (
                         <ChartContainer config={chartConfig} className="h-full w-full">

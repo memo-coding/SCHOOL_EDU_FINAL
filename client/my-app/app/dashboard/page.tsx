@@ -1,49 +1,55 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { OverviewChart } from "@/components/dashboard/overview-chart"
-import { StatsCards, Stats } from "@/components/dashboard/stats-cards"
+import dynamic from "next/dynamic"
+const OverviewChart = dynamic(() => import("@/components/dashboard/overview-chart").then(mod => mod.OverviewChart), { ssr: false })
+import { StatsCards } from "@/components/dashboard/stats-cards"
 import { QuickActions } from "@/components/dashboard/quick-actions"
 import { FeeStatsCard } from "@/components/dashboard/fee-stats"
 import { RecentActivity } from "@/components/dashboard/recent-activity"
 import { ClassCapacity } from "@/components/dashboard/class-capacity"
 import { FinancialHealthChart } from "@/components/dashboard/financial-chart"
 import { useLanguage } from "@/context/LanguageContext"
+import { LoadingSpinner, ErrorState } from "@/components/shared"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import { fetchDashboardStats } from "@/store/slices/dashboardSlice"
 
 export default function DashboardPage() {
     const router = useRouter()
     const { t } = useLanguage()
-    const [stats, setStats] = useState<Stats | null>(null)
-    const [isLoading, setIsLoading] = useState(true)
+    const dispatch = useAppDispatch()
+    const { token, initialized } = useAppSelector((state) => state.auth)
+    const { stats, loading, error } = useAppSelector((state) => state.dashboard)
 
     useEffect(() => {
-        const fetchStats = async () => {
-            try {
-                const token = localStorage.getItem("token")
-                if (!token) {
-                    router.push("/login")
-                    return
-                }
+        if (!initialized) return // Wait for auth restoration
 
-                const response = await fetch("/api/dashboard/stats", {
-                    headers: { Authorization: `Bearer ${token}` }
-                })
-                const result = await response.json()
-                if (result.success) {
-                    setStats(result.data)
-                }
-            } catch (error) {
-                console.error("Failed to fetch stats", error)
-            } finally {
-                setIsLoading(false)
-            }
+        if (!token) {
+            router.push("/login")
+            return
         }
-        fetchStats()
-    }, [router])
+        dispatch(fetchDashboardStats())
+    }, [dispatch, token, initialized])
 
-    if (isLoading) {
-        return <div className="p-8">{t("loading")}</div>
+    if (loading && !stats) {
+        return (
+            <div className="p-8 flex items-center justify-center min-h-[400px]">
+                <LoadingSpinner text={`${t("loading")}...`} />
+            </div>
+        )
+    }
+
+    if (error) {
+        return (
+            <div className="p-8">
+                <ErrorState
+                    title="Error Loading Dashboard"
+                    message={error}
+                    onRetry={() => dispatch(fetchDashboardStats())}
+                />
+            </div>
+        )
     }
 
     return (

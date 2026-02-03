@@ -3,9 +3,9 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useLanguage } from "../../../context/LanguageContext"
-import { ColumnDef, Row } from "@tanstack/react-table"
+import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
-import { Pencil, Trash, AlertCircle, BookOpen, Settings, Plus } from "lucide-react"
+import { Pencil, Trash, BookOpen, Settings, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -16,10 +16,18 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import api from "@/lib/axios"
-import { useStudents, Student, StudentSubjects } from "../../../context/StudentContext"
-import { useDashboardData } from "../../../context/DashboardDataContext"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+    fetchStudents,
+    createStudent,
+    updateStudent,
+    deleteStudent,
+    setFilters,
+    Student
+} from "@/store/slices/studentSlice"
+import { fetchAllDashboardData } from "@/store/slices/dashboardDataSlice"
+import { LoadingSpinner, ErrorState } from "@/components/shared"
 
 // Extracted Components
 import { StudentStats } from "./components/StudentStats"
@@ -27,35 +35,33 @@ import { StudentFilters } from "./components/StudentFilters"
 import { CreateStudentDialog, UpdateStudentDialog } from "./components/StudentForms"
 import { SubjectManagementDialog } from "./components/SubjectManagementDialog"
 import { DeleteStudentDialog } from "./components/DeleteStudentDialog"
+import { StudentSubjectCell } from "./components/StudentSubjectCell"
 
-interface Subject {
-    subject_id: {
-        _id: string
-        subject_name: string
-        subject_code: string
-        credits: number
-    }
-    _id: string
+export interface StudentSubjects {
+    [studentId: string]: any[]
 }
 
 export default function StudentsPage() {
     const { t, language, dir } = useLanguage()
+    const dispatch = useAppDispatch()
     const {
-        students,
+        list: students,
         stats,
         loading,
         error,
         filters: contextFilters,
-        pageCount,
-        setFilters: setContextFilters,
-        createStudent,
-        updateStudent,
-        deleteStudent,
-        setError
-    } = useStudents()
+        pagination
+    } = useAppSelector((state) => state.students)
+    const { token, initialized } = useAppSelector((state) => state.auth)
 
-    const { classes, subjects: availableSubjects } = useDashboardData()
+    const pageCount = pagination.total_pages
+
+    const { classes, subjects: availableSubjects } = useAppSelector((state) => state.dashboardData)
     const router = useRouter()
+
+    useEffect(() => {
+        dispatch(fetchAllDashboardData())
+    }, [dispatch])
 
     const [editingStudent, setEditingStudent] = useState<Student | null>(null)
     const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null)
@@ -91,25 +97,36 @@ export default function StudentsPage() {
         return () => clearTimeout(timer)
     }, [search])
 
-    // Sync local filters with context
+    // Sync local filters with Redux
     useEffect(() => {
-        setContextFilters(prev => {
-            if (prev.search === debouncedSearch && prev.page === 1) return prev
-            return { ...prev, search: debouncedSearch, page: 1 }
-        })
-    }, [debouncedSearch, setContextFilters])
+        dispatch(setFilters({ search: debouncedSearch, page: 1 }))
+    }, [debouncedSearch, dispatch])
+
+    // Fetch initial data
+    useEffect(() => {
+        if (!initialized || !token) return;
+
+        const params: any = {
+            page: contextFilters.page,
+            limit: 10,
+            search: contextFilters.search,
+            academic_status: contextFilters.status,
+            fee_status: contextFilters.fees,
+            class_id: contextFilters.classId,
+            include_stats: "true"
+        }
+        dispatch(fetchStudents(params))
+    }, [dispatch, contextFilters, token, initialized])
 
     useEffect(() => {
-        const token = localStorage.getItem("token")
-        if (!token) {
+        if (!token && !localStorage.getItem("token")) {
             router.push("/login")
         }
-    }, [router])
+    }, [token, router])
 
     const handleCreateClick = useCallback(() => {
         setFormData({
             username: "",
-
             email: "",
             personal_info: {
                 first_name: "",
@@ -128,22 +145,28 @@ export default function StudentsPage() {
 
     const handleSaveCreate = useCallback(async () => {
         try {
-            await createStudent({
+            const userData = {
                 username: formData.username,
                 email: formData.email,
                 password: createPassword,
-                role: 'student',
+                role: "student",
                 personal_info: formData.personal_info
-            }, {
+            }
+            const studentData = {
                 class_id: formData.class_id,
-                academic_status: formData.academic_status,
-                fee_status: formData.fee_status
-            })
+                academic_status: "active",
+                fee_status: "pending"
+            }
+
+            await dispatch(createStudent({ userData, studentData })).unwrap()
             setIsCreating(false)
+            setFormData({})
+            setCreatePassword("")
+            dispatch(fetchStudents({ ...contextFilters, include_stats: "true" }))
         } catch (error) {
-            console.error(error)
+            console.error("Failed to create student", error)
         }
-    }, [formData, createPassword, createStudent]);
+    }, [formData, createPassword, dispatch, contextFilters])
 
     const handleUpdateClick = useCallback((student: Student) => {
         setEditingStudent(student)
@@ -157,13 +180,12 @@ export default function StudentsPage() {
     const handleConfirmDelete = useCallback(async () => {
         if (!deletingStudentId) return
         try {
-            await deleteStudent(deletingStudentId)
-        } catch (error) {
-            console.error(error)
-        } finally {
+            await dispatch(deleteStudent(deletingStudentId)).unwrap()
             setDeletingStudentId(null)
+        } catch (error) {
+            console.error("Failed to delete student", error)
         }
-    }, [deletingStudentId, deleteStudent]);
+    }, [deletingStudentId, dispatch]);
 
     const handleSaveUpdate = useCallback(async () => {
         if (!editingStudent) return
@@ -176,60 +198,40 @@ export default function StudentsPage() {
             if (formData.academic_status) updatePayload.academic_status = formData.academic_status
             if (formData.fee_status) updatePayload.fee_status = formData.fee_status
 
-            await updateStudent(editingStudent._id, updatePayload)
+            await dispatch(updateStudent({ id: editingStudent._id, data: updatePayload })).unwrap()
             setEditingStudent(null)
+            setFormData({})
         } catch (error) {
-            console.error(error)
+            console.error("Failed to update student", error)
         }
-    }, [editingStudent, formData, updateStudent]);
+    }, [editingStudent, formData, dispatch]);
 
-    const studentSubjectsRef = useRef(studentSubjects)
-    const loadingSubjectsRef = useRef(loadingSubjects)
-
-    useEffect(() => {
-        studentSubjectsRef.current = studentSubjects
-    }, [studentSubjects])
-
-    useEffect(() => {
-        loadingSubjectsRef.current = loadingSubjects
-    }, [loadingSubjects])
-
-    const fetchStudentSubjects = useCallback(async (studentId: string, forceRefresh = false) => {
-        if (!studentId) return []
-        if ((!forceRefresh && studentSubjectsRef.current[studentId]) || loadingSubjectsRef.current.has(studentId)) {
-            return studentSubjectsRef.current[studentId] || []
-        }
+    const fetchStudentSubjects = useCallback(async (studentId: string, force = false) => {
+        if (!force && studentSubjects[studentId]) return
+        setLoadingSubjects(prev => new Set(prev).add(studentId))
         try {
-            setLoadingSubjects(prev => new Set(prev).add(studentId))
-            const response = await api.get(`/students/${studentId}/details`)
-            if (response.data.success && response.data.data.subjects) {
-                const resultSubjects = response.data.data.subjects
-                setStudentSubjects(prev => ({ ...prev, [studentId]: resultSubjects }))
-                return resultSubjects
-            } else {
-                setStudentSubjects(prev => ({ ...prev, [studentId]: [] }))
-                return []
+            const res = await api.get(`/students/${studentId}/subjects`)
+            if (res.data.success) {
+                setStudentSubjects(prev => ({
+                    ...prev,
+                    [studentId]: res.data.data
+                }))
             }
         } catch (error) {
-            console.error('Failed to fetch student subjects:', error)
-            setStudentSubjects(prev => ({ ...prev, [studentId]: [] }))
-            return []
+            console.error(error)
         } finally {
             setLoadingSubjects(prev => {
-                const next = new Set(prev)
-                next.delete(studentId)
-                return next
+                const updated = new Set(prev)
+                updated.delete(studentId)
+                return updated
             })
         }
-    }, [studentSubjectsRef, loadingSubjectsRef]);
+    }, [studentSubjects])
 
     const handleManageSubjects = useCallback(async (student: Student) => {
         try {
-            if (!student.class_id) {
-                setError("Student has no assigned class")
-                return
-            }
-            const classId = student.class_id._id || student.class_id
+            if (!student.class_id) return
+            const classId = (student.class_id as any)._id || student.class_id
             const fullName = student.user_id?.personal_info ?
                 `${student.user_id.personal_info.first_name} ${student.user_id.personal_info.last_name}` :
                 student.student_code
@@ -240,15 +242,21 @@ export default function StudentsPage() {
                 className: fullName
             })
 
-            const currentSubjects = await fetchStudentSubjects(student._id, true) || []
-            const currentIds = new Set<string>(currentSubjects.map((s: any) => s.subject_id._id))
-            setSelectedSubjectIds(currentIds)
-            setInitialSubjectIds(currentIds)
+            setLoadingManagement(true)
+            const res = await api.get(`/students/${student._id}/subjects`)
+            if (res.data.success) {
+                const currentSubjects = res.data.data
+                setStudentSubjects(prev => ({ ...prev, [student._id]: currentSubjects }))
+                const currentIds = new Set<string>(currentSubjects.map((s: any) => s.subject_id._id))
+                setSelectedSubjectIds(currentIds)
+                setInitialSubjectIds(currentIds)
+            }
         } catch (error) {
             console.error('Failed to open subject management:', error)
-            setError(error instanceof Error ? error.message : "Failed to open subject management")
+        } finally {
+            setLoadingManagement(false)
         }
-    }, [setError, fetchStudentSubjects]);
+    }, [])
 
     const handleSubjectToggle = useCallback((subjectId: string, checked: boolean) => {
         setSelectedSubjectIds(prev => {
@@ -257,37 +265,36 @@ export default function StudentsPage() {
             else next.delete(subjectId)
             return next
         })
-    }, []);
+    }, [])
 
     const handleSaveSubjects = useCallback(async () => {
         if (!managingSubjectsFor) return
+        const { studentId } = managingSubjectsFor
+
         setLoadingManagement(true)
         try {
-            const studentId = managingSubjectsFor.studentId
-            const toAdd = [...selectedSubjectIds].filter(id => !initialSubjectIds.has(id))
-            const toRemove = [...initialSubjectIds].filter(id => !selectedSubjectIds.has(id))
+            const toAdd = Array.from(selectedSubjectIds).filter(id => !initialSubjectIds.has(id))
+            const toRemove = Array.from(initialSubjectIds).filter(id => !selectedSubjectIds.has(id))
 
             const addPromises = toAdd.map(subjectId =>
                 api.post(`/students/${studentId}/subjects`, { subject_id: subjectId })
             )
 
-            const currentSubjects = studentSubjects[studentId] || []
-            const removePromises = toRemove.map(subjectId => {
-                const enrollment = currentSubjects.find((s: any) => s.subject_id._id === subjectId)
-                if (!enrollment) return Promise.resolve()
-                return api.delete(`/students/${studentId}/subjects/${enrollment._id}`)
-            })
+            const removePromises = toRemove.map(subjectId =>
+                api.delete(`/students/${studentId}/subjects/${subjectId}`)
+            )
 
             await Promise.all([...addPromises, ...removePromises])
             await fetchStudentSubjects(studentId, true)
             setManagingSubjectsFor(null)
-        } catch (error) {
+            toast.success(t("subjectsUpdated") || "Subjects updated successfully")
+        } catch (error: any) {
             console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to save subjects")
+            toast.error(error.response?.data?.message || "Failed to update subjects")
         } finally {
             setLoadingManagement(false)
         }
-    }, [managingSubjectsFor, selectedSubjectIds, initialSubjectIds, studentSubjects, fetchStudentSubjects, setError]);
+    }, [managingSubjectsFor, selectedSubjectIds, initialSubjectIds, fetchStudentSubjects, t])
 
     const columns: ColumnDef<Student>[] = useMemo(() => [
         {
@@ -312,7 +319,11 @@ export default function StudentsPage() {
         {
             id: "class_name",
             header: t("classes"),
-            cell: ({ row }) => <div>{row.original.class_id?.class_name || 'N/A'}</div>,
+            cell: ({ row }) => {
+                const classObj = row.original.class_id as any
+                if (!classObj) return <div className="text-muted-foreground italic">{language === 'ar' ? 'غير معين' : 'Unassigned'}</div>
+                return <div>{classObj.class_name || 'N/A'}</div>
+            },
         },
         {
             accessorKey: "academic_status",
@@ -328,7 +339,7 @@ export default function StudentsPage() {
             id: "absences",
             header: t("absences"),
             cell: ({ row }) => {
-                const absences = row.original.total_absences || 0
+                const absences = (row.original as any).total_absences || 0
                 return (
                     <div className="flex items-center gap-2">
                         <span className={absences > 5 ? "text-red-500 font-bold" : ""}>{absences}</span>
@@ -340,7 +351,7 @@ export default function StudentsPage() {
             id: "attendance_days",
             header: t("attendance"),
             cell: ({ row }) => {
-                const daysPresent = row.original.days_present || 0
+                const daysPresent = (row.original as any).days_present || 0
                 const enrollmentDate = row.original.enrollment_date || row.original.createdAt
                 const start = new Date(enrollmentDate)
                 const enrollmentLabel = start.toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -355,39 +366,15 @@ export default function StudentsPage() {
         {
             id: "subjects",
             header: t("subjects"),
-            cell: ({ row }) => {
-                const student = row.original
-                const subjects = studentSubjects[student._id]
-                const isLoading = loadingSubjects.has(student._id)
-                return (
-                    <DropdownMenu onOpenChange={(open) => open && !subjects && fetchStudentSubjects(student._id)}>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                                <span className="sr-only">Open subjects menu</span>
-                                {isLoading ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" /> : <BookOpen className="h-4 w-4" />}
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-[280px]">
-                            <DropdownMenuLabel>Enrolled Subjects</DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            {isLoading ? <div className="p-2 text-sm text-center text-muted-foreground">Loading subjects...</div> :
-                                !subjects || subjects.length === 0 ? <div className="p-2 text-sm text-center text-muted-foreground">No subjects enrolled</div> :
-                                    subjects.map((sub: any, index: number) => (
-                                        <DropdownMenuItem key={index}>
-                                            <div className="flex flex-col gap-1 w-full">
-                                                <span className="font-medium text-sm">{sub.subject_id.subject_name}</span>
-                                                <span className="text-xs text-muted-foreground">{sub.subject_id.subject_code} • {sub.subject_id.credits} credits</span>
-                                            </div>
-                                        </DropdownMenuItem>
-                                    ))}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onSelect={(e) => { e.preventDefault(); handleManageSubjects(student); }}>
-                                <Settings className="mr-2 h-4 w-4" /> Manage Subjects
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                )
-            },
+            cell: ({ row }) => (
+                <StudentSubjectCell
+                    student={row.original}
+                    subjects={studentSubjects[row.original._id]}
+                    isLoading={loadingSubjects.has(row.original._id)}
+                    onFetchSubjects={(id) => fetchStudentSubjects(id)}
+                    onManageSubjects={handleManageSubjects}
+                />
+            ),
         },
         {
             id: "actions",
@@ -403,20 +390,18 @@ export default function StudentsPage() {
 
     if (error) {
         return (
-            <div className="p-4">
-                <Alert variant="destructive">
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertTitle>Error</AlertTitle>
-                    <AlertDescription>{error}</AlertDescription>
-                </Alert>
+            <div className="p-6">
+                <ErrorState
+                    title="Failed to load students"
+                    message={error}
+                    onRetry={() => dispatch(fetchStudents({ ...contextFilters, include_stats: "true" }))}
+                />
             </div>
         )
     }
 
-    const hasActiveFilters = search || contextFilters.status || contextFilters.fees || contextFilters.classId
-
     return (
-        <div className="p-6 font-sans" dir={dir}>
+        <div className="p-6 font-sans relative" dir={dir}>
             <div className="flex justify-between items-center mb-6">
                 <h1 className="text-2xl font-bold">{language === 'ar' ? 'لوحة معلومات الطلاب' : 'Students Dashboard'}</h1>
                 <Button onClick={handleCreateClick}><Plus className="mr-2 h-4 w-4" /> {language === 'ar' ? 'إنشاء طالب' : 'Create Student'}</Button>
@@ -428,20 +413,13 @@ export default function StudentsPage() {
                 search={search}
                 onSearchChange={setSearch}
                 onSearchClear={() => setSearch("")}
-                filters={contextFilters}
-                onFilterChange={setContextFilters}
                 classes={classes}
-                hasActiveFilters={!!hasActiveFilters}
-                onReset={() => {
-                    setSearch("")
-                    setContextFilters({ status: "", fees: "", classId: "", search: "", page: 1 })
-                }}
             />
 
             <div className="relative">
                 {loading && (
-                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/50 backdrop-blur-sm">
-                        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/50 backdrop-blur-sm rounded-lg">
+                        <LoadingSpinner />
                     </div>
                 )}
                 <DataTable
@@ -449,13 +427,13 @@ export default function StudentsPage() {
                     data={students}
                     pageCount={pageCount}
                     currentPage={contextFilters.page}
-                    onPageChange={(p) => setContextFilters(prev => ({ ...prev, page: p }))}
+                    onPageChange={(p) => dispatch(setFilters({ page: p }))}
                 />
             </div>
 
             <CreateStudentDialog
                 isCreating={isCreating}
-                setIsCreating={setIsCreating}
+                setIsCreating={(val) => setIsCreating(val as boolean)}
                 formData={formData}
                 setFormData={setFormData}
                 createPassword={createPassword}
@@ -488,7 +466,7 @@ export default function StudentsPage() {
                 selectedSubjectIds={selectedSubjectIds}
                 onSubjectToggle={handleSubjectToggle}
                 onSave={handleSaveSubjects}
-                isLoading={loadingSubjects.has(managingSubjectsFor?.studentId || '')}
+                isLoading={loadingManagement}
                 isSaving={loadingManagement}
             />
         </div>

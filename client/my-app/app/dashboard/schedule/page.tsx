@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo, useCallback, memo } from "react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Calendar as CalendarIcon, Clock, MapPin, Plus, ListFilter, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -17,20 +17,73 @@ import {
     AlertDialogFooter,
     AlertDialogHeader,
     AlertDialogTitle,
+    AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import { fetchSchedules, createScheduleEntry, deleteScheduleEntry, clearSchedules } from "@/store/slices/scheduleSlice"
+import { fetchAllDashboardData } from "@/store/slices/dashboardDataSlice"
+import { LoadingSpinner, ErrorState, FilterMenu } from "@/components/shared"
+import api from "@/lib/axios"
 
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const hours = ["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00"]
 
+// Memoized schedule entry component
+interface ScheduleEntryProps {
+    entry: any;
+    isAuthorized: boolean;
+    onDelete: (id: string) => void;
+}
+
+const ScheduleEntry = memo(function ScheduleEntry({ entry, isAuthorized, onDelete }: ScheduleEntryProps) {
+    return (
+        <div className="h-full w-full bg-primary/10 border-l-4 border-primary rounded-lg p-3 space-y-2 relative group-hover:shadow-lg transition-transform duration-200 hover:-translate-y-1 dark:bg-primary/10">
+            <div className="flex items-center justify-between">
+                <p className="text-sm font-bold text-primary truncate">{entry.subject_id?.subject_name}</p>
+                {isAuthorized && (
+                    <button
+                        onClick={() => onDelete(entry._id)}
+                        className="text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100"
+                    >
+                        <Trash2 className="h-4 w-4" />
+                    </button>
+                )}
+            </div>
+            <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-medium dark:text-muted-foreground/80">
+                    <Clock className="h-3 w-3" />
+                    {entry.start_time} - {entry.end_time}
+                </div>
+                <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-medium dark:text-muted-foreground/80">
+                    <MapPin className="h-3 w-3" />
+                    Room {entry.room || "N/A"}
+                </div>
+                <div className="pt-1 flex items-center gap-2">
+                    <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center text-[8px] font-bold text-primary">
+                        {entry.teacher_id?.user_id?.personal_info?.first_name?.charAt(0)}
+                    </div>
+                    <p className="text-[10px] font-semibold truncate dark:text-foreground/90">
+                        {entry.teacher_id?.user_id?.personal_info?.first_name} {entry.teacher_id?.user_id?.personal_info?.last_name}
+                    </p>
+                </div>
+            </div>
+        </div>
+    );
+});
+
+
 export default function SchedulePage() {
     const { t, dir } = useLanguage()
-    const [schedules, setSchedules] = useState<any[]>([])
-    const [classes, setClasses] = useState<any[]>([])
-    const [subjects, setSubjects] = useState<any[]>([])
+    const dispatch = useAppDispatch()
+
+    const { list: schedules, loading: scheduleLoading, error: scheduleError } = useAppSelector((state) => state.schedules)
+    const { classes, subjects } = useAppSelector((state) => state.dashboardData)
+    const { user, student } = useAppSelector((state) => state.auth)
+
     const [teachers, setTeachers] = useState<any[]>([])
     const [selectedClass, setSelectedClass] = useState<string>("")
-    const [userRole, setUserRole] = useState<string>("")
     const [error, setError] = useState<string | null>(null)
+    const [isOpen, setIsOpen] = useState(false)
 
     // Delete confirmation state
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
@@ -47,123 +100,73 @@ export default function SchedulePage() {
         academic_year: "2025/2026"
     })
 
-    const isAuthorized = ["super_admin", "admin", "supervisor"].includes(userRole)
+    const isAuthorized = useMemo(() => ["super_admin", "admin"].includes(user?.role || ""), [user?.role]);
 
     useEffect(() => {
-        const user = JSON.parse(localStorage.getItem("user") || "{}")
-        setUserRole(user.role || "")
-        fetchInitialData()
-    }, [])
+        dispatch(fetchAllDashboardData())
+        fetchTeachers()
+        if (user?.role === 'student' && student?.class_id?._id) {
+            setSelectedClass(student.class_id._id)
+        } else if (classes.length > 0 && !selectedClass) {
+            setSelectedClass(classes[0]._id)
+        }
+    }, [classes, user, student, dispatch]) // Added dispatch to deps
 
     useEffect(() => {
         if (selectedClass) {
-            fetchSchedules()
-        }
-    }, [selectedClass])
-
-    const fetchInitialData = async () => {
-        setIsLoading(true)
-        try {
-            const token = localStorage.getItem("token")
-            const [classesRes, subjectsRes, teachersRes] = await Promise.all([
-                fetch("/api/classes", { headers: { Authorization: `Bearer ${token}` } }),
-                fetch("/api/subjects", { headers: { Authorization: `Bearer ${token}` } }),
-                fetch("/api/teachers", { headers: { Authorization: `Bearer ${token}` } })
-            ])
-
-            const [classesData, subjectsData, teachersData] = await Promise.all([
-                classesRes.json(),
-                subjectsRes.json(),
-                teachersRes.json()
-            ])
-
-            if (classesData.success && classesData.data.classes) {
-                const classesList = classesData.data.classes
-                setClasses(classesList)
-                if (classesList.length > 0) setSelectedClass(classesList[0]._id)
+            dispatch(fetchSchedules(selectedClass))
+            if (user?.role === 'student') {
+                api.post("/schedules/mark-viewed").catch(err => console.error("Failed to mark schedule as viewed", err));
             }
-            if (subjectsData.success && subjectsData.data.subjects) setSubjects(subjectsData.data.subjects)
-            if (teachersData.success && teachersData.data.teachers) setTeachers(teachersData.data.teachers)
-        } catch (error) {
-            console.error("Failed to fetch initial data", error)
-        } finally {
-            setIsLoading(false)
+        } else {
+            dispatch(clearSchedules())
         }
-    }
+    }, [selectedClass, dispatch, user])
 
-    const fetchSchedules = async () => {
+    const fetchTeachers = useCallback(async () => {
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/schedules?class_id=${selectedClass}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            })
-            const result = await response.json()
-            if (result.success) {
-                setSchedules(result.data)
+            const response = await api.get("/teachers")
+            if (response.data.success) {
+                setTeachers(response.data.data.teachers)
             }
         } catch (error) {
-            console.error("Failed to fetch schedules", error)
+            console.error("Failed to fetch teachers", error)
         }
-    }
+    }, [])
 
-    const handleCreate = async (e: React.FormEvent) => {
+    const handleCreate = useCallback(async (e: React.FormEvent) => {
         e.preventDefault()
         setError(null)
 
-        // Client-side validation
         if (!form.subject_id || !form.teacher_id || !form.academic_year) {
             setError("Please fill in all required fields")
             return
         }
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch("/api/schedules", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({ ...form, class_id: selectedClass })
-            })
-            const result = await response.json()
-            if (result.success) {
-                setIsOpen(false)
-                fetchSchedules()
-                // Reset form optionally or keep some fields
-                setForm(prev => ({ ...prev, subject_id: "", teacher_id: "", room: "" }))
-            } else {
-                const errorMessage = result.errors && result.errors.length > 0
-                    ? result.errors.join(", ")
-                    : (result.message || "Failed to create schedule entry")
-                setError(errorMessage)
-            }
-        } catch (error) {
-            console.error("Failed to create schedule entry", error)
-            setError(error instanceof Error ? error.message : "An unexpected error occurred")
+            await dispatch(createScheduleEntry(form)).unwrap()
+            setIsOpen(false)
+            setForm(prev => ({ ...prev, subject_id: "", teacher_id: "", room: "" }))
+        } catch (err: any) {
+            setError(err)
         }
-    }
+    }, [form, dispatch])
 
-    const handleDeleteClick = (id: string) => {
+    const handleDeleteClick = useCallback((id: string) => {
         setEntryToDelete(id)
         setIsDeleteDialogOpen(true)
-    }
+    }, [])
 
-    const handleConfirmDelete = async () => {
+    const handleConfirmDelete = useCallback(async () => {
         if (!entryToDelete) return
         try {
-            const token = localStorage.getItem("token")
-            await fetch(`/api/schedules/${entryToDelete}`, {
-                method: "DELETE",
-                headers: { Authorization: `Bearer ${token}` }
-            })
+            await dispatch(deleteScheduleEntry(entryToDelete)).unwrap()
             setIsDeleteDialogOpen(false)
             setEntryToDelete(null)
-            fetchSchedules()
         } catch (error) {
             console.error("Failed to delete entry", error)
         }
-    }
+    }, [entryToDelete, dispatch])
 
     return (
         <div className="p-4 md:p-8 space-y-8" dir={dir}>
@@ -172,31 +175,26 @@ export default function SchedulePage() {
                     <h1 className="text-3xl font-bold tracking-tight">{t("schedule")}</h1>
                     <p className="text-muted-foreground">{t("scheduleDesc") || "Detailed view of classes and academic activities."}</p>
                 </div>
-                {error && (
+                {(error || scheduleError) && (
                     <div className="bg-destructive/15 text-destructive p-3 rounded-md text-sm border border-destructive/20 animate-in fade-in zoom-in duration-200">
-                        {error}
+                        {error || scheduleError}
                     </div>
                 )}
                 <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2 bg-muted/50 border rounded-md px-3 py-1.5 shadow-sm">
-                        <ListFilter className="h-4 w-4 text-muted-foreground" />
-                        <select
-                            className="bg-transparent text-sm font-medium focus:outline-none min-w-[120px] dark:text-foreground"
-                            value={selectedClass}
-                            onChange={(e) => setSelectedClass(e.target.value)}
-                        >
-                            {Array.isArray(classes) && classes.map(c => (
-                                <option key={c._id} value={c._id} className="bg-background text-foreground">
-                                    {c.class_name} ({c.grade}-{c.section})
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                    {user?.role !== 'student' && (
+                        <FilterMenu
+                            label="Class"
+                            options={classes.map(c => ({ label: `${c.class_name} (${c.grade}-${c.section})`, value: c._id }))}
+                            currentValue={selectedClass}
+                            onSelect={setSelectedClass}
+                            className="min-w-[180px]"
+                        />
+                    )}
 
                     {isAuthorized && (
                         <Dialog open={isOpen} onOpenChange={setIsOpen}>
                             <DialogTrigger asChild>
-                                <Button size="sm" className="gap-2">
+                                <Button size="sm" className="gap-2" onClick={() => setForm({ ...form, class_id: selectedClass })}>
                                     <Plus className="h-4 w-4" />
                                     Add Entry
                                 </Button>
@@ -207,6 +205,22 @@ export default function SchedulePage() {
                                 </DialogHeader>
                                 <form onSubmit={handleCreate} className="space-y-4 pt-4">
                                     <div className="grid gap-2">
+                                        <Label>Class <span className="text-destructive">*</span></Label>
+                                        <select
+                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-primary"
+                                            value={form.class_id}
+                                            onChange={(e) => setForm({ ...form, class_id: e.target.value })}
+                                            required
+                                        >
+                                            <option value="" className="bg-background text-foreground">Select Class</option>
+                                            {Array.isArray(classes) && classes.map(c => (
+                                                <option key={c._id} value={c._id} className="bg-background text-foreground">
+                                                    {c.class_name} ({c.grade}-{c.section})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="grid gap-2">
                                         <Label>Subject <span className="text-destructive">*</span></Label>
                                         <select
                                             className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-primary"
@@ -215,7 +229,7 @@ export default function SchedulePage() {
                                             required
                                         >
                                             <option value="" className="bg-background text-foreground">Select Subject</option>
-                                            {Array.isArray(subjects) && subjects.map(s => <option key={s._id} value={s._id} className="bg-background text-foreground">{s.name}</option>)}
+                                            {Array.isArray(subjects) && subjects.map(s => <option key={s._id} value={s._id} className="bg-background text-foreground">{s.subject_name}</option>)}
                                         </select>
                                     </div>
                                     <div className="grid gap-2">
@@ -293,7 +307,7 @@ export default function SchedulePage() {
                         {t("weeklyPlanner") || "Weekly Planner"}
                     </CardTitle>
                     <CardDescription className="dark:text-muted-foreground">
-                        {classes.find(c => c._id === selectedClass)?.class_name} | {t("academicYear") || "Academic Year"} 2025/2026
+                        {classes.find((c: any) => c._id === selectedClass)?.class_name} | {t("academicYear") || "Academic Year"} 2025/2026
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="p-0 overflow-x-auto">
@@ -318,37 +332,11 @@ export default function SchedulePage() {
                                         return (
                                             <div key={`${day}-${hour}`} className="p-2 border-r relative group transition-all hover:bg-primary/10 dark:border-border/50 dark:hover:bg-primary/5">
                                                 {entry ? (
-                                                    <div className="h-full w-full bg-primary/10 border-l-4 border-primary rounded-lg p-3 space-y-2 relative group-hover:shadow-lg transition-transform duration-200 hover:-translate-y-1 dark:bg-primary/10">
-                                                        <div className="flex items-center justify-between">
-                                                            <p className="text-sm font-bold text-primary truncate">{entry.subject_id?.name}</p>
-                                                            {isAuthorized && (
-                                                                <button
-                                                                    onClick={() => handleDeleteClick(entry._id)}
-                                                                    className="text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100"
-                                                                >
-                                                                    <Trash2 className="h-4 w-4" />
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                        <div className="space-y-1.5">
-                                                            <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-medium dark:text-muted-foreground/80">
-                                                                <Clock className="h-3 w-3" />
-                                                                {entry.start_time} - {entry.end_time}
-                                                            </div>
-                                                            <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-medium dark:text-muted-foreground/80">
-                                                                <MapPin className="h-3 w-3" />
-                                                                Room {entry.room || "N/A"}
-                                                            </div>
-                                                            <div className="pt-1 flex items-center gap-2">
-                                                                <div className="h-5 w-5 rounded-full bg-primary/20 flex items-center justify-center text-[8px] font-bold text-primary">
-                                                                    {entry.teacher_id?.user_id?.personal_info?.first_name?.charAt(0)}
-                                                                </div>
-                                                                <p className="text-[10px] font-semibold truncate dark:text-foreground/90">
-                                                                    {entry.teacher_id?.user_id?.personal_info?.first_name} {entry.teacher_id?.user_id?.personal_info?.last_name}
-                                                                </p>
-                                                            </div>
-                                                        </div>
-                                                    </div>
+                                                    <ScheduleEntry
+                                                        entry={entry}
+                                                        isAuthorized={isAuthorized}
+                                                        onDelete={handleDeleteClick}
+                                                    />
                                                 ) : isAuthorized ? (
                                                     <div className="h-full w-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                                                         <Button
@@ -356,7 +344,7 @@ export default function SchedulePage() {
                                                             size="icon"
                                                             className="h-8 w-8 rounded-full bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20"
                                                             onClick={() => {
-                                                                setForm({ ...form, day, start_time: hour })
+                                                                setForm({ ...form, class_id: selectedClass, day, start_time: hour })
                                                                 setIsOpen(true)
                                                             }}
                                                         >

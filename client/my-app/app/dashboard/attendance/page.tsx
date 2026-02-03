@@ -81,6 +81,9 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 
+import { LoadingSpinner, ErrorState, FilterMenu } from "@/components/shared"
+import api from "@/lib/axios"
+
 interface Absence {
     _id: string
     student_id: {
@@ -147,6 +150,8 @@ export default function AttendancePage() {
     const [selectedAbsence, setSelectedAbsence] = useState<Absence | null>(null)
     const [isViewDialogOpen, setIsViewDialogOpen] = useState(false)
     const [subjectsLoading, setSubjectsLoading] = useState(false)
+    const [page, setPage] = useState(1)
+    const [hasMore, setHasMore] = useState(true)
 
     // Form state
     const [statsRange, setStatsRange] = useState("daily")
@@ -204,38 +209,37 @@ export default function AttendancePage() {
         }
     }, [absences])
 
-    const fetchInitialData = useCallback(async () => {
+    const fetchInitialData = useCallback(async (isLoadMore = false) => {
         try {
-            const token = localStorage.getItem("token")
-            if (!token) {
-                router.push("/login")
-                return
+            if (!isLoadMore) {
+                setLoading(true)
+                setPage(1)
             }
+            setError(null)
 
+            const currentPage = isLoadMore ? page + 1 : 1
             const [absencesRes, studentsRes] = await Promise.all([
-                fetch("/api/absences?limit=1000", {
-                    headers: { Authorization: `Bearer ${token}` },
-                }),
-                fetch("/api/students?limit=1000", {
-                    headers: { Authorization: `Bearer ${token}` },
-                })
+                api.get(`/absences?page=${currentPage}&limit=50`),
+                !isLoadMore ? api.get("/students?limit=200") : Promise.resolve({ data: { success: true, data: { students: [] } } })
             ])
 
-            if (!absencesRes.ok || !studentsRes.ok) {
-                throw new Error("Failed to fetch initial data")
+            if (absencesRes.data.success) {
+                const newAbsences = absencesRes.data.data.absences
+                if (isLoadMore) {
+                    setAbsences(prev => [...prev, ...newAbsences])
+                    setPage(currentPage)
+                } else {
+                    setAbsences(newAbsences)
+                }
+                setHasMore(newAbsences.length === 50)
             }
-
-            const absencesResult = await absencesRes.json()
-            const studentsResult = await studentsRes.json()
-
-            if (absencesResult.success) setAbsences(absencesResult.data.absences)
-            if (studentsResult.success) setStudents(studentsResult.data.students)
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "An unknown error occurred")
+            if (!isLoadMore && studentsRes.data.success) setStudents(studentsRes.data.data.students)
+        } catch (err: any) {
+            setError(err.response?.data?.message || err.message || "An unknown error occurred")
         } finally {
             setLoading(false)
         }
-    }, [router])
+    }, [page])
 
     useEffect(() => {
         fetchInitialData()
@@ -256,26 +260,23 @@ export default function AttendancePage() {
         }
     }, [isReportDialogOpen])
 
-    useEffect(() => {
-        const fetchStats = async () => {
-            setLoadingStats(true)
-            try {
-                const token = localStorage.getItem("token")
-                const response = await fetch(`/api/dashboard/attendance-stats?range=${statsRange}`, {
-                    headers: { Authorization: `Bearer ${token}` }
-                })
-                const result = await response.json()
-                if (result.success) {
-                    setStatsData(result.data)
-                }
-            } catch (err) {
-                console.error("Failed to fetch attendance stats", err)
-            } finally {
-                setLoadingStats(false)
+    const fetchStats = useCallback(async () => {
+        setLoadingStats(true)
+        try {
+            const response = await api.get(`/dashboard/attendance-stats?range=${statsRange}`)
+            if (response.data.success) {
+                setStatsData(response.data.data)
             }
+        } catch (err) {
+            console.error("Failed to fetch attendance stats", err)
+        } finally {
+            setLoadingStats(false)
         }
-        fetchStats()
     }, [statsRange])
+
+    useEffect(() => {
+        fetchStats()
+    }, [fetchStats])
 
     const fetchStudentSubjects = useCallback(async (studentId: string) => {
         if (!studentId) {
@@ -284,27 +285,16 @@ export default function AttendancePage() {
         }
         setSubjectsLoading(true)
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/students/${studentId}/details`, {
-                headers: { Authorization: `Bearer ${token}` }
-            })
-            if (response.ok) {
-                const result = await response.json()
-                if (result.success && Array.isArray(result.data?.subjects)) {
-                    console.log(`Fetched ${result.data.subjects.length} subjects for student ${studentId}`)
-                    const subjects = result.data.subjects.map((s: any) => ({
-                        _id: s._id,
-                        class_id: s.class_id || result.data.student?.class_id,
-                        subject_id: s.subject_id
-                    }))
-                    setAvailableSubjects(subjects)
-                } else {
-                    console.warn("No subjects found in result.data.subjects", result)
-                    setAvailableSubjects([])
-                }
+            const response = await api.get(`/students/${studentId}/details`)
+            if (response.data.success && Array.isArray(response.data.data?.subjects)) {
+                console.log(`Fetched ${response.data.data.subjects.length} subjects for student ${studentId}`)
+                const subjects = response.data.data.subjects.map((s: any) => ({
+                    _id: s._id,
+                    class_id: s.class_id || response.data.data.student?.class_id,
+                    subject_id: s.subject_id
+                }))
+                setAvailableSubjects(subjects)
             } else {
-                const errorResult = await response.json().catch(() => ({}))
-                console.error("Failed response from student details API", response.status, errorResult)
                 setAvailableSubjects([])
             }
         } catch (err) {
@@ -317,24 +307,12 @@ export default function AttendancePage() {
 
     const handleStatusUpdate = useCallback(async (id: string, status: 'approved' | 'rejected') => {
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/absences/${id}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({ status })
-            })
-
-            if (!response.ok) {
-                const result = await response.json().catch(() => ({}))
-                throw new Error(result.message || `Failed to ${status} absence`)
+            const response = await api.put(`/absences/${id}`, { status })
+            if (response.data.success) {
+                setAbsences(prev => prev.map(a => a._id === id ? { ...a, status } : a))
             }
-
-            setAbsences(prev => prev.map(a => a._id === id ? { ...a, status } : a))
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to update status")
+        } catch (err: any) {
+            setError(err.response?.data?.message || "Failed to update status")
         }
     }, [])
 
@@ -342,33 +320,20 @@ export default function AttendancePage() {
         if (!confirm("Are you sure you want to delete this record?")) return
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/absences/${id}`, {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${token}` }
-            })
-
-            if (!response.ok) {
-                const result = await response.json().catch(() => ({}))
-                throw new Error(result.message || "Failed to delete absence")
+            const response = await api.delete(`/absences/${id}`)
+            if (response.data.success) {
+                setAbsences(prev => prev.filter(a => a._id !== id))
             }
-
-            setAbsences(prev => prev.filter(a => a._id !== id))
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to delete record")
+        } catch (err: any) {
+            setError(err.response?.data?.message || "Failed to delete record")
         }
     }, [])
 
-    const handleReportSubmit = async (e: React.FormEvent) => {
+    const handleReportSubmit = useCallback(async (e: React.FormEvent) => {
         e.preventDefault()
 
-        // Client-side validation
-        if (!formData.student_id) {
-            setError("Please select a student")
-            return
-        }
-        if (!formData.date) {
-            setError("Please select a date")
+        if (!formData.student_id || !formData.date) {
+            setError("Please fill in required fields")
             return
         }
 
@@ -376,50 +341,36 @@ export default function AttendancePage() {
         setError(null)
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch("/api/absences", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    student_id: formData.student_id,
-                    class_subject_id: formData.class_subject_id || undefined, // Send undefined if empty to avoid MongoId errors on backend if not optional
-                    date: formData.date,
-                    reason: formData.reason,
-                    reason_details: formData.reason_details,
-                    session: formData.session,
-                    period: formData.period
+            const response = await api.post("/absences", {
+                student_id: formData.student_id,
+                class_subject_id: formData.class_subject_id || undefined,
+                date: formData.date,
+                reason: formData.reason,
+                reason_details: formData.reason_details,
+                session: formData.session,
+                period: formData.period
+            })
+
+            if (response.data.success) {
+                setIsReportDialogOpen(false)
+                fetchInitialData()
+                setFormData({
+                    student_id: '',
+                    class_subject_id: '',
+                    date: new Date().toISOString().split('T')[0],
+                    reason: 'other',
+                    reason_details: '',
+                    session: 'morning',
+                    period: 'full_day'
                 })
-            })
-
-            const result = await response.json()
-            if (!response.ok) {
-                // Parse detailed backend errors
-                const errorMessage = result.errors && result.errors.length > 0
-                    ? result.errors.join(", ")
-                    : (result.message || "Failed to report absence")
-                throw new Error(errorMessage)
             }
-
-            setIsReportDialogOpen(false)
-            fetchInitialData() // Refresh list
-            setFormData({
-                student_id: '',
-                class_subject_id: '',
-                date: new Date().toISOString().split('T')[0],
-                reason: 'other',
-                reason_details: '',
-                session: 'morning',
-                period: 'full_day'
-            })
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to submit report")
+        } catch (err: any) {
+            setError(err.response?.data?.message || err.response?.data?.errors?.join(", ") || "Failed to submit report")
         } finally {
             setSubmitting(false)
         }
-    }
+    }, [formData, fetchInitialData])
+
 
     const filteredAbsences = useMemo(() => {
         return absences.filter(absence => {
@@ -589,60 +540,8 @@ export default function AttendancePage() {
         },
     ], [handleStatusUpdate, handleDelete])
 
-    const renderFilter = (key: FilterKey, label: string) => {
-        const options = filterOptions[key]
-        const searchQuery = searchQueries[key]
-        const currentValue = filters[key]
 
-        const filteredOptions = options.filter(opt =>
-            opt.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-
-        return (
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="w-full justify-between" title={currentValue || `Filter by ${label}`}>
-                        <span className="truncate">{currentValue || "All"}</span>
-                        <ChevronDown className="ml-2 h-4 w-4 opacity-50 flex-shrink-0" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-[200px] p-0" align="start">
-                    <div className="p-2 border-b">
-                        <Input
-                            placeholder={`Search ${label}...`}
-                            value={searchQuery}
-                            onChange={(e) => setSearchQueries(prev => ({ ...prev, [key]: e.target.value }))}
-                            className="h-8"
-                            autoFocus
-                        />
-                    </div>
-                    <div className="max-h-[300px] overflow-y-auto p-1">
-                        <DropdownMenuItem onSelect={() => setFilters(prev => ({ ...prev, [key]: "" }))}>
-                            <div className="flex items-center w-full">
-                                <span className="flex-1">All</span>
-                                {currentValue === "" && <Check className="h-4 w-4 ml-2" />}
-                            </div>
-                        </DropdownMenuItem>
-                        {filteredOptions.length === 0 && (
-                            <div className="p-2 text-sm text-muted-foreground text-center">
-                                No results
-                            </div>
-                        )}
-                        {filteredOptions.map((opt) => (
-                            <DropdownMenuItem key={opt} onSelect={() => setFilters(prev => ({ ...prev, [key]: opt }))}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1 truncate">{opt}</span>
-                                    {currentValue === opt && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                        ))}
-                    </div>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        )
-    }
-
-    if (loading) return <div className="p-8">Loading attendance records...</div>
+    if (loading) return <LoadingSpinner text="Loading attendance records..." fullScreen />
 
     return (
         <div className="p-6 space-y-6">
@@ -791,12 +690,13 @@ export default function AttendancePage() {
 
 
             {error && (
-                <Alert variant="destructive">
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertTitle>Error</AlertTitle>
-                    <AlertDescription>{error}</AlertDescription>
-                </Alert>
+                <ErrorState
+                    title="Attendance Error"
+                    message={error}
+                    onRetry={fetchInitialData}
+                />
             )}
+
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <Card>
@@ -929,19 +829,39 @@ export default function AttendancePage() {
                     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6 items-end">
                         <div className="space-y-2">
                             <Label>Student</Label>
-                            {renderFilter("studentName", "Student")}
+                            <FilterMenu
+                                label="Student"
+                                options={filterOptions.studentName}
+                                currentValue={filters.studentName}
+                                onSelect={(val) => setFilters(prev => ({ ...prev, studentName: val }))}
+                            />
                         </div>
                         <div className="space-y-2">
                             <Label>Class</Label>
-                            {renderFilter("className", "Class")}
+                            <FilterMenu
+                                label="Class"
+                                options={filterOptions.className}
+                                currentValue={filters.className}
+                                onSelect={(val) => setFilters(prev => ({ ...prev, className: val }))}
+                            />
                         </div>
                         <div className="space-y-2">
                             <Label>Subject</Label>
-                            {renderFilter("subjectName", "Subject")}
+                            <FilterMenu
+                                label="Subject"
+                                options={filterOptions.subjectName}
+                                currentValue={filters.subjectName}
+                                onSelect={(val) => setFilters(prev => ({ ...prev, subjectName: val }))}
+                            />
                         </div>
                         <div className="space-y-2">
                             <Label>Status</Label>
-                            {renderFilter("status", "Status")}
+                            <FilterMenu
+                                label="Status"
+                                options={filterOptions.status}
+                                currentValue={filters.status}
+                                onSelect={(val) => setFilters(prev => ({ ...prev, status: val }))}
+                            />
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="date-start">Start Date</Label>
@@ -989,6 +909,17 @@ export default function AttendancePage() {
                 </CardHeader>
                 <CardContent>
                     <DataTable columns={columns} data={filteredAbsences} />
+                    {hasMore && (
+                        <div className="mt-4 flex justify-center">
+                            <Button
+                                variant="outline"
+                                onClick={() => fetchInitialData(true)}
+                                disabled={loading}
+                            >
+                                {loading ? "Loading..." : "Load More"}
+                            </Button>
+                        </div>
+                    )}
                 </CardContent>
             </Card>
 
@@ -1052,6 +983,6 @@ export default function AttendancePage() {
                     )}
                 </DialogContent>
             </Dialog>
-        </div>
+        </div >
     )
 }

@@ -1,11 +1,14 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
 
-import { ChevronDown, ChevronRight, AlertCircle, Check, BookOpen, GraduationCap, BookMarked, Users, Pencil, Trash, Plus } from "lucide-react"
+import { ChevronDown, ChevronRight, AlertCircle, BookOpen, GraduationCap, BookMarked, Users, Pencil, Trash, Plus, Search, X } from "lucide-react"
+import { FilterMenu, LoadingSpinner, EmptyState } from "@/components/shared"
+import api from "@/lib/axios"
+import { toast } from "sonner"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -137,45 +140,28 @@ export default function SubjectsPage() {
         return { totalSubjects, coreSubjects, electiveSubjects, totalEnrollments }
     }, [subjects])
 
-    useEffect(() => {
-        const fetchSubjects = async () => {
-            try {
-                const token = localStorage.getItem("token")
-                if (!token) {
-                    router.push("/login")
-                    return
-                }
-
-                const response = await fetch("/api/subjects/with-students?limit=1000", {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                })
-
-                if (!response.ok) {
-                    throw new Error("Failed to fetch subjects")
-                }
-
-                const result = await response.json()
-                if (result.success && result.data && Array.isArray(result.data.subjects)) {
-                    setSubjects(result.data.subjects)
-                } else {
-                    console.error("Unexpected response format", result)
-                    setError("Unexpected response format")
-                }
-            } catch (err) {
-                if (err instanceof Error) {
-                    setError(err.message)
-                } else {
-                    setError("An unknown error occurred")
-                }
-            } finally {
-                setLoading(false)
+    const fetchSubjects = useCallback(async () => {
+        setLoading(true)
+        try {
+            const res = await api.get("/subjects/with-students?limit=1000")
+            if (res.data.success && res.data.data && Array.isArray(res.data.data.subjects)) {
+                setSubjects(res.data.data.subjects)
+            } else {
+                console.error("Unexpected response format", res.data)
+                setError("Unexpected response format")
             }
+        } catch (err: any) {
+            const errorMsg = err.response?.data?.message || "Failed to fetch subjects"
+            setError(errorMsg)
+            toast.error(errorMsg)
+        } finally {
+            setLoading(false)
         }
+    }, [])
 
+    useEffect(() => {
         fetchSubjects()
-    }, [router])
+    }, [fetchSubjects])
 
     const toggleRow = (id: string) => {
         const newExpanded = new Set(expandedRows)
@@ -208,26 +194,18 @@ export default function SubjectsPage() {
         setDeletingSubjectId(subjectId)
     }
 
-    const handleConfirmDelete = async () => {
+    const handleDelete = async () => {
         if (!deletingSubjectId) return
-
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/subjects/${deletingSubjectId}`, {
-                method: 'DELETE',
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-
-            if (!response.ok) {
-                throw new Error("Failed to delete subject")
+            const res = await api.delete(`/subjects/${deletingSubjectId}`)
+            if (res.data.success) {
+                toast.success("Subject deleted successfully")
+                fetchSubjects() // Re-fetch subjects to update the list
             }
-
-            setSubjects(subjects.filter(s => s._id !== deletingSubjectId))
-        } catch (error) {
-            console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to delete subject")
+        } catch (err: any) {
+            const errorMsg = err.response?.data?.message || "Failed to delete subject"
+            setError(errorMsg)
+            toast.error(errorMsg)
         } finally {
             setDeletingSubjectId(null)
         }
@@ -235,48 +213,26 @@ export default function SubjectsPage() {
 
     const _handleSaveCreate = async () => {
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch('/api/subjects', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    subject_name: formData.subject_name,
-                    subject_code: formData.subject_code,
-                    description: formData.description,
-                    credits: formData.credits,
-                    category: formData.category
-                })
+            const res = await api.post('/subjects', {
+                subject_name: formData.subject_name,
+                subject_code: formData.subject_code,
+                description: formData.description,
+                credits: formData.credits,
+                category: formData.category
             })
 
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => null)
-                console.error("Create failed:", response.status, errorData)
-                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to create subject: ${response.status} ${response.statusText}`
-                throw new Error(errorMessage)
-            }
-
-            const result = await response.json()
-            if (result.success) {
-                // Refresh subjects list
-                const refreshResponse = await fetch("/api/subjects/with-students?limit=1000", {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                })
-                const refreshResult = await refreshResponse.json()
-                if (refreshResult.success && refreshResult.data && Array.isArray(refreshResult.data.subjects)) {
-                    setSubjects(refreshResult.data.subjects)
-                }
+            if (res.data.success) {
+                toast.success("Subject created successfully")
+                fetchSubjects()
                 setIsCreating(false)
             }
-        } catch (error) {
-            console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to create subject")
+        } catch (err: any) {
+            const errorMsg = err.response?.data?.message || "Failed to create subject"
+            setError(errorMsg)
+            toast.error(errorMsg)
         }
     }
+
 
     const handleSaveCreate = async () => {
         setError(null) // Clear previous errors
@@ -290,108 +246,34 @@ export default function SubjectsPage() {
     const handleSaveUpdate = async () => {
         if (!editingSubject) return
 
-        setError(null) // Clear previous errors
+        setError(null)
         if (!formData.subject_name || !formData.credits || !formData.category || !formData.status) {
             setError("Please fill in all required fields marked with *")
             return
         }
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/subjects/${editingSubject._id}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    subject_name: formData.subject_name,
-                    description: formData.description,
-                    credits: formData.credits,
-                    category: formData.category,
-                    status: formData.status
-                })
+            const res = await api.put(`/subjects/${editingSubject._id}`, {
+                subject_code: formData.subject_code,
+                subject_name: formData.subject_name,
+                description: formData.description,
+                credits: formData.credits,
+                category: formData.category,
+                status: formData.status
             })
 
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => null)
-                console.error("Update failed:", response.status, errorData)
-                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to update subject: ${response.status} ${response.statusText}`
-                throw new Error(errorMessage)
-            }
-
-            const result = await response.json()
-            if (result.success) {
-                // Refresh subjects list
-                const refreshResponse = await fetch("/api/subjects/with-students?limit=1000", {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                })
-                const refreshResult = await refreshResponse.json()
-                if (refreshResult.success && refreshResult.data && Array.isArray(refreshResult.data.subjects)) {
-                    setSubjects(refreshResult.data.subjects)
-                }
+            if (res.data.success) {
+                toast.success("Subject updated successfully")
+                fetchSubjects()
                 setEditingSubject(null)
             }
-        } catch (error) {
-            console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to update subject")
+        } catch (err: any) {
+            const errorMsg = err.response?.data?.message || "Failed to update subject"
+            setError(errorMsg)
+            toast.error(errorMsg)
         }
     }
 
-    const renderFilter = (key: FilterKey, label: string) => {
-        const options = filterOptions[key]
-        const searchQuery = searchQueries[key]
-        const currentValue = filters[key]
-
-        const filteredOptions = options.filter(opt =>
-            opt.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-
-        return (
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="w-full justify-between" title={currentValue || `Filter by ${label}`}>
-                        <span className="truncate">{currentValue || label}</span>
-                        <ChevronDown className="ml-2 h-4 w-4 opacity-50 flex-shrink-0" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-[200px] p-0" align="start">
-                    <div className="p-2 border-b">
-                        <Input
-                            placeholder={`Search ${label}...`}
-                            value={searchQuery}
-                            onChange={(e) => setSearchQueries(prev => ({ ...prev, [key]: e.target.value }))}
-                            className="h-8"
-                            autoFocus
-                        />
-                    </div>
-                    <div className="max-h-[300px] overflow-y-auto p-1">
-                        <DropdownMenuItem onSelect={() => setFilters(prev => ({ ...prev, [key]: "" }))}>
-                            <div className="flex items-center w-full">
-                                <span className="flex-1">All</span>
-                                {currentValue === "" && <Check className="h-4 w-4 ml-2" />}
-                            </div>
-                        </DropdownMenuItem>
-                        {filteredOptions.length === 0 && (
-                            <div className="p-2 text-sm text-muted-foreground text-center">
-                                No results
-                            </div>
-                        )}
-                        {filteredOptions.map((opt) => (
-                            <DropdownMenuItem key={opt} onSelect={() => setFilters(prev => ({ ...prev, [key]: opt }))}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1 truncate">{opt}</span>
-                                    {currentValue === opt && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                        ))}
-                    </div>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        )
-    }
 
     if (loading) {
         return <div className="p-4">Loading subjects...</div>
@@ -468,11 +350,47 @@ export default function SubjectsPage() {
                 </Card>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                {renderFilter('subject_code', 'Subject Code')}
-                {renderFilter('subject_name', 'Subject Name')}
-                {renderFilter('category', 'Category')}
-                {renderFilter('status', 'Status')}
+            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground uppercase font-semibold">Subject Code</Label>
+                    <FilterMenu
+                        label="Code"
+                        options={filterOptions.subject_code}
+                        currentValue={filters.subject_code}
+                        onSelect={(val) => setFilters(prev => ({ ...prev, subject_code: val }))}
+                        placeholder="All"
+                    />
+                </div>
+                <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground uppercase font-semibold">Subject Name</Label>
+                    <FilterMenu
+                        label="Name"
+                        options={filterOptions.subject_name}
+                        currentValue={filters.subject_name}
+                        onSelect={(val) => setFilters(prev => ({ ...prev, subject_name: val }))}
+                        placeholder="All"
+                    />
+                </div>
+                <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground uppercase font-semibold">Category</Label>
+                    <FilterMenu
+                        label="Category"
+                        options={filterOptions.category}
+                        currentValue={filters.category}
+                        onSelect={(val) => setFilters(prev => ({ ...prev, category: val }))}
+                        placeholder="All"
+                    />
+                </div>
+                <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground uppercase font-semibold">Status</Label>
+                    <FilterMenu
+                        label="Status"
+                        options={filterOptions.status}
+                        currentValue={filters.status}
+                        onSelect={(val) => setFilters(prev => ({ ...prev, status: val }))}
+                        placeholder="All"
+                    />
+                </div>
             </div>
 
             {hasActiveFilters && (
@@ -686,6 +604,14 @@ export default function SubjectsPage() {
                     </DialogHeader>
                     <div className="grid gap-4 py-4">
                         <div className="grid gap-2">
+                            <Label htmlFor="subject_code">Subject Code</Label>
+                            <Input
+                                id="subject_code"
+                                value={formData.subject_code || ""}
+                                onChange={(e) => setFormData({ ...formData, subject_code: e.target.value })}
+                            />
+                        </div>
+                        <div className="grid gap-2">
                             <Label htmlFor="subject_name">Subject Name</Label>
                             <Input
                                 id="subject_name"
@@ -758,7 +684,7 @@ export default function SubjectsPage() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleConfirmDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
+                        <AlertDialogAction onClick={handleDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>

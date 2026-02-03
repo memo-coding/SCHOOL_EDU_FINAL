@@ -17,6 +17,8 @@ import {
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { AlertCircle } from "lucide-react"
+import { useAppDispatch } from "@/store/hooks"
+import { login } from "@/store/slices/authSlice"
 
 import {
   Alert,
@@ -31,6 +33,7 @@ export function LoginForm({
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  const dispatch = useAppDispatch()
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -45,32 +48,11 @@ export function LoginForm({
     setError(null)
 
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(data),
-      })
-
-      const result = await response.json()
-
-      if (!response.ok) {
-        // Handle error responses
-        const errorMessage = result.errors && result.errors.length > 0
-          ? result.errors[0]
-          : result.message || "Login failed"
-        setError(errorMessage)
-      } else {
-        // Handle success
-        // You might want to store the token here if not using httpOnly cookies, 
-        // but typically you'd redirect.
-        // For this example, we assume success means we can redirect.
-        if (result.data?.token) {
-          localStorage.setItem('token', result.data.token);
-          localStorage.setItem('user', JSON.stringify(result.data.user));
-        }
+      const resultAction = await dispatch(login(data))
+      if (login.fulfilled.match(resultAction)) {
         router.push("/dashboard")
+      } else {
+        setError(resultAction.payload as string || "Login failed")
       }
     } catch (err) {
       setError("An unexpected error occurred. Please try again.")

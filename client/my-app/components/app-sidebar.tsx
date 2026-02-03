@@ -22,7 +22,10 @@ import {
     LogOut as LogoutIcon,
     Moon,
     Sun,
-    BarChart3
+    BarChart3,
+    MessageCircle,
+    Library,
+    FileCheck
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -31,88 +34,170 @@ import { useRouter } from "next/navigation"
 import { Separator } from "@/components/ui/separator"
 import { useLanguage } from "@/context/LanguageContext"
 import { useTheme } from "@/context/ThemeContext"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import { logout } from "@/store/slices/authSlice"
+import {
+    resetUnreadMessages,
+    resetNewExams,
+    resetNewCourses,
+    resetNewMaterials,
+    resetScheduleReminder
+} from "@/store/slices/notificationSlice"
+import api from "@/lib/axios"
 
 const sidebarItems = [
     {
         title: "dashboard",
         href: "/dashboard",
         icon: LayoutDashboard,
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "users",
         href: "/dashboard/users",
         icon: Users,
+        allowedRoles: ["super_admin"],
     },
     {
         title: "classes",
         href: "/dashboard/classes",
         icon: School,
+        allowedRoles: ["super_admin", "admin", "teacher"],
     },
     {
         title: "students",
         href: "/dashboard/students",
         icon: GraduationCap,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher"],
     },
     {
         title: "subjects",
         href: "/dashboard/subjects",
         icon: BookOpen,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher"],
     },
     {
         title: "schedule",
         href: "/dashboard/schedule",
         icon: Calendar,
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "attendance",
         href: "/dashboard/attendance",
         icon: CalendarCheck,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher"],
     },
     {
         title: "activities",
         href: "/dashboard/activities",
         icon: Activity,
+        allowedRoles: ["super_admin", "admin"],
     },
     {
         title: "reports",
         href: "/dashboard/reports",
         icon: BarChart3,
+        allowedRoles: ["super_admin", "admin"],
+    },
+    {
+        title: "chat",
+        href: "/dashboard/chat",
+        icon: MessageCircle,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
     },
     {
         title: "notifications",
         href: "/dashboard/notifications",
         icon: Bell,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+    },
+    {
+        title: "courses",
+        href: "/dashboard/courses",
+        icon: Library,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+    },
+    {
+        title: "exams",
+        href: "/dashboard/exams",
+        icon: FileCheck,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+    },
+    {
+        title: "uploads",
+        href: "/dashboard/uploads",
+        icon: Inbox,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
     },
     {
         title: "settings",
         href: "/dashboard/settings",
         icon: Settings,
+        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
     },
 ]
+
+import { NotificationBadge } from "./ui/notification-badge"
 
 export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
     const pathname = usePathname()
     const router = useRouter()
     const { t, dir } = useLanguage()
     const { theme, toggleTheme } = useTheme()
-    const [user, setUser] = useState<{ name: string; email: string } | null>(null)
+    const dispatch = useAppDispatch()
+    const { user } = useAppSelector((state) => state.auth)
+    const { unreadMessages, newExams, newCourses, newMaterials, hasScheduleReminder } = useAppSelector((state) => state.notifications)
 
-    useEffect(() => {
-        const storedUser = localStorage.getItem("user")
-        if (storedUser) {
-            try {
-                setUser(JSON.parse(storedUser))
-            } catch (e) {
-                console.error("Failed to parse user data", e)
-            }
-        }
-    }, [])
-
-    const handleLogout = () => {
-        localStorage.removeItem("token")
-        localStorage.removeItem("user")
+    const handleLogout = useCallback(() => {
+        dispatch(logout())
         router.push("/login")
-    }
+    }, [dispatch, router])
+
+    const filteredSidebarItems = useMemo(() =>
+        sidebarItems.filter((item) => !user?.role || item.allowedRoles.includes(user.role)),
+        [user?.role]
+    )
+
+    const getBadgeProps = useCallback((title: string) => {
+        switch (title) {
+            case "chat":
+                return unreadMessages > 0 ? { count: unreadMessages } : null
+            case "exams":
+                return newExams > 0 ? { dot: true } : null
+            case "courses":
+                return newCourses > 0 ? { dot: true } : null
+            case "uploads":
+                return newMaterials > 0 ? { dot: true } : null
+            case "schedule":
+                return hasScheduleReminder ? { dot: true } : null
+            default:
+                return null
+        }
+    }, [unreadMessages, newExams, newCourses, newMaterials, hasScheduleReminder])
+
+    const handleLinkClick = useCallback((title: string) => {
+        switch (title) {
+            case "chat":
+                dispatch(resetUnreadMessages())
+                break
+            case "exams":
+                dispatch(resetNewExams())
+                break
+            case "courses":
+                dispatch(resetNewCourses())
+                break
+            case "uploads":
+                dispatch(resetNewMaterials())
+                break
+            case "schedule":
+                dispatch(resetScheduleReminder())
+                api.post("/schedules/mark-viewed").catch(err => console.error("Failed to mark schedule as viewed", err));
+                break
+            default:
+                break
+        }
+    }, [dispatch])
 
     return (
         <div className={cn("flex flex-col h-screen w-64 border-r bg-background", className)} {...props}>
@@ -135,24 +220,35 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
 
 
                     <div className="space-y-1">
-                        {sidebarItems.map((item) => (
-                            <Link
-                                key={item.href}
-                                href={item.href}
-                                className={cn(
-                                    "flex items-center rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground group",
-                                    pathname === item.href ? "bg-accent text-accent-foreground" : "text-muted-foreground",
-                                    dir === "rtl" ? "flex-row-reverse text-right" : ""
-                                )}
-                            >
-                                <item.icon className={cn(
-                                    dir === "rtl" ? "ml-3" : "mr-3",
-                                    "h-5 w-5 transition-colors",
-                                    pathname === item.href ? "text-primary" : "text-muted-foreground group-hover:text-accent-foreground"
-                                )} />
-                                {t(item.title)}
-                            </Link>
-                        ))}
+                        {sidebarItems
+                            .filter((item) => !user?.role || item.allowedRoles.includes(user.role))
+                            .map((item) => {
+                                const badgeProps = getBadgeProps(item.title)
+                                return (
+                                    <Link
+                                        key={item.href}
+                                        href={item.href}
+                                        onClick={() => handleLinkClick(item.title)}
+                                        className={cn(
+                                            "flex items-center justify-between rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground group",
+                                            pathname === item.href ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+                                            dir === "rtl" ? "flex-row-reverse text-right" : ""
+                                        )}
+                                    >
+                                        <div className={cn("flex items-center", dir === "rtl" ? "flex-row-reverse" : "")}>
+                                            <item.icon className={cn(
+                                                dir === "rtl" ? "ml-3" : "mr-3",
+                                                "h-5 w-5 transition-colors",
+                                                pathname === item.href ? "text-primary" : "text-muted-foreground group-hover:text-accent-foreground"
+                                            )} />
+                                            {t(item.title)}
+                                        </div>
+                                        {badgeProps && (badgeProps.dot || (badgeProps.count !== undefined && badgeProps.count > 0)) && (
+                                            <NotificationBadge {...badgeProps} className={cn(dir === "rtl" ? "mr-2" : "ml-2")} />
+                                        )}
+                                    </Link>
+                                )
+                            })}
                     </div>
                 </div>
             </div>
@@ -165,7 +261,7 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                                 {user.name?.charAt(0).toUpperCase() || "U"}
                             </div>
                             <div className="flex flex-col overflow-hidden">
-                                <span className="text-sm font-semibold truncate">{user.name || "User"}</span>
+                                <span className="text-sm font-semibold truncate">{user.username || "User"}</span>
                                 <span className="text-xs text-muted-foreground truncate">{user.email || ""}</span>
                             </div>
                         </div>

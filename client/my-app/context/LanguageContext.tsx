@@ -1,6 +1,6 @@
 "use client"
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from "react"
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from "react"
 import { Language, translations } from "@/lib/translations"
 
 interface LanguageContextType {
@@ -22,27 +22,34 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
         }
     }, [])
 
-    const setLanguage = (lang: Language) => {
+    const setLanguage = useCallback((lang: Language) => {
         setLanguageState(lang)
         localStorage.setItem("language", lang)
         document.documentElement.lang = lang
         document.documentElement.dir = lang === "ar" ? "rtl" : "ltr"
-    }
+    }, [])
 
-    // Apply dir to document on initial load
+    // Apply dir to document on initial load and language change
     useEffect(() => {
         document.documentElement.lang = language
         document.documentElement.dir = language === "ar" ? "rtl" : "ltr"
     }, [language])
 
-    const t = (key: string): string => {
+    const t = useCallback((key: string): string => {
         return (translations[language] as any)[key] || key
-    }
+    }, [language])
 
-    const dir = language === "ar" ? "rtl" : "ltr"
+    const dir = useMemo(() => language === "ar" ? "rtl" : "ltr", [language])
+
+    const value = useMemo(() => ({
+        language,
+        setLanguage,
+        t,
+        dir
+    }), [language, setLanguage, t, dir])
 
     return (
-        <LanguageContext.Provider value={{ language, setLanguage, t, dir }}>
+        <LanguageContext.Provider value={value}>
             <div dir={dir} className="min-h-screen bg-background text-foreground transition-all duration-300">
                 {children}
             </div>

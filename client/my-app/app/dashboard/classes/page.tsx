@@ -1,11 +1,11 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
 
-import { ChevronDown, AlertCircle, Check, School, Users, BookOpen, Plus, Pencil, Trash } from "lucide-react"
+import { ChevronDown, Check, School, Users, BookOpen, Plus, Pencil, Trash } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
     Dialog,
     DialogContent,
@@ -36,6 +35,10 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { LoadingSpinner, ErrorState, StatusBadge, FilterMenu } from "@/components/shared"
+import api from "@/lib/axios"
+import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import { fetchAllDashboardData } from "@/store/slices/dashboardDataSlice"
 
 interface ClassData {
     _id: string
@@ -51,29 +54,14 @@ interface ClassData {
 }
 
 export default function ClassesPage() {
-    const [classes, setClasses] = useState<ClassData[]>([])
-    const [loading, setLoading] = useState(true)
+    const dispatch = useAppDispatch()
+    const { classes, subjects: allAvailableSubjects, loading, error: reduxError } = useAppSelector((state) => state.dashboardData)
     const [error, setError] = useState<string | null>(null)
-    const [allAvailableSubjects, setAllAvailableSubjects] = useState<any[]>([])
     const [selectedSubjectIds, setSelectedSubjectIds] = useState<Set<string>>(new Set())
     const router = useRouter()
 
-    const [editingClass, setEditingClass] = useState<ClassData | null>(null)
-    const [deletingClassId, setDeletingClassId] = useState<string | null>(null)
-    const [isCreating, setIsCreating] = useState(false)
-
-    // Form state for editing/creating
-    const [formData, setFormData] = useState<Partial<ClassData>>({})
-
-    // Filter state
     type FilterKey = 'grade' | 'section' | 'academic_year' | 'status'
     const [filters, setFilters] = useState<Record<FilterKey, string>>({
-        grade: "",
-        section: "",
-        academic_year: "",
-        status: ""
-    })
-    const [searchQueries, setSearchQueries] = useState<Record<FilterKey, string>>({
         grade: "",
         section: "",
         academic_year: "",
@@ -125,48 +113,21 @@ export default function ClassesPage() {
         return { totalClasses, activeClasses, totalStudents, totalCapacity }
     }, [classes])
 
+    const [editingClass, setEditingClass] = useState<any | null>(null)
+    const [deletingClassId, setDeletingClassId] = useState<string | null>(null)
+    const [isCreating, setIsCreating] = useState(false)
+    const [formData, setFormData] = useState<any>({})
+
+    const fetchInitialData = useCallback(() => {
+        dispatch(fetchAllDashboardData())
+    }, [dispatch])
+
     useEffect(() => {
-        const fetchInitialData = async () => {
-            try {
-                const token = localStorage.getItem("token")
-                if (!token) {
-                    router.push("/login")
-                    return
-                }
-
-                const [classesRes, subjectsRes] = await Promise.all([
-                    fetch("/api/classes?limit=1000", {
-                        headers: { Authorization: `Bearer ${token}` },
-                    }),
-                    fetch("/api/subjects?limit=1000", {
-                        headers: { Authorization: `Bearer ${token}` },
-                    })
-                ])
-
-                if (!classesRes.ok) throw new Error("Failed to fetch classes")
-
-                const classesResult = await classesRes.json()
-                if (classesResult.success && classesResult.data && Array.isArray(classesResult.data.classes)) {
-                    setClasses(classesResult.data.classes)
-                }
-
-                if (subjectsRes.ok) {
-                    const subjectsResult = await subjectsRes.json()
-                    if (subjectsResult.success && Array.isArray(subjectsResult.data.subjects)) {
-                        setAllAvailableSubjects(subjectsResult.data.subjects)
-                    }
-                }
-            } catch (err) {
-                setError(err instanceof Error ? err.message : "An unknown error occurred")
-            } finally {
-                setLoading(false)
-            }
-        }
-
         fetchInitialData()
-    }, [router])
+    }, [fetchInitialData])
 
-    const handleCreateClick = () => {
+
+    const handleCreateClick = useCallback(() => {
         setIsCreating(true)
         setSelectedSubjectIds(new Set())
         setFormData({
@@ -178,137 +139,82 @@ export default function ClassesPage() {
             room_number: "",
             status: "active"
         })
-    }
+    }, [])
 
-    const handleUpdateClick = (classItem: ClassData) => {
+    const handleUpdateClick = useCallback((classItem: any) => {
         setEditingClass(classItem)
         setFormData(JSON.parse(JSON.stringify(classItem))) // Deep copy
-    }
+    }, [])
 
-    const handleDeleteClick = (classId: string) => {
+    const handleDeleteClick = useCallback((classId: string) => {
         setDeletingClassId(classId)
-    }
+    }, [])
 
-    const handleSaveCreate = async () => {
+    const handleSaveCreate = useCallback(async () => {
         if (!formData.class_name || !formData.grade || !formData.section || !formData.academic_year || !formData.capacity) {
             setError("Please fill in all required fields marked with *")
             return
         }
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch('/api/classes', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    class_name: formData.class_name,
-                    grade: formData.grade,
-                    section: formData.section,
-                    academic_year: formData.academic_year,
-                    capacity: formData.capacity,
-                    room_number: formData.room_number,
-                    subject_ids: Array.from(selectedSubjectIds)
-                })
+            const response = await api.post('/classes', {
+                class_name: formData.class_name,
+                grade: formData.grade,
+                section: formData.section,
+                academic_year: formData.academic_year,
+                capacity: formData.capacity,
+                room_number: formData.room_number,
+                subject_ids: Array.from(selectedSubjectIds)
             })
 
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => null)
-                console.error("Create failed:", response.status, errorData)
-                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to create class: ${response.status} ${response.statusText}`
-                throw new Error(errorMessage)
-            }
-
-            const result = await response.json()
-            if (result.success) {
-                // Refresh classes list
-                const refreshResponse = await fetch("/api/classes?limit=1000", {
-                    headers: { Authorization: `Bearer ${token}` },
-                })
-                const refreshResult = await refreshResponse.json()
-                if (refreshResult.success && refreshResult.data && Array.isArray(refreshResult.data.classes)) {
-                    setClasses(refreshResult.data.classes)
-                }
+            if (response.data.success) {
+                await fetchInitialData()
                 setIsCreating(false)
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to create class")
+            setError(error.response?.data?.message || "Failed to create class")
         }
-    }
+    }, [formData, selectedSubjectIds, fetchInitialData])
 
-    const handleSaveUpdate = async () => {
+    const handleSaveUpdate = useCallback(async () => {
         if (!editingClass) return
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/classes/${editingClass._id}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    class_name: formData.class_name,
-                    capacity: formData.capacity,
-                    room_number: formData.room_number,
-                    status: formData.status
-                })
+            const response = await api.put(`/classes/${editingClass._id}`, {
+                class_name: formData.class_name,
+                capacity: formData.capacity,
+                room_number: formData.room_number,
+                status: formData.status
             })
 
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => null)
-                console.error("Update failed:", response.status, errorData)
-                const errorMessage = errorData?.errors?.join(", ") || errorData?.message || `Failed to update class: ${response.status} ${response.statusText}`
-                throw new Error(errorMessage)
-            }
-
-            const result = await response.json()
-            if (result.success) {
-                // Refresh classes list
-                const refreshResponse = await fetch("/api/classes?limit=1000", {
-                    headers: { Authorization: `Bearer ${token}` },
-                })
-                const refreshResult = await refreshResponse.json()
-                if (refreshResult.success && refreshResult.data && Array.isArray(refreshResult.data.classes)) {
-                    setClasses(refreshResult.data.classes)
-                }
+            if (response.data.success) {
+                await fetchInitialData()
                 setEditingClass(null)
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to update class")
+            setError(error.response?.data?.message || "Failed to update class")
         }
-    }
+    }, [editingClass, formData, fetchInitialData])
 
-    const handleConfirmDelete = async () => {
+    const handleConfirmDelete = useCallback(async () => {
         if (!deletingClassId) return
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch(`/api/classes/${deletingClassId}`, {
-                method: 'DELETE',
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => null)
-                throw new Error(errorData?.message || "Failed to delete class")
+            const response = await api.delete(`/classes/${deletingClassId}`)
+            if (response.data.success) {
+                fetchInitialData()
+                setDeletingClassId(null)
             }
-
-            setClasses(classes.filter(c => c._id !== deletingClassId))
-        } catch (error) {
+        } catch (error: any) {
             console.error(error)
-            setError(error instanceof Error ? error.message : "Failed to delete class")
+            setError(error.response?.data?.message || "Failed to delete class")
         } finally {
             setDeletingClassId(null)
         }
-    }
+    }, [deletingClassId])
 
-    const columns: ColumnDef<ClassData>[] = [
+    const columns: ColumnDef<any>[] = useMemo(() => [
         {
             accessorKey: "class_name",
             header: "Class Name",
@@ -342,7 +248,7 @@ export default function ClassesPage() {
         {
             accessorKey: "status",
             header: "Status",
-            cell: ({ row }) => <div className="capitalize">{row.getValue("status")}</div>,
+            cell: ({ row }) => <StatusBadge status={row.getValue("status")} />,
         },
         {
             id: "actions",
@@ -360,73 +266,21 @@ export default function ClassesPage() {
                 </div>
             ),
         }
-    ]
+    ], [handleUpdateClick, handleDeleteClick])
 
-    const renderFilter = (key: FilterKey, label: string) => {
-        const options = filterOptions[key]
-        const searchQuery = searchQueries[key]
-        const currentValue = filters[key]
-
-        const filteredOptions = options.filter(opt =>
-            opt.toLowerCase().includes(searchQuery.toLowerCase())
-        )
-
-        return (
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="w-full justify-between" title={currentValue || `Filter by ${label}`}>
-                        <span className="truncate">{currentValue || label}</span>
-                        <ChevronDown className="ml-2 h-4 w-4 opacity-50 flex-shrink-0" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-[200px] p-0" align="start">
-                    <div className="p-2 border-b">
-                        <Input
-                            placeholder={`Search ${label}...`}
-                            value={searchQuery}
-                            onChange={(e) => setSearchQueries(prev => ({ ...prev, [key]: e.target.value }))}
-                            className="h-8"
-                            autoFocus
-                        />
-                    </div>
-                    <div className="max-h-[300px] overflow-y-auto p-1">
-                        <DropdownMenuItem onSelect={() => setFilters(prev => ({ ...prev, [key]: "" }))}>
-                            <div className="flex items-center w-full">
-                                <span className="flex-1">All</span>
-                                {currentValue === "" && <Check className="h-4 w-4 ml-2" />}
-                            </div>
-                        </DropdownMenuItem>
-                        {filteredOptions.length === 0 && (
-                            <div className="p-2 text-sm text-muted-foreground text-center">
-                                No results
-                            </div>
-                        )}
-                        {filteredOptions.map((opt) => (
-                            <DropdownMenuItem key={opt} onSelect={() => setFilters(prev => ({ ...prev, [key]: opt }))}>
-                                <div className="flex items-center w-full">
-                                    <span className="flex-1 truncate">{opt}</span>
-                                    {currentValue === opt && <Check className="h-4 w-4 ml-2" />}
-                                </div>
-                            </DropdownMenuItem>
-                        ))}
-                    </div>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        )
-    }
 
     if (loading) {
-        return <div className="p-4">Loading classes...</div>
+        return <LoadingSpinner text="Loading classes..." fullScreen />
     }
 
-    if (error) {
+    if (error || reduxError) {
         return (
             <div className="p-4">
-                <Alert variant="destructive">
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertTitle>Error</AlertTitle>
-                    <AlertDescription>{error}</AlertDescription>
-                </Alert>
+                <ErrorState
+                    title="Failed to load classes"
+                    message={error || reduxError || "An unknown error occurred"}
+                    onRetry={fetchInitialData}
+                />
             </div>
         )
     }
@@ -491,10 +345,30 @@ export default function ClassesPage() {
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                {renderFilter('grade', 'Grade')}
-                {renderFilter('section', 'Section')}
-                {renderFilter('academic_year', 'Academic Year')}
-                {renderFilter('status', 'Status')}
+                <FilterMenu
+                    label="Grade"
+                    options={filterOptions.grade}
+                    currentValue={filters.grade}
+                    onSelect={(val: string) => setFilters(prev => ({ ...prev, grade: val }))}
+                />
+                <FilterMenu
+                    label="Section"
+                    options={filterOptions.section}
+                    currentValue={filters.section}
+                    onSelect={(val: string) => setFilters(prev => ({ ...prev, section: val }))}
+                />
+                <FilterMenu
+                    label="Academic Year"
+                    options={filterOptions.academic_year}
+                    currentValue={filters.academic_year}
+                    onSelect={(val: string) => setFilters(prev => ({ ...prev, academic_year: val }))}
+                />
+                <FilterMenu
+                    label="Status"
+                    options={filterOptions.status}
+                    currentValue={filters.status}
+                    onSelect={(val: string) => setFilters(prev => ({ ...prev, status: val }))}
+                />
             </div>
 
             {hasActiveFilters && (

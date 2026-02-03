@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -30,20 +30,60 @@ import { useLanguage } from "@/context/LanguageContext"
 import { useTheme } from "@/context/ThemeContext"
 import { useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
+import api from "@/lib/axios"
+import { toast } from "sonner"
 
+interface PersonalInfo {
+    first_name: string;
+    last_name: string;
+    gender: "male" | "female";
+    national_id?: string;
+    phones?: { number: string; type: string }[];
+    addresses?: {
+        address_line: string;
+        city: string;
+        state: string;
+        postal_code: string;
+        type: string;
+    }[];
+    emergency_contact?: {
+        name: string;
+        relation: string;
+        phone: string;
+    };
+}
+
+interface UserProfile {
+    _id: string;
+    email: string;
+    role: string;
+    personal_info: PersonalInfo;
+}
+
+interface StudentProfile {
+    student_code: string;
+    class_id?: {
+        class_name: string;
+    };
+}
+
+interface SchoolSettings {
+    weekend_days: number[];
+    week_start: number;
+}
 export default function SettingsPage() {
     const { t, language, setLanguage, dir } = useLanguage()
     const { theme, toggleTheme } = useTheme()
     const router = useRouter()
 
-    const [user, setUser] = useState<any>(null)
-    const [student, setStudent] = useState<any>(null)
+    const [user, setUser] = useState<UserProfile | null>(null)
+    const [student, setStudent] = useState<StudentProfile | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const [isSaving, setIsSaving] = useState(false)
     const [message, setMessage] = useState({ type: "", text: "" })
     const [passwordData, setPasswordData] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" })
     const [isChangingPassword, setIsChangingPassword] = useState(false)
-    const [schoolSettings, setSchoolSettings] = useState({ weekend_days: [0, 6], week_start: 0 })
+    const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>({ weekend_days: [0, 6], week_start: 0 })
     const [isLoadingSchool, setIsLoadingSchool] = useState(false)
 
     useEffect(() => {
@@ -56,24 +96,20 @@ export default function SettingsPage() {
         }
     }, [user?.role])
 
-    const fetchSchoolSettings = async () => {
+    const fetchSchoolSettings = useCallback(async () => {
         setIsLoadingSchool(true)
         try {
-            const token = localStorage.getItem("token")
             const [weekendRes, startRes] = await Promise.all([
-                fetch("/api/dashboard/settings/weekend_days", { headers: { Authorization: `Bearer ${token}` } }),
-                fetch("/api/dashboard/settings/week_start", { headers: { Authorization: `Bearer ${token}` } })
+                api.get("/dashboard/settings/weekend_days"),
+                api.get("/dashboard/settings/week_start")
             ])
 
-            const weekendResult = await weekendRes.json()
-            const startResult = await startRes.json()
-
             const newSettings = { ...schoolSettings }
-            if (weekendResult.success && weekendResult.data?.value) {
-                newSettings.weekend_days = weekendResult.data.value
+            if (weekendRes.data.success && weekendRes.data.data?.value) {
+                newSettings.weekend_days = weekendRes.data.data.value
             }
-            if (startResult.success && startResult.data?.value !== undefined) {
-                newSettings.week_start = startResult.data.value
+            if (startRes.data.success && startRes.data.data?.value !== undefined) {
+                newSettings.week_start = startRes.data.data.value
             }
             setSchoolSettings(newSettings)
         } catch (error) {
@@ -81,32 +117,23 @@ export default function SettingsPage() {
         } finally {
             setIsLoadingSchool(false)
         }
-    }
+    }, [schoolSettings])
 
-    const fetchProfile = async () => {
+    const fetchProfile = useCallback(async () => {
         try {
-            const token = localStorage.getItem("token")
-            if (!token) {
-                router.push("/login")
-                return
-            }
-
-            const response = await fetch("/api/auth/me", {
-                headers: { Authorization: `Bearer ${token}` }
-            })
-            const result = await response.json()
-            if (result.success) {
-                setUser(result.data.user)
-                if (result.data.student) setStudent(result.data.student)
-                // Sync localStorage user just in case
-                localStorage.setItem("user", JSON.stringify(result.data.user))
+            const res = await api.get("/auth/me")
+            if (res.data.success) {
+                setUser(res.data.data.user)
+                if (res.data.data.student) setStudent(res.data.data.student)
+                localStorage.setItem("user", JSON.stringify(res.data.data.user))
             }
         } catch (error) {
             console.error("Failed to fetch profile", error)
+            router.push("/login")
         } finally {
             setIsLoading(false)
         }
-    }
+    }, [router])
 
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -114,10 +141,8 @@ export default function SettingsPage() {
         setMessage({ type: "", text: "" })
 
         try {
-            const token = localStorage.getItem("token")
             const formData = new FormData(e.target as HTMLFormElement)
 
-            // Build the personal_info object based on backend expectations
             const personal_info = {
                 first_name: formData.get("first_name"),
                 last_name: formData.get("last_name"),
@@ -142,28 +167,24 @@ export default function SettingsPage() {
                 }
             }
 
-            const response = await fetch("/api/auth/profile", {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({ personal_info })
-            })
+            const res = await api.put("/auth/profile", { personal_info })
 
-            const result = await response.json()
-            if (result.success) {
+            if (res.data.success) {
                 setMessage({ type: "success", text: t("successProfileUpdate") })
-                setUser(result.data.user)
-                localStorage.setItem("user", JSON.stringify(result.data.user))
+                setUser(res.data.data.user)
+                localStorage.setItem("user", JSON.stringify(res.data.data.user))
+                toast.success(t("successProfileUpdate"))
             } else {
-                const errorMessage = result.errors && result.errors.length > 0
-                    ? result.errors.join(", ")
-                    : (result.message || t("errorProfileUpdate"))
+                const errorMessage = res.data.errors && res.data.errors.length > 0
+                    ? res.data.errors.join(", ")
+                    : (res.data.message || t("errorProfileUpdate"))
                 setMessage({ type: "error", text: errorMessage })
+                toast.error(errorMessage)
             }
-        } catch (error) {
-            setMessage({ type: "error", text: t("errorProfileUpdate") })
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.message || t("errorProfileUpdate")
+            setMessage({ type: "error", text: errorMsg })
+            toast.error(errorMsg)
         } finally {
             setIsSaving(false)
         }
@@ -172,7 +193,9 @@ export default function SettingsPage() {
     const handleChangePassword = async (e: React.FormEvent) => {
         e.preventDefault()
         if (passwordData.newPassword !== passwordData.confirmPassword) {
-            setMessage({ type: "error", text: t("passwordsDoNotMatch") || "Passwords do not match" })
+            const errorMsg = t("passwordsDoNotMatch") || "Passwords do not match"
+            setMessage({ type: "error", text: errorMsg })
+            toast.error(errorMsg)
             return
         }
 
@@ -180,28 +203,25 @@ export default function SettingsPage() {
         setMessage({ type: "", text: "" })
 
         try {
-            const token = localStorage.getItem("token")
-            const response = await fetch("/api/auth/password", {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    currentPassword: passwordData.currentPassword,
-                    newPassword: passwordData.newPassword
-                })
+            const res = await api.put("/auth/password", {
+                currentPassword: passwordData.currentPassword,
+                newPassword: passwordData.newPassword
             })
 
-            const result = await response.json()
-            if (result.success) {
-                setMessage({ type: "success", text: t("successPasswordChange") || "Password changed successfully" })
+            if (res.data.success) {
+                const successMsg = t("successPasswordChange") || "Password changed successfully"
+                setMessage({ type: "success", text: successMsg })
                 setPasswordData({ currentPassword: "", newPassword: "", confirmPassword: "" })
+                toast.success(successMsg)
             } else {
-                setMessage({ type: "error", text: result.errors?.[0] || result.message || t("errorPasswordChange") || "Failed to change password" })
+                const errorMsg = res.data.errors?.[0] || res.data.message || t("errorPasswordChange") || "Failed to change password"
+                setMessage({ type: "error", text: errorMsg })
+                toast.error(errorMsg)
             }
-        } catch (error) {
-            setMessage({ type: "error", text: t("errorPasswordChange") || "Failed to change password" })
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.message || t("errorPasswordChange") || "Failed to change password"
+            setMessage({ type: "error", text: errorMsg })
+            toast.error(errorMsg)
         } finally {
             setIsChangingPassword(false)
         }
@@ -213,31 +233,23 @@ export default function SettingsPage() {
         setMessage({ type: "", text: "" })
 
         try {
-            const token = localStorage.getItem("token")
             const [res1, res2] = await Promise.all([
-                fetch("/api/dashboard/settings", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ key: "weekend_days", value: schoolSettings.weekend_days })
-                }),
-                fetch("/api/dashboard/settings", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ key: "week_start", value: schoolSettings.week_start })
-                })
+                api.post("/dashboard/settings", { key: "weekend_days", value: schoolSettings.weekend_days }),
+                api.post("/dashboard/settings", { key: "week_start", value: schoolSettings.week_start })
             ])
 
-            if (res1.ok && res2.ok) {
+            if (res1.data.success && res2.data.success) {
                 setMessage({ type: "success", text: t("successProfileUpdate") })
+                toast.success(t("successProfileUpdate"))
             } else {
-                const err1 = await res1.json().catch(() => ({}))
-                const err2 = await res2.json().catch(() => ({}))
-                const detailedError = err1.errors?.[0] || err2.errors?.[0]
-                const errorMsg = detailedError ? `${t("errorProfileUpdate")}: ${detailedError}` : (err1.message || err2.message || t("errorProfileUpdate"))
+                const errorMsg = res1.data.errors?.[0] || res2.data.errors?.[0] || t("errorProfileUpdate")
                 setMessage({ type: "error", text: errorMsg })
+                toast.error(errorMsg)
             }
         } catch (error: any) {
-            setMessage({ type: "error", text: error.message || t("errorProfileUpdate") })
+            const errorMsg = error.response?.data?.message || t("errorProfileUpdate")
+            setMessage({ type: "error", text: errorMsg })
+            toast.error(errorMsg)
         } finally {
             setIsSaving(false)
         }

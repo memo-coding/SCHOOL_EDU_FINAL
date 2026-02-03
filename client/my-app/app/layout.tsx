@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Inter, Cairo } from "next/font/google";
 import "./globals.css";
 
 import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
+import { ChatProvider } from "@/context/ChatContext";
+import { NotificationProvider } from "@/context/NotificationContext";
 import { Toaster } from "sonner";
 
 const inter = Inter({
@@ -11,10 +13,17 @@ const inter = Inter({
   subsets: ["latin"],
 });
 
+const cairoFont = Cairo({
+  variable: "--font-cairo",
+  subsets: ["latin", "arabic"],
+});
+
 export const metadata: Metadata = {
   title: "School Manager",
   description: "Educational Management System",
 };
+
+import { ReduxProvider } from "@/components/providers/redux-provider";
 
 export default function RootLayout({
   children,
@@ -24,14 +33,20 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${inter.variable} antialiased`}
+        className={`${inter.variable} ${cairoFont.variable} antialiased`}
       >
-        <ThemeProvider>
-          <LanguageProvider>
-            {children}
-            <Toaster position="top-center" richColors />
-          </LanguageProvider>
-        </ThemeProvider>
+        <ReduxProvider>
+          <ThemeProvider>
+            <LanguageProvider>
+              <ChatProvider>
+                <NotificationProvider>
+                  {children}
+                  <Toaster position="top-center" richColors />
+                </NotificationProvider>
+              </ChatProvider>
+            </LanguageProvider>
+          </ThemeProvider>
+        </ReduxProvider>
       </body>
     </html>
   );

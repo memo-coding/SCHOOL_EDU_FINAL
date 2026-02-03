@@ -1,0 +1,360 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Plus, Trash, CheckCircle } from "lucide-react"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { toast } from "sonner"
+import api from "@/lib/axios"
+
+interface Question {
+    text: string
+    options: string[]
+    correctOption: number
+    points: number
+}
+
+interface EditExamDialogProps {
+    exam: any
+    courseId: string
+    materials?: any[]
+    onSuccess: () => void
+    children?: React.ReactNode
+}
+
+export function EditExamDialog({ exam, courseId, materials = [], onSuccess, children }: EditExamDialogProps) {
+    const [open, setOpen] = useState(false)
+    const [loading, setLoading] = useState(false)
+    const [isDeleting, setIsDeleting] = useState(false)
+
+    const [title, setTitle] = useState("")
+    const [type, setType] = useState<"exam" | "homework">("exam")
+    const [linkedMaterialId, setLinkedMaterialId] = useState<string>("")
+    const [duration, setDuration] = useState(60)
+    const [passingScore, setPassingScore] = useState(50)
+    const [questions, setQuestions] = useState<Question[]>([])
+
+    const [grade, setGrade] = useState<string>("1")
+    const [classId, setClassId] = useState<string>("none")
+    const [subjectId, setSubjectId] = useState<string>("")
+    const [classes, setClasses] = useState<any[]>([])
+    const [subjects, setSubjects] = useState<any[]>([])
+
+    useEffect(() => {
+        if (exam) {
+            setTitle(exam.title)
+            setType(exam.type)
+            setLinkedMaterialId(exam.linked_material_id || "")
+            setDuration(exam.duration)
+            setPassingScore(exam.passingScore)
+            setQuestions(exam.questions || [])
+            setGrade(exam.grade?.toString() || "1")
+            setClassId(exam.class_id?._id || exam.class_id || "none")
+            setSubjectId(exam.subject_id?._id || exam.subject_id || "none")
+        }
+    }, [exam, open])
+
+    useEffect(() => {
+        if (open) {
+            fetchClassesAndSubjects()
+        }
+    }, [open])
+
+    const fetchClassesAndSubjects = async () => {
+        try {
+            const [classesRes, subjectsRes] = await Promise.allSettled([
+                api.get('/classes?limit=100'),
+                api.get('/subjects?limit=100')
+            ])
+
+            if (classesRes.status === 'fulfilled' && classesRes.value.data.success) {
+                const classesData = Array.isArray(classesRes.value.data.data?.classes) ? classesRes.value.data.data.classes : []
+                console.log(`[DEBUG-EXAM] Fetched ${classesData.length} classes`)
+                setClasses(classesData)
+            } else if (classesRes.status === 'rejected') {
+                console.error("Failed to fetch classes:", classesRes.reason)
+                toast.error("Failed to load classes")
+            }
+
+            if (subjectsRes.status === 'fulfilled' && subjectsRes.value.data.success) {
+                const subjectsData = Array.isArray(subjectsRes.value.data.data?.subjects) ? subjectsRes.value.data.data.subjects : []
+                console.log(`[DEBUG-EXAM] Fetched ${subjectsData.length} subjects`)
+                setSubjects(subjectsData)
+            } else if (subjectsRes.status === 'rejected') {
+                console.error("Failed to fetch subjects:", subjectsRes.reason)
+                toast.error("Failed to load subjects")
+            }
+        } catch (error) {
+            console.error("Unexpected error in fetchClassesAndSubjects:", error)
+            setClasses([])
+            setSubjects([])
+        }
+    }
+
+    const handleClassChange = (cid: string) => {
+        setClassId(cid)
+        if (cid !== "none") {
+            const selectedClass = classes.find(c => c._id === cid)
+            if (selectedClass) setGrade(selectedClass.grade.toString())
+        }
+    }
+
+    const videos = materials.filter(m => m.type === 'video')
+
+    const handleAddQuestion = () => {
+        setQuestions([...questions, { text: "", options: ["", "", "", ""], correctOption: 0, points: 1 }])
+    }
+
+    const handleRemoveQuestion = (idx: number) => {
+        setQuestions(questions.filter((_, i) => i !== idx))
+    }
+
+    const updateQuestion = (idx: number, field: keyof Question, value: any) => {
+        const newQuestions = [...questions]
+        newQuestions[idx] = { ...newQuestions[idx], [field]: value }
+        setQuestions(newQuestions)
+    }
+
+    const updateOption = (qIdx: number, oIdx: number, value: string) => {
+        const newQuestions = [...questions]
+        newQuestions[qIdx].options[oIdx] = value
+        setQuestions(newQuestions)
+    }
+
+    const handleSubmit = async () => {
+        if (!title) return toast.error("Exam title is required")
+        if (!classId || classId === "none") return toast.error("Please select a class")
+        if (!subjectId || subjectId === "none") return toast.error("Please select a subject")
+        if (type === 'homework' && !linkedMaterialId) return toast.error("Please select a video to link")
+        if (questions.some(q => !q.text || q.options.some(o => !o))) {
+            return toast.error("Please fill all questions and options")
+        }
+
+        try {
+            setLoading(true)
+
+            // Clean up questions to ensure schema compliance
+            const cleanedQuestions = questions.map(q => ({
+                text: (q.text || "").trim(),
+                options: (q.options || []).map(o => (o || "").trim()),
+                correctOption: Number(q.correctOption),
+                points: Number(q.points || 1)
+            }))
+
+            const payload: any = {
+                title: title.trim(),
+                type,
+                linked_material_id: type === 'homework' ? (linkedMaterialId || null) : null,
+                duration: Number(duration),
+                passingScore: Number(passingScore),
+                questions: cleanedQuestions,
+                course_id: (courseId && courseId !== "none") ? courseId : null,
+                class_id: (classId && classId !== "none") ? classId : null,
+                subject_id: (subjectId && subjectId !== "none") ? subjectId : null,
+                grade: Number(grade)
+            }
+
+            console.log("[DEBUG-EXAM] Updating with payload:", payload)
+
+            const res = await api.put(`/exams/${exam._id}`, payload)
+
+            if (res.data.success) {
+                toast.success("Exam updated successfully")
+                setOpen(false)
+                onSuccess()
+            }
+        } catch (error: any) {
+            console.error("[DEBUG-EXAM] Update failed:", error)
+            const errorMsg = error.response?.data?.message || error.response?.data?.errors?.[0] || "Failed to update exam"
+            toast.error(errorMsg)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    const handleDelete = async () => {
+        if (!confirm("Are you sure you want to delete this exam?")) return
+        try {
+            setIsDeleting(true)
+            const res = await api.delete(`/exams/${exam._id}`)
+            if (res.data.success) {
+                toast.success("Exam deleted successfully")
+                setOpen(false)
+                onSuccess()
+            }
+        } catch (error) {
+            toast.error("Failed to delete exam")
+        } finally {
+            setIsDeleting(false)
+        }
+    }
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                {children || <Button variant="outline">Manage</Button>}
+            </DialogTrigger>
+            <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+                <DialogHeader>
+                    <DialogTitle>Evaluate / Manage Exam</DialogTitle>
+                </DialogHeader>
+
+                <ScrollArea className="flex-1 pr-4">
+                    <div className="space-y-6 py-4">
+                        <div className="flex justify-end">
+                            <Button variant="destructive" size="sm" onClick={handleDelete} disabled={isDeleting}>
+                                <Trash className="w-4 h-4 mr-2" /> Delete Exam
+                            </Button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <Label>Exam Title</Label>
+                                <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Type</Label>
+                                <Select value={type} onValueChange={(v: any) => setType(v)}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="exam">Standard Exam</SelectItem>
+                                        {courseId && (
+                                            <SelectItem value="homework">Homework (on Video)</SelectItem>
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-4">
+                            <div className="space-y-2">
+                                <Label>Target Grade</Label>
+                                <Select value={grade} onValueChange={setGrade}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {[...Array(12)].map((_, i) => (
+                                            <SelectItem key={i + 1} value={(i + 1).toString()}>Grade {i + 1}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Class</Label>
+                                <Select value={classId} onValueChange={handleClassChange}>
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select Class" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">All Classes</SelectItem>
+                                        {Array.isArray(classes) && classes.filter(c => !grade || c.grade.toString() === grade).map(c => (
+                                            <SelectItem key={c._id} value={c._id}>{c.class_name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Subject</Label>
+                                <Select value={subjectId} onValueChange={setSubjectId}>
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select Subject" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {Array.isArray(subjects) && subjects.map(s => (
+                                            <SelectItem key={s._id} value={s._id}>{s.subject_name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label>Duration (mins)</Label>
+                                    <Input type="number" value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Pass Score (%)</Label>
+                                    <Input type="number" value={passingScore} onChange={(e) => setPassingScore(Number(e.target.value))} />
+                                </div>
+                            </div>
+                            {type === 'homework' && (
+                                <div className="space-y-2">
+                                    <Label>Linked Video</Label>
+                                    <Select value={linkedMaterialId} onValueChange={setLinkedMaterialId}>
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="Select video..." />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {videos.map(v => (
+                                                <SelectItem key={v._id} value={v._id}>{v.title}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="border-t pt-4">
+                            <h3 className="text-lg font-semibold mb-4">Questions</h3>
+
+                            <div className="space-y-8">
+                                {questions.map((q, qIdx) => (
+                                    <div key={qIdx} className="p-4 border rounded-lg bg-secondary/10 relative">
+                                        <div className="absolute top-2 right-2">
+                                            <Button variant="ghost" size="icon" onClick={() => handleRemoveQuestion(qIdx)} className="text-destructive hover:bg-destructive/10">
+                                                <Trash className="w-4 h-4" />
+                                            </Button>
+                                        </div>
+
+                                        <div className="space-y-4">
+                                            <div className="space-y-2 pr-8">
+                                                <Label>Question {qIdx + 1}</Label>
+                                                <Textarea value={q.text} onChange={(e) => updateQuestion(qIdx, 'text', e.target.value)} />
+                                            </div>
+
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                {q.options.map((opt, oIdx) => (
+                                                    <div key={oIdx} className="flex gap-2 items-center">
+                                                        <div className={`w-6 h-6 rounded-full flex items-center justify-center border cursor-pointer ${q.correctOption === oIdx ? 'bg-green-500 text-white border-green-500' : 'border-muted-foreground'}`}
+                                                            onClick={() => updateQuestion(qIdx, 'correctOption', oIdx)}>
+                                                            {q.correctOption === oIdx && <CheckCircle className="w-4 h-4" />}
+                                                        </div>
+                                                        <Input value={opt} onChange={(e) => updateOption(qIdx, oIdx, e.target.value)} placeholder={`Option ${oIdx + 1}`} />
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            <div className="flex items-center gap-2">
+                                                <Label>Points:</Label>
+                                                <Input type="number" className="w-20" value={q.points} onChange={(e) => updateQuestion(qIdx, 'points', Number(e.target.value))} />
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <Button variant="outline" className="w-full mt-4 border-dashed" onClick={handleAddQuestion}>
+                                <Plus className="w-4 h-4 mr-2" /> Add Question
+                            </Button>
+                        </div>
+                    </div>
+                </ScrollArea>
+
+                <DialogFooter className="border-t pt-4">
+                    <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+                    <Button onClick={handleSubmit} disabled={loading}>{loading ? "Saving..." : "Save Changes"}</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    )
+}

@@ -2,6 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
+import { useLanguage } from "@/context/LanguageContext"
 
 interface ClassCapacityProps {
     classes: {
@@ -14,11 +15,12 @@ interface ClassCapacityProps {
 }
 
 export function ClassCapacity({ classes }: ClassCapacityProps) {
+    const { t } = useLanguage()
     return (
         <Card className="col-span-3">
             <CardHeader>
-                <CardTitle>Class Capacity</CardTitle>
-                <CardDescription>Most populated classes</CardDescription>
+                <CardTitle>{t("classCapacity") || "Class Capacity"}</CardTitle>
+                <CardDescription>{t("classCapacityDesc") || "Most populated classes"}</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="space-y-4">
@@ -33,7 +35,7 @@ export function ClassCapacity({ classes }: ClassCapacityProps) {
                                         {cls.class_name} - {cls.section}
                                     </div>
                                     <div className="text-muted-foreground">
-                                        {cls.current_students}/{cls.capacity} students
+                                        {cls.current_students}/{cls.capacity} {t("students") || "students"}
                                     </div>
                                 </div>
                                 <Progress
