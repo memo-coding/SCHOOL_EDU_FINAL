@@ -25,11 +25,12 @@ import {
     BarChart3,
     MessageCircle,
     Library,
-    FileCheck
+    FileCheck,
+    CreditCard
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { Separator } from "@/components/ui/separator"
 import { useLanguage } from "@/context/LanguageContext"
@@ -129,6 +130,12 @@ const sidebarItems = [
         href: "/dashboard/uploads",
         icon: Inbox,
         allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+    },
+    {
+        title: "fees",
+        href: "/dashboard/fees",
+        icon: CreditCard,
+        allowedRoles: ["super_admin", "admin", "student"],
     },
     {
         title: "settings",
