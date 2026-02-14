@@ -74,26 +74,27 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         wrap('usersCount', User.estimatedDocumentCount()),
         wrap('studentStatsAgg', Student.aggregate([
             {
-                $facet: {
-                    total: [{ $count: "count" }],
-                    active: [{ $match: { academic_status: 'active' } }, { $count: "count" }],
-                    paid: [{ $match: { fee_status: 'paid' } }, { $count: "count" }],
-                    pending: [{ $match: { fee_status: 'pending' } }, { $count: "count" }],
-                    overdue: [{ $match: { fee_status: 'overdue' } }, { $count: "count" }],
-                    partial: [{ $match: { fee_status: 'partial' } }, { $count: "count" }]
+                $group: {
+                    _id: null,
+                    total: { $sum: 1 },
+                    active: { $sum: { $cond: [{ $eq: ['$academic_status', 'active'] }, 1, 0] } },
+                    paid: { $sum: { $cond: [{ $eq: ['$fee_status', 'paid'] }, 1, 0] } },
+                    pending: { $sum: { $cond: [{ $eq: ['$fee_status', 'pending'] }, 1, 0] } },
+                    overdue: { $sum: { $cond: [{ $eq: ['$fee_status', 'overdue'] }, 1, 0] } },
+                    partial: { $sum: { $cond: [{ $eq: ['$fee_status', 'partial'] }, 1, 0] } }
                 }
             },
             {
                 $project: {
-                    total: { $ifNull: [{ $arrayElemAt: ["$total.count", 0] }, 0] },
-                    active: { $ifNull: [{ $arrayElemAt: ["$active.count", 0] }, 0] },
-                    paid: { $ifNull: [{ $arrayElemAt: ["$paid.count", 0] }, 0] },
-                    pending: { $ifNull: [{ $arrayElemAt: ["$pending.count", 0] }, 0] },
-                    overdue: { $ifNull: [{ $arrayElemAt: ["$overdue.count", 0] }, 0] },
-                    partial: { $ifNull: [{ $arrayElemAt: ["$partial.count", 0] }, 0] }
+                    total: { $ifNull: ["$total", 0] },
+                    active: { $ifNull: ["$active", 0] },
+                    paid: { $ifNull: ["$paid", 0] },
+                    pending: { $ifNull: ["$pending", 0] },
+                    overdue: { $ifNull: ["$overdue", 0] },
+                    partial: { $ifNull: ["$partial", 0] }
                 }
             }
-        ]).then(res => res[0])),
+        ]).then(res => res[0] || { total: 0, active: 0, paid: 0, pending: 0, overdue: 0, partial: 0 })),
         wrap('feesAgg', Fee.aggregate([
             {
                 $group: {
@@ -104,6 +105,11 @@ const getDashboardStats = asyncHandler(async (req, res) => {
             }
         ])),
         wrap('shiftsAgg', Shift.aggregate([
+            {
+                $match: {
+                    createdAt: { $gte: thirtyDaysAgo }
+                }
+            },
             {
                 $group: {
                     _id: null,
@@ -128,7 +134,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
             .populate({
                 path: 'student_id',
                 select: 'student_code user_id',
-                populate: { path: 'user_id', select: 'personal_info.first_name personal_info.last_name' }
+                populate: { path: 'user_id', select: 'personal_info' } // Only select personal_info to reduce data
             })
             .select('date status createdAt student_id')
             .lean()),
