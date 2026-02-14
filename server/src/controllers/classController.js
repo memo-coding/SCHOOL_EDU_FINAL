@@ -1,6 +1,9 @@
 const { Class, Teacher, Student, ClassSubject } = require('../models');
+const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION } = require('../config/constants');
+const cache = require('../utils/cache');
+const logger = require('../utils/logger');
 
 const getClasses = asyncHandler(async (req, res) => {
   const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
@@ -8,27 +11,32 @@ const getClasses = asyncHandler(async (req, res) => {
   const skip = (page - 1) * limit;
 
   const filter = {};
+  if (req.query.grade) filter.grade = req.query.grade;
+  if (req.query.academic_year) filter.academic_year = req.query.academic_year;
+  if (req.query.status) filter.status = req.query.status;
 
-  if (req.query.grade) {
-    filter.grade = req.query.grade;
+  /* 
+  // Cache key based on query params
+  const cacheKey = `classes_${JSON.stringify(req.query)}`;
+  const cachedData = cache.getCache(cacheKey);
+  if (cachedData) {
+    logger.info(`[Cache] Cache hit for ${cacheKey}`);
+    return res.status(200).json(cachedData);
   }
-  if (req.query.academic_year) {
-    filter.academic_year = req.query.academic_year;
-  }
-  if (req.query.status) {
-    filter.status = req.query.status;
-  }
+  */
+  const cacheKey = `classes_${JSON.stringify(req.query)}`;
 
   const [classes, total] = await Promise.all([
     Class.find(filter)
       .populate('head_teacher', 'teacher_code')
       .skip(skip)
       .limit(limit)
-      .sort({ grade: 1, section: 1 }),
+      .sort({ grade: 1, section: 1 })
+      .lean(),
     Class.countDocuments(filter)
   ]);
 
-  res.status(200).json({
+  const responseData = {
     success: true,
     message: 'Classes retrieved successfully',
     data: {
@@ -40,7 +48,12 @@ const getClasses = asyncHandler(async (req, res) => {
         per_page: limit
       }
     }
-  });
+  };
+
+  // Cache the response
+  cache.setCache(cacheKey, responseData, 600); // 10 minutes cache
+
+  res.status(200).json(responseData);
 });
 
 const getClass = asyncHandler(async (req, res) => {
@@ -134,15 +147,22 @@ const createClass = asyncHandler(async (req, res) => {
   const populatedClass = await Class.findById(newClass._id)
     .populate('head_teacher', 'teacher_code');
 
+  await logActivity(req, 'CREATE', 'Class', populatedClass);
+
   res.status(201).json({
     success: true,
     message: 'Class created successfully',
     data: { class: populatedClass }
   });
+
+  // Invalidate classes cache
+  cache.cache.keys().forEach(key => {
+    if (key.startsWith('classes_')) cache.deleteCache(key);
+  });
 });
 
 const updateClass = asyncHandler(async (req, res) => {
-  const { class_name, capacity, head_teacher, room_number, status } = req.body;
+  const { class_name, grade, section, academic_year, capacity, head_teacher, room_number, status } = req.body;
 
   const classDoc = await Class.findById(req.params.id);
   if (!classDoc) {
@@ -166,6 +186,9 @@ const updateClass = asyncHandler(async (req, res) => {
   }
 
   if (class_name) classDoc.class_name = class_name;
+  if (grade) classDoc.grade = grade;
+  if (section) classDoc.section = section;
+  if (academic_year) classDoc.academic_year = academic_year;
   if (capacity) classDoc.capacity = capacity;
   if (room_number !== undefined) classDoc.room_number = room_number;
   if (status) classDoc.status = status;
@@ -175,10 +198,19 @@ const updateClass = asyncHandler(async (req, res) => {
   const updatedClass = await Class.findById(classDoc._id)
     .populate('head_teacher', 'teacher_code');
 
+  await logActivity(req, 'UPDATE', 'Class', updatedClass, {
+    updatedFields: Object.keys(req.body)
+  });
+
   res.status(200).json({
     success: true,
     message: 'Class updated successfully',
     data: { class: updatedClass }
+  });
+
+  // Invalidate classes cache
+  cache.cache.keys().forEach(key => {
+    if (key.startsWith('classes_')) cache.deleteCache(key);
   });
 });
 
@@ -208,12 +240,19 @@ const deleteClass = asyncHandler(async (req, res) => {
 
   await ClassSubject.deleteMany({ class_id: classDoc._id });
 
+  await logActivity(req, 'DELETE', 'Class', classDoc);
+
   await Class.findByIdAndDelete(req.params.id);
 
   res.status(200).json({
     success: true,
     message: 'Class deleted successfully',
     data: null
+  });
+
+  // Invalidate classes cache
+  cache.cache.keys().forEach(key => {
+    if (key.startsWith('classes_')) cache.deleteCache(key);
   });
 });
 

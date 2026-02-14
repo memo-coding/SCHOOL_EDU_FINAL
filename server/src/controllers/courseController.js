@@ -113,6 +113,13 @@ const getCourses = asyncHandler(async (req, res) => {
                 { path: 'class_id', select: 'class_name grade section' }
             ]
         })
+        .populate({
+            path: 'teacher_id',
+            populate: {
+                path: 'user_id',
+                select: 'personal_info.first_name personal_info.last_name'
+            }
+        })
         .sort('-createdAt');
 
     res.status(200).json({

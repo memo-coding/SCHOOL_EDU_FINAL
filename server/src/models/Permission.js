@@ -54,16 +54,16 @@ permissionSchema.statics.getDefaultPermissions = function () {
     },
     {
       role: 'admin',
-      description: 'Content management without delete',
+      description: 'Content management with delete',
       permissions: {
         users: { create: true, read: true, update: true, delete: false },
         students: { create: true, read: true, update: true, delete: false },
         teachers: { create: true, read: true, update: true, delete: false },
-        classes: { create: true, read: true, update: true, delete: false },
-        subjects: { create: true, read: true, update: true, delete: false },
-        class_subjects: { create: true, read: true, update: true, delete: false },
-        absences: { create: true, read: true, update: true, delete: false },
-        fees: { create: true, read: true, update: true, delete: false },
+        classes: { create: true, read: true, update: true, delete: true },
+        subjects: { create: true, read: true, update: true, delete: true },
+        class_subjects: { create: true, read: true, update: true, delete: true },
+        absences: { create: true, read: true, update: true, delete: true },
+        fees: { create: true, read: true, update: true, delete: true },
         permissions: { create: false, read: true, update: false, delete: false },
         reports: { create: true, read: true, update: false, delete: false }
       }

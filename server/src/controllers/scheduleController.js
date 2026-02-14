@@ -7,6 +7,7 @@ const { getIO } = require('../socket');
 // @access  Protected
 const getSchedules = asyncHandler(async (req, res) => {
     const { class_id, day, teacher_id } = req.query;
+    console.log('DEBUG: Backend getSchedules called', { class_id, day, teacher_id, user: req.user?._id });
     const filter = {};
 
     if (class_id) filter.class_id = class_id;
@@ -32,11 +33,14 @@ const getSchedules = asyncHandler(async (req, res) => {
 // @route   GET /api/schedules/my-schedule
 // @access  Protected (Student)
 const getMySchedule = asyncHandler(async (req, res) => {
+    console.log('DEBUG: Backend getMySchedule called', { user: req.user?._id, role: req.user?.role });
     const student = await Student.findOne({ user_id: req.user._id });
 
     if (!student) {
-        return res.status(404).json({
-            success: false,
+        return res.status(200).json({
+            success: true,
+            count: 0,
+            data: [],
             message: 'Student profile not found'
         });
     }

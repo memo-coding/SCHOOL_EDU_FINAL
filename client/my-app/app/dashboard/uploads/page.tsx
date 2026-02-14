@@ -18,11 +18,13 @@ import { Search, X } from "lucide-react"
 const MaterialCard = memo(({
     material,
     isAuthorized,
-    onDelete
+    onDelete,
+    token
 }: {
     material: any,
     isAuthorized: boolean,
-    onDelete: (id: string) => void
+    onDelete: (id: string) => void,
+    token: string | null
 }) => {
     return (
         <Card className="overflow-hidden hover:border-primary/50 transition-all duration-300 group border-border/40 shadow-sm hover:shadow-md">
@@ -37,8 +39,10 @@ const MaterialCard = memo(({
                                 <h3 className="font-bold text-lg leading-tight truncate max-w-[180px]">{material.title}</h3>
                                 <div className="flex items-center gap-2 mt-1">
                                     <Badge variant="secondary" className="text-[9px] uppercase tracking-wider py-0 h-4 bg-secondary/50 font-bold">{material.type}</Badge>
-                                    <Badge variant="outline" className="text-[9px] py-0 h-4 bg-blue-50/50 text-blue-600 border-blue-100 font-bold">Grade {material.grade}</Badge>
-                                    {material.subject_id && (
+                                    {material.grade && (
+                                        <Badge variant="outline" className="text-[9px] py-0 h-4 bg-blue-50/50 text-blue-600 border-blue-100 font-bold">Grade {material.grade}</Badge>
+                                    )}
+                                    {material.subject_id?.subject_name && (
                                         <Badge variant="outline" className="text-[9px] py-0 h-4 bg-purple-50/50 text-purple-600 border-purple-100 font-bold">{material.subject_id.subject_name}</Badge>
                                     )}
                                 </div>
@@ -71,23 +75,35 @@ const MaterialCard = memo(({
                                 </span>
                             </div>
                             <div className="flex items-center gap-2">
-                                <Button size="sm" variant="outline" className="gap-2 rounded-full px-4 h-8 text-xs font-bold ring-1 ring-primary/20" asChild>
-                                    <a href={material.url.startsWith('http') ? material.url : `http://localhost:5001${material.url}`} target="_blank" rel="noopener noreferrer">
-                                        {material.type === 'link' ? "Go to Link" : "View"}
-                                    </a>
-                                </Button>
-                                {material.type !== 'link' && (material.allow_download !== false || isAuthorized) && (
-                                    <Button size="sm" variant="default" className="gap-2 rounded-full px-4 h-8 text-xs font-bold" asChild>
-                                        <a
-                                            href={material.url.startsWith('http') ? material.url : `http://localhost:5001${material.url}`}
-                                            download={material.title}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            <Download className="w-3.5 h-3.5" />
-                                            Download
+                                {material.type === 'link' ? (
+                                    <Button size="sm" variant="outline" className="gap-2 rounded-full px-4 h-8 text-xs font-bold ring-1 ring-primary/20" asChild>
+                                        <a href={material.url} target="_blank" rel="noopener noreferrer">
+                                            Go to Link
                                         </a>
                                     </Button>
+                                ) : (
+                                    <>
+                                        <Button size="sm" variant="outline" className="gap-2 rounded-full px-4 h-8 text-xs font-bold ring-1 ring-primary/20" asChild>
+                                            <a
+                                                href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'}/api/download/view/${material.url.replace(/^\/uploads\//, '')}?token=${token}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                View
+                                            </a>
+                                        </Button>
+                                        {(material.allow_download !== false || isAuthorized) && (
+                                            <Button size="sm" variant="default" className="gap-2 rounded-full px-4 h-8 text-xs font-bold" asChild>
+                                                <a
+                                                    href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'}/api/download/${material.url.replace(/^\/uploads\//, '')}?token=${token}`}
+                                                    download
+                                                >
+                                                    <Download className="w-3.5 h-3.5" />
+                                                    Download
+                                                </a>
+                                            </Button>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
@@ -101,7 +117,7 @@ const MaterialCard = memo(({
 MaterialCard.displayName = "MaterialCard"
 
 export default function UploadsPage() {
-    const { user } = useAppSelector((state) => state.auth)
+    const { user, token } = useAppSelector((state) => state.auth)
     const [materials, setMaterials] = useState<any[]>([])
     const [classes, setClasses] = useState<any[]>([])
     const [subjects, setSubjects] = useState<any[]>([])
@@ -500,6 +516,7 @@ export default function UploadsPage() {
                             material={m}
                             isAuthorized={isAuthorized}
                             onDelete={handleDeleteClick}
+                            token={token}
                         />
                     ))}
                 </div>

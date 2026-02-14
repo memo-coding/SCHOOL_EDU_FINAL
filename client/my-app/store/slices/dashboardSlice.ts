@@ -36,14 +36,26 @@ const initialState: DashboardState = {
 export const fetchDashboardStats = createAsyncThunk(
     "dashboard/fetchStats",
     async (_, { rejectWithValue }) => {
-        try {
-            console.log("Fetching dashboard stats...");
-            const response = await api.get("/dashboard/stats");
-            console.log("Dashboard stats response:", response.data);
-            return response.data.data;
-        } catch (error: any) {
-            console.error("Fetch dashboard stats failed:", error);
-            return rejectWithValue(error.response?.data?.message || "Failed to fetch dashboard statistics");
+        const MAX_RETRIES = 2;
+        let attempt = 0;
+
+        while (attempt <= MAX_RETRIES) {
+            try {
+                console.log(`[Dashboard] Fetching stats (Attempt ${attempt + 1})...`);
+                const response = await api.get("/dashboard/stats");
+                return response.data.data;
+            } catch (error: any) {
+                console.error(`[Dashboard] Attempt ${attempt + 1} failed:`, error.message);
+
+                if (attempt === MAX_RETRIES) {
+                    return rejectWithValue(error.response?.data?.message || "Failed to fetch dashboard statistics after multiple attempts");
+                }
+
+                // Wait before retrying (2s, 4s)
+                attempt++;
+                const delay = attempt * 2000;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
         }
     }
 );

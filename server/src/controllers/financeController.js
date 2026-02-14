@@ -1,0 +1,346 @@
+const { Shift, User, ActivityLog, Fee } = require('../models');
+const { asyncHandler } = require('../middleware/errorHandler');
+const logActivity = require('../utils/activityLogger');
+
+// @desc    Start a new shift
+// @route   POST /api/finance/shifts/start
+// @access  Private (Admin/Supervisor)
+exports.startShift = asyncHandler(async (req, res, next) => {
+    // Check if user already has an open shift
+    const existingShift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN'
+    });
+
+    if (existingShift) {
+        return res.status(400).json({
+            success: false,
+            message: 'You already have an open shift.'
+        });
+    }
+
+    const shift = await Shift.create({
+        employee_id: req.user._id,
+        start_time: new Date(),
+        initial_cash: 0, // Always start with 0 as per user request
+        status: 'OPEN'
+    });
+
+    await logActivity(req, 'START_SHIFT', 'Shift', shift);
+
+    res.status(201).json({
+        success: true,
+        data: shift
+    });
+});
+
+// @desc    Get current open shift
+// @route   GET /api/finance/shifts/current
+// @access  Private
+exports.getCurrentShift = asyncHandler(async (req, res, next) => {
+    const shift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN'
+    });
+
+    if (!shift) {
+        return res.status(200).json({
+            success: true,
+            data: null,
+            message: 'No open shift found.'
+        });
+    }
+
+    // Aggregate fees collected by this user since shift.start_time
+    const feesCollected = await Fee.aggregate([
+        {
+            $match: {
+                'payments.received_by': req.user._id,
+                'payments.payment_date': { $gte: shift.start_time },
+                'payments.payment_method': 'cash'
+            }
+        },
+        { $unwind: '$payments' },
+        {
+            $match: {
+                'payments.received_by': req.user._id,
+                'payments.payment_date': { $gte: shift.start_time },
+                'payments.payment_method': 'cash'
+            }
+        },
+        {
+            $group: {
+                _id: null,
+                total: { $sum: "$payments.amount" }
+            }
+        }
+    ]);
+
+    const totalFromPayments = feesCollected.length > 0 ? feesCollected[0].total : 0;
+
+    // Sync cash_collected if it differs (safety mechanism)
+    if (shift.cash_collected !== totalFromPayments) {
+        shift.cash_collected = totalFromPayments;
+        await shift.save();
+    }
+
+    res.status(200).json({
+        success: true,
+        data: shift
+    });
+});
+
+// @desc    Record an expense
+// @route   POST /api/finance/expenses
+// @access  Private
+exports.recordExpense = asyncHandler(async (req, res, next) => {
+    const { description, amount, category } = req.body;
+
+    const shift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN'
+    });
+
+    if (!shift) {
+        return res.status(400).json({
+            success: false,
+            message: 'No open shift. Please start a shift first.'
+        });
+    }
+
+    shift.expenses.push({
+        description,
+        amount,
+        category: category || 'Other',
+        time: new Date()
+    });
+
+    // Security: Flag shift if expense is unusually high (Threshold: 500 EGP)
+    if (amount > 500) {
+        shift.is_flagged = true;
+        shift.flag_reason = (shift.flag_reason ? shift.flag_reason + ' | ' : '') + `High value expense: ${amount} EGP`;
+    }
+
+    await shift.save();
+
+    await logActivity(req, 'RECORD_EXPENSE', 'Shift', shift, { amount, description });
+
+    res.status(200).json({
+        success: true,
+        data: shift
+    });
+});
+
+// @desc    End a shift
+// @route   POST /api/finance/shifts/end
+// @access  Private
+exports.endShift = asyncHandler(async (req, res, next) => {
+    const { actual_cash, notes } = req.body;
+
+    const shift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN'
+    });
+
+    if (!shift) {
+        return res.status(400).json({
+            success: false,
+            message: 'No open shift found.'
+        });
+    }
+
+    // Calculate totals
+    // In a real scenario, we would query all transactions (Fees, etc.) processed by this user
+    // For this implementation, let's assume 'cash_collected' is updated via other endpoints 
+    // or we calculate it here based on 'Fee' records.
+
+    // NOTE: We need to ensure we link Fees to the user who collected them.
+    // For now, let's assume `cash_collected` is manually tracked or 0 if not implemented.
+    // To make this robust, we should calculate expected cash.
+
+    const totalExpenses = shift.expenses.reduce((sum, exp) => sum + exp.amount, 0);
+    const expectedCash = shift.initial_cash + shift.cash_collected - totalExpenses;
+
+    // We will update this logic when we link Fees to Users properly. 
+    // For now, we'll calculate based on what we have.
+
+    shift.end_time = new Date();
+    shift.status = 'CLOSED';
+    shift.actual_cash = actual_cash;
+    shift.expected_cash = expectedCash;
+    shift.difference = actual_cash - expectedCash;
+    shift.notes = notes;
+
+    // Security: Flag shift if difference is high (Threshold: 100 EGP)
+    const DIFFERENCE_THRESHOLD = 100;
+    if (Math.abs(shift.difference) > DIFFERENCE_THRESHOLD) {
+        shift.is_flagged = true;
+        shift.flag_reason = (shift.flag_reason ? shift.flag_reason + ' | ' : '') + `High discrepancy: ${shift.difference} EGP`;
+
+        await logActivity(req, 'SHIFT_DISCREPANCY_ALERT', 'Shift', shift, {
+            difference: shift.difference,
+            expected: expectedCash,
+            actual: actual_cash
+        });
+    }
+
+    await shift.save();
+
+    await logActivity(req, 'END_SHIFT', 'Shift', shift, {
+        expected: expectedCash,
+        actual: actual_cash,
+        diff: shift.difference
+    });
+
+    res.status(200).json({
+        success: true,
+        data: shift
+    });
+});
+
+// @desc    Update an expense
+// @route   PUT /api/finance/expenses/:id
+// @access  Private
+exports.updateExpense = asyncHandler(async (req, res, next) => {
+    const { description, amount, category } = req.body;
+
+    const shift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN',
+        'expenses._id': req.params.id
+    });
+
+    if (!shift) {
+        // Double check if shift exists but is CLOSED to provide better error/audit
+        const closedShift = await Shift.findOne({
+            employee_id: req.user._id,
+            status: 'CLOSED',
+            'expenses._id': req.params.id
+        });
+
+        if (closedShift) {
+            await logActivity(req, 'UNAUTHORIZED_EDIT_ATTEMPT', 'Shift', closedShift, { expense_id: req.params.id, action: 'UPDATE' });
+            return res.status(403).json({
+                success: false,
+                message: 'Cannot update expenses of a closed shift. This attempt has been logged.'
+            });
+        }
+
+        return res.status(404).json({
+            success: false,
+            message: 'Expense not found in an open shift.'
+        });
+    }
+
+    const expense = shift.expenses.id(req.params.id);
+    if (description) expense.description = description;
+    if (amount !== undefined) expense.amount = amount;
+    if (category) expense.category = category;
+
+    await shift.save();
+
+    await logActivity(req, 'UPDATE_EXPENSE', 'Shift', shift, { expense_id: req.params.id, description, amount });
+
+    res.status(200).json({
+        success: true,
+        data: shift
+    });
+});
+
+// @desc    Delete an expense
+// @route   DELETE /api/finance/expenses/:id
+// @access  Private
+exports.deleteExpense = asyncHandler(async (req, res, next) => {
+    const shift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN',
+        'expenses._id': req.params.id
+    });
+
+    if (!shift) {
+        // Double check if shift exists but is CLOSED
+        const closedShift = await Shift.findOne({
+            employee_id: req.user._id,
+            status: 'CLOSED',
+            'expenses._id': req.params.id
+        });
+
+        if (closedShift) {
+            await logActivity(req, 'UNAUTHORIZED_EDIT_ATTEMPT', 'Shift', closedShift, { expense_id: req.params.id, action: 'DELETE' });
+            return res.status(403).json({
+                success: false,
+                message: 'Cannot delete expenses of a closed shift. This attempt has been logged.'
+            });
+        }
+
+        return res.status(404).json({
+            success: false,
+            message: 'Expense not found in an open shift.'
+        });
+    }
+
+    shift.expenses.pull(req.params.id);
+    await shift.save();
+
+    await logActivity(req, 'DELETE_EXPENSE', 'Shift', shift, { expense_id: req.params.id });
+
+    res.status(200).json({
+        success: true,
+        data: shift
+    });
+});
+
+// @desc    Get shift history
+// @route   GET /api/finance/shifts/history
+// @access  Private (Super Admin)
+exports.getShiftHistory = asyncHandler(async (req, res, next) => {
+    const page = parseInt(req.query.page) || 1;
+    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+    const skip = (page - 1) * limit;
+
+    const filter = {};
+    if (req.user.role !== 'super_admin') {
+        filter.employee_id = req.user._id;
+    }
+    if (req.query.status) {
+        filter.status = req.query.status;
+    }
+
+    const [shifts, total] = await Promise.all([
+        Shift.find(filter)
+            .populate('employee_id', 'username personal_info')
+            .sort({ end_time: -1, createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(),
+        Shift.countDocuments(filter)
+    ]);
+
+    res.status(200).json({
+        success: true,
+        count: shifts.length,
+        pagination: {
+            current_page: page,
+            total_pages: Math.ceil(total / limit),
+            total_records: total,
+            per_page: limit
+        },
+        data: shifts
+    });
+});
+
+// @desc    Get flagged shifts for review
+// @route   GET /api/finance/shifts/flagged
+// @access  Private (Super Admin)
+exports.getFlaggedShifts = asyncHandler(async (req, res, next) => {
+    const shifts = await Shift.find({ is_flagged: true })
+        .populate('employee_id', 'username personal_info')
+        .sort('-createdAt')
+        .lean();
+
+    res.status(200).json({
+        success: true,
+        count: shifts.length,
+        data: shifts
+    });
+});

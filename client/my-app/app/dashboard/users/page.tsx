@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
+import { toast } from "sonner"
 
 import { Pencil, Trash, Check, Users, GraduationCap, School, ShieldAlert, Plus, ChevronDown } from "lucide-react"
 
@@ -39,20 +40,58 @@ import { Label } from "@/components/ui/label"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import { fetchUsers, createUser, updateUser, deleteUser, User } from "@/store/slices/userSlice"
 import { LoadingSpinner, ErrorState, FilterMenu } from "@/components/shared"
+import * as z from "zod"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
+import {
+    Form,
+    FormControl,
+    FormField,
+    FormItem,
+    FormLabel,
+    FormMessage,
+} from "@/components/ui/form"
+
+const userSchema = z.object({
+    username: z.string().min(3, "Username must be at least 3 characters"),
+    email: z.string().email("Invalid email address"),
+    password: z.string().min(6, "Password must be at least 6 characters").optional().or(z.literal("")),
+    role: z.enum(["student", "teacher", "admin", "super_admin"]),
+    personal_info: z.object({
+        first_name: z.string().min(1, "First name is required"),
+        last_name: z.string().min(1, "Last name is required"),
+        phones: z.array(z.object({ number: z.string(), type: z.string() })).optional().default([]),
+        addresses: z.array(z.object({ address_line: z.string(), type: z.string() })).optional().default([]),
+    })
+})
+
+type UserFormValues = z.infer<typeof userSchema>
+
 
 export default function UsersPage() {
     const dispatch = useAppDispatch()
     const { list: users, stats, loading, error: reduxError } = useAppSelector((state) => state.users)
     const router = useRouter()
 
-    const [error, setError] = useState<string | null>(null)
     const [editingUser, setEditingUser] = useState<User | null>(null)
     const [deletingUserId, setDeletingUserId] = useState<string | null>(null)
     const [isCreating, setIsCreating] = useState(false)
 
-    // Form state for editing/creating
-    const [formData, setFormData] = useState<any>({})
-    const [createPassword, setCreatePassword] = useState("")
+    const form = useForm<UserFormValues>({
+        resolver: zodResolver(userSchema),
+        defaultValues: {
+            username: "",
+            email: "",
+            password: "",
+            role: "student",
+            personal_info: {
+                first_name: "",
+                last_name: "",
+                phones: [],
+                addresses: []
+            }
+        }
+    })
 
     // Filter state
     type FilterKey = 'username' | 'email' | 'role' | 'fullName' | 'phone' | 'address'
@@ -72,6 +111,7 @@ export default function UsersPage() {
         phone: "",
         address: ""
     })
+
 
     useEffect(() => {
         dispatch(fetchUsers())
@@ -133,62 +173,68 @@ export default function UsersPage() {
 
     const handleCreateClick = useCallback(() => {
         setIsCreating(true)
-        setCreatePassword("")
-        setFormData({
+        form.reset({
             username: "",
             email: "",
+            password: "",
             role: "student",
             personal_info: {
                 first_name: "",
                 last_name: "",
                 phones: [],
                 addresses: []
-            },
-            class_id: ""
+            }
         })
-    }, [])
+    }, [form])
 
     const handleUpdateClick = useCallback((user: User) => {
         setEditingUser(user)
-        setFormData(JSON.parse(JSON.stringify(user)))
-    }, [])
+        form.reset({
+            username: user.username,
+            email: user.email,
+            role: user.role,
+            personal_info: {
+                first_name: user.personal_info?.first_name || "",
+                last_name: user.personal_info?.last_name || "",
+                phones: user.personal_info?.phones || [],
+                addresses: user.personal_info?.addresses || []
+            }
+        })
+    }, [form])
 
-    const handleSaveCreate = useCallback(async () => {
-        setError(null)
-        if (!formData.username || !formData.email || !createPassword || !formData.personal_info?.first_name || !formData.personal_info?.last_name || !formData.role) {
-            setError("Please fill in all required fields marked with *")
-            return
-        }
+    const onSaveCreate = async (data: UserFormValues) => {
         try {
-            await dispatch(createUser({
-                ...formData,
-                password: createPassword
-            })).unwrap()
+            await dispatch(createUser(data)).unwrap()
             setIsCreating(false)
+            toast.success("User created successfully")
         } catch (err: any) {
-            setError(err)
+            toast.error(typeof err === 'string' ? err : "Failed to create user")
         }
-    }, [formData, createPassword, dispatch])
+    }
 
-    const handleSaveUpdate = useCallback(async () => {
+    const onSaveUpdate = async (data: UserFormValues) => {
         if (!editingUser) return
         try {
-            await dispatch(updateUser({ id: editingUser._id, data: formData })).unwrap()
+            await dispatch(updateUser({ id: editingUser._id, data })).unwrap()
             setEditingUser(null)
+            toast.success("User updated successfully")
         } catch (err: any) {
-            setError(err)
+            toast.error(typeof err === 'string' ? err : "Failed to update user")
         }
-    }, [editingUser, formData, dispatch])
+    }
 
     const handleConfirmDelete = useCallback(async () => {
         if (!deletingUserId) return
         try {
             await dispatch(deleteUser(deletingUserId)).unwrap()
             setDeletingUserId(null)
+            toast.success("User deleted successfully")
         } catch (err: any) {
-            setError(err)
+            toast.error(typeof err === 'string' ? err : "Failed to delete user")
+            setDeletingUserId(null)
         }
     }, [deletingUserId, dispatch])
+
 
 
     const columns: ColumnDef<User>[] = useMemo(() => [
@@ -226,12 +272,12 @@ export default function UsersPage() {
         },
     ], [handleUpdateClick])
 
-    if (reduxError || error) {
+    if (reduxError && users.length === 0) {
         return (
             <div className="p-6">
                 <ErrorState
                     title="User Management Error"
-                    message={reduxError || error || "An unexpected error occurred"}
+                    message={reduxError}
                     onRetry={() => dispatch(fetchUsers())}
                 />
             </div>
@@ -332,7 +378,7 @@ export default function UsersPage() {
                 <DataTable columns={columns} data={filteredUsers} />
             </div>
 
-            {/* Dialogs */}
+            {/* Create User Dialog */}
             <Dialog open={isCreating} onOpenChange={setIsCreating}>
                 <DialogContent className="sm:max-w-[425px]">
                     <DialogHeader>
@@ -341,43 +387,190 @@ export default function UsersPage() {
                             Fill in the details below to create a new user account.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="username" className="text-right font-medium">Username *</Label>
-                            <Input id="username" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} className="col-span-3" />
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="email" className="text-right font-medium">Email *</Label>
-                            <Input id="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="col-span-3" />
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="password" className="text-right font-medium">Password *</Label>
-                            <Input id="password" type="password" value={createPassword} onChange={(e) => setCreatePassword(e.target.value)} className="col-span-3" />
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="role" className="text-right font-medium">Role *</Label>
-                            <select id="role" value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className="col-span-3 bg-background border h-10 px-3 rounded-md focus:ring-2 focus:ring-primary">
-                                <option value="student">Student</option>
-                                <option value="teacher">Teacher</option>
-                                <option value="admin">Admin</option>
-                                <option value="super_admin">Super Admin</option>
-                            </select>
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="firstName" className="text-right font-medium">First Name *</Label>
-                            <Input id="firstName" value={formData.personal_info?.first_name} onChange={(e) => setFormData({ ...formData, personal_info: { ...formData.personal_info, first_name: e.target.value } })} className="col-span-3" />
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="lastName" className="text-right font-medium">Last Name *</Label>
-                            <Input id="lastName" value={formData.personal_info?.last_name} onChange={(e) => setFormData({ ...formData, personal_info: { ...formData.personal_info, last_name: e.target.value } })} className="col-span-3" />
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
-                        <Button onClick={handleSaveCreate}>Create User</Button>
-                    </DialogFooter>
+                    <Form {...form}>
+                        <form onSubmit={form.handleSubmit(onSaveCreate)} className="space-y-4">
+                            <FormField
+                                control={form.control}
+                                name="username"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Username</FormLabel>
+                                        <FormControl>
+                                            <Input placeholder="Enter username" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="email"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Email</FormLabel>
+                                        <FormControl>
+                                            <Input type="email" placeholder="Enter email" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="password"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Password</FormLabel>
+                                        <FormControl>
+                                            <Input type="password" placeholder="Enter password" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="role"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Role</FormLabel>
+                                        <select {...field} className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                                            <option value="student">Student</option>
+                                            <option value="teacher">Teacher</option>
+                                            <option value="admin">Admin</option>
+                                            <option value="super_admin">Super Admin</option>
+                                        </select>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <div className="grid grid-cols-2 gap-4">
+                                <FormField
+                                    control={form.control}
+                                    name="personal_info.first_name"
+                                    render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>First Name</FormLabel>
+                                            <FormControl>
+                                                <Input placeholder="First Name" {...field} />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                                <FormField
+                                    control={form.control}
+                                    name="personal_info.last_name"
+                                    render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>Last Name</FormLabel>
+                                            <FormControl>
+                                                <Input placeholder="Last Name" {...field} />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                            </div>
+                            <DialogFooter className="pt-4">
+                                <Button type="button" variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
+                                <Button type="submit">Create User</Button>
+                            </DialogFooter>
+                        </form>
+                    </Form>
                 </DialogContent>
             </Dialog>
+
+            {/* Edit User Dialog */}
+            <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle>Edit User</DialogTitle>
+                        <DialogDescription>
+                            Make changes to the user profile here. Click save when you're done.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <Form {...form}>
+                        <form onSubmit={form.handleSubmit(onSaveUpdate)} className="space-y-4">
+                            <FormField
+                                control={form.control}
+                                name="username"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Username</FormLabel>
+                                        <FormControl>
+                                            <Input placeholder="Enter username" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="email"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Email</FormLabel>
+                                        <FormControl>
+                                            <Input type="email" placeholder="Enter email" {...field} />
+                                        </FormControl>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="role"
+                                render={({ field }) => (
+                                    <FormItem>
+                                        <FormLabel>Role</FormLabel>
+                                        <select {...field} className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                                            <option value="student">Student</option>
+                                            <option value="teacher">Teacher</option>
+                                            <option value="admin">Admin</option>
+                                            <option value="super_admin">Super Admin</option>
+                                        </select>
+                                        <FormMessage />
+                                    </FormItem>
+                                )}
+                            />
+                            <div className="grid grid-cols-2 gap-4">
+                                <FormField
+                                    control={form.control}
+                                    name="personal_info.first_name"
+                                    render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>First Name</FormLabel>
+                                            <FormControl>
+                                                <Input placeholder="First Name" {...field} />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                                <FormField
+                                    control={form.control}
+                                    name="personal_info.last_name"
+                                    render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>Last Name</FormLabel>
+                                            <FormControl>
+                                                <Input placeholder="Last Name" {...field} />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                            </div>
+                            <DialogFooter className="pt-4">
+                                <Button type="button" variant="outline" onClick={() => setEditingUser(null)}>Cancel</Button>
+                                <Button type="submit">Save Changes</Button>
+                            </DialogFooter>
+                        </form>
+                    </Form>
+                </DialogContent>
+            </Dialog>
+
 
             {/* Delete Confirmation */}
             <AlertDialog open={!!deletingUserId} onOpenChange={(open) => !open && setDeletingUserId(null)}>

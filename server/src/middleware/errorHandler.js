@@ -1,17 +1,10 @@
+const logger = require('../utils/logger');
+
 const errorHandler = (err, req, res, next) => {
   let error = { ...err };
   error.message = err.message;
 
-  console.error('Error:', err);
-  
-  const fs = require('fs');
-  const path = require('path');
-  const logFile = path.join(__dirname, '../../server_error.log');
-  const logEntry = `[${new Date().toISOString()}] ${err.name}: ${err.message}\nStack: ${err.stack}\n\n`;
-  
-  fs.appendFile(logFile, logEntry, (writeErr) => {
-    if (writeErr) console.error('Failed to write to log file:', writeErr);
-  });
+  logger.error(`${err.name}: ${err.message}`, { stack: err.stack, url: req.originalUrl, method: req.method });
 
   if (err.name === 'CastError') {
     const message = 'Resource not found';
@@ -58,11 +51,23 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  res.status(error.statusCode || 500).json({
-    success: false,
-    message: error.message || 'Server Error',
-    errors: [error.message || 'Internal server error']
-  });
+  // Send response
+  if (process.env.NODE_ENV === 'production') {
+    // In production, don't leak error details
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.isOperational ? error.message : 'Something went wrong!',
+      errors: error.isOperational ? [error.message] : ['Internal server error']
+    });
+  } else {
+    // In development, show details
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Server Error',
+      errors: [error.message || 'Internal server error'],
+      stack: err.stack
+    });
+  }
 };
 
 class AppError extends Error {

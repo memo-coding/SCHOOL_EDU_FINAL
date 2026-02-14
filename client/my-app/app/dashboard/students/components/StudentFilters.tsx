@@ -69,10 +69,10 @@ export function StudentFilters({
 
                 <FilterMenu
                     label={t("classes")}
-                    options={classes.map(c => ({
+                    options={Array.isArray(classes) ? classes.map(c => ({
                         label: `${c.class_name} - ${c.grade}`,
                         value: c._id
-                    }))}
+                    })) : []}
                     currentValue={filters.classId}
                     onSelect={(val) => onFilterChange({ classId: val, page: 1 })}
                 />

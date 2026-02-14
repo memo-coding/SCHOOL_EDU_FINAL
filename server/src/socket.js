@@ -28,11 +28,21 @@ const getCachedUser = async (userId) => {
 };
 
 const initializeSocket = (server) => {
+    const allowedOrigins = process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : ['*'];
+
     ioInstance = socketIO(server, {
         cors: {
-            origin: '*',
-            methods: ['GET', 'POST']
-        }
+            origin: (origin, callback) => {
+                if (!origin || allowedOrigins.includes('*')) return callback(null, true);
+                if (allowedOrigins.indexOf(origin) === -1) {
+                    return callback(new Error('CORS policy'), false);
+                }
+                return callback(null, true);
+            },
+            methods: ['GET', 'POST'],
+            credentials: true
+        },
+        transports: ['websocket', 'polling']
     });
 
     const io = ioInstance;

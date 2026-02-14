@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { VideoCommentSection } from "@/components/dashboard/courses/VideoCommentSection"
 
 interface Material {
     _id: string
@@ -46,7 +47,7 @@ interface Course {
 export default function CourseDetailsPage() {
     const { id } = useParams()
     const router = useRouter()
-    const { user } = useAppSelector((state) => state.auth)
+    const { user, token } = useAppSelector((state) => state.auth)
     const [course, setCourse] = useState<Course | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const [isAddOpen, setIsAddOpen] = useState(false)
@@ -151,9 +152,11 @@ export default function CourseDetailsPage() {
 
             <div className="flex justify-between items-start">
                 <div className="space-y-2">
-                    <Badge variant="outline" className="text-primary border-primary/20 bg-primary/5">
-                        {course.class_subject_id?.subject_id?.name}
-                    </Badge>
+                    {course.class_subject_id?.subject_id?.name && (
+                        <Badge variant="outline" className="text-primary border-primary/20 bg-primary/5">
+                            {course.class_subject_id?.subject_id?.name}
+                        </Badge>
+                    )}
                     <h1 className="text-4xl font-bold tracking-tight">{course.title}</h1>
                     <p className="text-muted-foreground max-w-2xl text-lg">{course.description}</p>
                 </div>
@@ -247,12 +250,36 @@ export default function CourseDetailsPage() {
                                                 <p className="text-sm text-muted-foreground">{item.description}</p>
                                             </div>
                                         </div>
-                                        <Button variant="outline" size="sm" asChild>
-                                            <a href={item.url || item.file_path} target="_blank" rel="noopener noreferrer">
-                                                {item.type === 'link' ? 'Visit Link' : 'Download'}
-                                                <Download className="w-3 h-3 ml-2" />
-                                            </a>
-                                        </Button>
+                                        {item.type === 'link' ? (
+                                            <Button variant="outline" size="sm" asChild>
+                                                <a href={item.url} target="_blank" rel="noopener noreferrer">
+                                                    Visit Link
+                                                    <LinkIcon className="w-3 h-3 ml-2" />
+                                                </a>
+                                            </Button>
+                                        ) : (
+                                            <div className="flex gap-2">
+                                                <Button variant="outline" size="sm" asChild>
+                                                    <a
+                                                        href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'}/api/download/view/${(item.file_path || item.url).replace(/^\/uploads\//, '')}?token=${token}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                    >
+                                                        View
+                                                        <FileText className="w-3 h-3 ml-2" />
+                                                    </a>
+                                                </Button>
+                                                <Button variant="outline" size="sm" asChild>
+                                                    <a
+                                                        href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'}/api/download/${(item.file_path || item.url).replace(/^\/uploads\//, '')}?token=${token}`}
+                                                        download
+                                                    >
+                                                        Download
+                                                        <Download className="w-3 h-3 ml-2" />
+                                                    </a>
+                                                </Button>
+                                            </div>
+                                        )}
                                     </CardContent>
                                 </Card>
                             ))}
@@ -274,7 +301,11 @@ export default function CourseDetailsPage() {
                                         {/* Since we don't have thumbnails, we show a play button overlay on a placeholder or the actual video if we wanted to embed */}
                                         {/* Simplest: Native Video Player */}
                                         <video
-                                            src={video.file_path || video.url}
+                                            src={
+                                                (video.file_path || video.url).startsWith('http')
+                                                    ? (video.file_path || video.url)
+                                                    : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'}/api/download/view/${(video.file_path || video.url).replace(/^\/uploads\//, '')}?token=${token}`
+                                            }
                                             className="w-full h-full object-cover"
                                             controls
                                             poster="/api/placeholder/400/320"
@@ -284,6 +315,14 @@ export default function CourseDetailsPage() {
                                         <h4 className="font-semibold mb-1 line-clamp-1">{video.title}</h4>
                                         <p className="text-sm text-muted-foreground line-clamp-2">{video.description}</p>
                                     </CardContent>
+
+                                    {/* Video Comments */}
+                                    <div className="px-4 pb-6 border-t pt-4">
+                                        <VideoCommentSection
+                                            courseId={course._id}
+                                            materialId={video._id}
+                                        />
+                                    </div>
                                 </Card>
                             ))}
                         </div>

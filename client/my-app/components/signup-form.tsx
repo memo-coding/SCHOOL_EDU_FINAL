@@ -32,7 +32,7 @@ export function SignupForm({
       lastName: "",
       address: "",
       firstPhoneNumber: "",
-      secondPhoneNumber: "",
+      parentPhoneNumber: "",
       username: "",
       email: "",
       password: "",
@@ -60,13 +60,10 @@ export function SignupForm({
           {
             number: data.firstPhoneNumber,
             type: "mobile"
-          },
-          ...(data.secondPhoneNumber ? [{
-            number: data.secondPhoneNumber,
-            type: "home"
-          }] : [])
+          }
         ]
-      }
+      },
+      whatsapp_notification_phone: data.parentPhoneNumber
     }
 
     try {
@@ -159,7 +156,7 @@ export function SignupForm({
               name="firstPhoneNumber"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>First Phone Number</FormLabel>
+                  <FormLabel>Student Phone Number</FormLabel>
                   <FormControl>
                     <Input placeholder="+20100 941 8973" {...field} />
                   </FormControl>
@@ -169,13 +166,16 @@ export function SignupForm({
             />
             <FormField
               control={form.control}
-              name="secondPhoneNumber"
+              name="parentPhoneNumber"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Second Phone Number</FormLabel>
+                  <FormLabel>Parent WhatsApp Number</FormLabel>
                   <FormControl>
                     <Input placeholder="+20120 347 8940" {...field} />
                   </FormControl>
+                  <FormDescription>
+                    Used for official WhatsApp notifications
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

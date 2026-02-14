@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { toast } from "sonner"
 import api from "@/lib/axios"
 import { CheckCircle, XCircle, Clock, FileCheck } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface Question {
     _id: string
@@ -38,15 +39,39 @@ export function TakeExamDialog({ examId, trigger, onSuccess }: TakeExamDialogPro
     const [exam, setExam] = useState<Exam | null>(null)
     const [answers, setAnswers] = useState<Record<string, number>>({}) // qId -> optionIndex
     const [result, setResult] = useState<any>(null)
+    const [timeLeft, setTimeLeft] = useState<number | null>(null)
+
+    useEffect(() => {
+        let timer: NodeJS.Timeout | undefined
+        if (open && exam && !result && timeLeft !== null && timeLeft > 0) {
+            timer = setInterval(() => {
+                setTimeLeft(prev => {
+                    if (prev !== null && prev <= 1) {
+                        clearInterval(timer)
+                        handleAutoSubmit()
+                        return 0
+                    }
+                    return prev !== null ? prev - 1 : null
+                })
+            }, 1000)
+        }
+        return () => {
+            if (timer) {
+                clearInterval(timer)
+            }
+        }
+    }, [open, exam, result, timeLeft])
 
     const fetchExam = async () => {
         try {
             setLoading(true)
             const res = await api.get(`/exams/${examId}`)
             if (res.data.success) {
-                setExam(res.data.data)
+                const examData = res.data.data
+                setExam(examData)
+                setTimeLeft(examData.duration * 60)
                 const initial: Record<string, number> = {}
-                res.data.data.questions.forEach((q: Question) => {
+                examData.questions.forEach((q: Question) => {
                     initial[q._id] = -1
                 })
                 setAnswers(initial)
@@ -60,10 +85,15 @@ export function TakeExamDialog({ examId, trigger, onSuccess }: TakeExamDialogPro
         }
     }
 
-    const handleSubmit = async () => {
+    const handleAutoSubmit = () => {
+        toast.info("Time is up! Submitting your exam automatically.")
+        handleSubmit(true)
+    }
+
+    const handleSubmit = async (isAuto = false) => {
         if (!exam) return
         const unanswered = Object.values(answers).some(a => a === -1)
-        if (unanswered && !confirm("You have unanswered questions. Submit anyway?")) return
+        if (!isAuto && unanswered && !confirm("You have unanswered questions. Submit anyway?")) return
 
         try {
             setLoading(true)
@@ -115,8 +145,18 @@ export function TakeExamDialog({ examId, trigger, onSuccess }: TakeExamDialogPro
                             <ScrollArea className="flex-1 pr-6">
                                 <div className="space-y-8 pb-8">
                                     <div className="flex gap-4 p-4 bg-secondary/20 rounded-xl border border-border/50 text-sm">
-                                        <div className="flex items-center gap-2"><Clock className="w-4 h-4" /> {exam.duration}m</div>
-                                        <div className="flex items-center gap-2 font-semibold text-primary"><FileCheck className="w-4 h-4" /> Pass: {exam.passingScore}%</div>
+                                        <div className={cn(
+                                            "flex items-center gap-2 font-mono font-bold text-lg",
+                                            timeLeft !== null && timeLeft < 60 ? "text-red-500 animate-pulse" : "text-orange-500"
+                                        )}>
+                                            <Clock className="w-5 h-5" />
+                                            {timeLeft !== null ? (
+                                                <>
+                                                    {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
+                                                </>
+                                            ) : "--:--"}
+                                        </div>
+                                        <div className="flex items-center gap-2 font-semibold text-primary ml-auto"><FileCheck className="w-4 h-4" /> Pass: {exam.passingScore}%</div>
                                     </div>
                                     {exam.questions.map((q, idx) => (
                                         <div key={q._id} className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300" style={{ animationDelay: `${idx * 50}ms` }}>
@@ -148,7 +188,7 @@ export function TakeExamDialog({ examId, trigger, onSuccess }: TakeExamDialogPro
                         {!result && exam && (
                             <DialogFooter className="mt-6 pt-4 border-t gap-4">
                                 <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-                                <Button size="lg" onClick={handleSubmit} disabled={loading} className="px-10 shadow-lg shadow-primary/20">Submit Exam</Button>
+                                <Button size="lg" onClick={() => handleSubmit()} disabled={loading} className="px-10 shadow-lg shadow-primary/20">Submit Exam</Button>
                             </DialogFooter>
                         )}
                     </>

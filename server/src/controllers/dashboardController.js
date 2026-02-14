@@ -1,13 +1,78 @@
-const { Student, Teacher, Class, User, Absence, Fee } = require('../models');
+const { PAGINATION } = require('../config/constants');
+const { Student, Teacher, Class, User, Absence, Fee, ActivityLog, Shift, Notification, ClassSubject } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
+const { getCache, setCache } = require('../utils/cache');
+const logger = require('../utils/logger');
 
 const getDashboardStats = asyncHandler(async (req, res) => {
+    const cacheKey = `dashboard_stats_${req.user.role}_${req.user.id}`;
+    const cachedData = getCache(cacheKey);
+
+    if (cachedData) {
+        return res.status(200).json({
+            success: true,
+            data: cachedData,
+            fromCache: true
+        });
+    }
+
+    // Helper for schedule check to be used in Promise.all
+    const checkScheduleUpdate = async (user) => {
+        if (user.role === 'student' || user.role === 'teacher') {
+            let lastUpdate = null;
+            if (user.role === 'student') {
+                const studentRecord = await Student.findOne({ user_id: user._id })
+                    .select('class_id')
+                    .populate({
+                        path: 'class_id',
+                        select: 'last_schedule_update'
+                    })
+                    .lean();
+                lastUpdate = studentRecord?.class_id?.last_schedule_update;
+            } else {
+                const teacherRecord = await Teacher.findOne({ user_id: user._id }).select('_id').lean();
+                if (teacherRecord) {
+                    const latestClass = await ClassSubject.findOne({ 'teachers.teacher_id': teacherRecord._id })
+                        .select('class_id')
+                        .populate({
+                            path: 'class_id',
+                            select: 'last_schedule_update'
+                        })
+                        .sort({ 'createdAt': -1 }) // Heuristic: check most recently changed subject first
+                        .lean();
+                    lastUpdate = latestClass?.class_id?.last_schedule_update;
+                }
+            }
+            if (lastUpdate) {
+                const lastViewed = user.last_schedule_viewed ? new Date(user.last_schedule_viewed) : new Date(0);
+                return new Date(lastUpdate) > lastViewed;
+            }
+        }
+        return false;
+    };
+
+
+
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    const wrap = (name, p) => {
+        const s = Date.now();
+        return p.then(res => {
+            const d = Date.now() - s;
+            if (d > 500) logger.warn(`[DashboardStats] ${name} took ${d}ms`);
+            return res;
+        }).catch(err => {
+            logger.error(`[DashboardStats] ${name} failed: ${err.message}`);
+            throw err;
+        });
+    };
+
     const statsPromises = [
-        Teacher.countDocuments(),
-        Class.countDocuments(),
-        User.countDocuments(),
-        // Consolidate Student context counts
-        Student.aggregate([
+        wrap('teachersCount', Teacher.estimatedDocumentCount()),
+        wrap('classesCount', Class.estimatedDocumentCount()),
+        wrap('usersCount', User.estimatedDocumentCount()),
+        wrap('studentStatsAgg', Student.aggregate([
             {
                 $facet: {
                     total: [{ $count: "count" }],
@@ -28,9 +93,8 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                     partial: { $ifNull: [{ $arrayElemAt: ["$partial.count", 0] }, 0] }
                 }
             }
-        ]),
-        // Financial Health Aggregation
-        Fee.aggregate([
+        ]).then(res => res[0])),
+        wrap('feesAgg', Fee.aggregate([
             {
                 $group: {
                     _id: '$status',
@@ -38,46 +102,80 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                     collectedAmount: { $sum: '$paid_amount' }
                 }
             }
-        ]),
-        // Class Capacity
-        Class.find()
+        ])),
+        wrap('shiftsAgg', Shift.aggregate([
+            {
+                $group: {
+                    _id: null,
+                    totalExpenses: { $sum: { $sum: "$expenses.amount" } }
+                }
+            }
+        ])),
+        wrap('classCapacityFind', Class.find()
             .select('class_name section capacity current_students')
             .sort({ current_students: -1 })
             .limit(5)
-            .lean(),
-        // Recent Activities
-        Student.find()
+            .lean()),
+        wrap('recentStudentsFind', Student.find()
             .sort({ createdAt: -1 })
             .limit(3)
             .populate('user_id', 'personal_info.first_name personal_info.last_name')
-            .select('student_code createdAt')
-            .lean(),
-        Absence.find()
+            .select('student_code createdAt user_id')
+            .lean()),
+        wrap('recentAbsencesFind', Absence.find()
             .sort({ createdAt: -1 })
             .limit(3)
             .populate({
                 path: 'student_id',
+                select: 'student_code user_id',
                 populate: { path: 'user_id', select: 'personal_info.first_name personal_info.last_name' }
             })
-            .select('date status createdAt')
-            .lean()
+            .select('date status createdAt student_id')
+            .lean()),
+        wrap('notificationsCount', Notification.countDocuments({
+            $or: [
+                { recipient: req.user.id, is_read: false, createdAt: { $gte: thirtyDaysAgo } },
+                { recipient: null, read_by: { $ne: req.user.id }, createdAt: { $gte: thirtyDaysAgo } }
+            ]
+        })),
+        wrap('recentLogsFind', ActivityLog.find({ createdAt: { $gte: thirtyDaysAgo } })
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .populate('actor', 'username personal_info.first_name personal_info.last_name')
+            .select('action model target actor createdAt')
+            .lean()),
+        wrap('scheduleCheck', checkScheduleUpdate(req.user))
     ];
 
+    const start = Date.now();
     const results = await Promise.all(statsPromises);
+    const duration = Date.now() - start;
+
+    if (duration > 1000) {
+        logger.warn(`[DashboardStats] Slow request detected: ${duration}ms for user ${req.user.id} (${req.user.role})`);
+    } else {
+        logger.debug(`[DashboardStats] Request completed in ${duration}ms`);
+    }
 
     const [
         totalTeachers,
         totalClasses,
         totalUsers,
-        studentStatsRaw,
+        studentStats,
         financialStatsRaw,
+        shiftExpensesRaw,
         classCapacity,
         recentStudents,
-        recentAbsences
+        recentAbsences,
+        unreadNotificationsCount,
+        recentLogs,
+        hasScheduleUpdate
     ] = results;
 
-    const studentStats = studentStatsRaw[0] || { total: 0, active: 0, paid: 0, pending: 0, overdue: 0, partial: 0 };
     const { total: totalStudents, active: activeStudents, paid: paidCount, pending: pendingCount, overdue: overdueCount, partial: partialCount } = studentStats;
+
+
+    const totalExpenses = (shiftExpensesRaw && shiftExpensesRaw.length > 0) ? shiftExpensesRaw[0].totalExpenses : 0;
 
     const financialHealth = {
         paid: 0,
@@ -85,7 +183,8 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         overdue: 0,
         partial: 0,
         totalExpected: 0,
-        totalCollected: 0
+        totalCollected: 0,
+        totalExpenses: totalExpenses
     };
 
     financialStatsRaw.forEach(stat => {
@@ -96,76 +195,67 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         financialHealth.totalCollected += stat.collectedAmount;
     });
 
-    const activities = [
-        ...recentStudents.map(s => ({
-            type: 'new_student',
-            title: 'New Student Enrolled',
-            description: `${s.user_id?.personal_info?.first_name} ${s.user_id?.personal_info?.last_name} joined`,
-            time: s.createdAt,
-            id: s._id,
-            data: { studentId: s._id }
-        })),
-        ...recentAbsences.map(a => ({
-            type: 'absence_report',
-            title: 'New Absence Reported',
-            description: `Status: ${a.status}`,
-            time: a.createdAt,
-            id: a._id,
-            data: {
-                absenceId: a._id,
-                studentId: a.student_id?._id
-            }
-        }))
-    ].sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 5);
+    const activities = (recentLogs || []).map(log => {
+        let title = '';
+        let description = '';
 
-    // Optimized Schedule Check
-    let hasScheduleUpdate = false;
-    if (req.user.role === 'student' || req.user.role === 'teacher') {
-        let lastUpdate = null;
-        if (req.user.role === 'student') {
-            const studentRecord = await Student.findOne({ user_id: req.user._id }).select('class_id').lean();
-            if (studentRecord?.class_id) {
-                const classRecord = await Class.findById(studentRecord.class_id).select('last_schedule_update').lean();
-                lastUpdate = classRecord?.last_schedule_update;
-            }
-        } else {
-            const teacherRecord = await Teacher.findOne({ user_id: req.user._id }).select('_id').lean();
-            if (teacherRecord) {
-                const ClassSubject = require('../models/ClassSubject');
-                const teacherClasses = await ClassSubject.find({ 'teachers.teacher_id': teacherRecord._id }).select('class_id').lean();
-                const classIds = teacherClasses.map(c => c.class_id);
-                const updatedClass = await Class.findOne({
-                    _id: { $in: classIds },
-                    last_schedule_update: { $exists: true }
-                }).sort({ last_schedule_update: -1 }).select('last_schedule_update').lean();
-                lastUpdate = updatedClass?.last_schedule_update;
-            }
+        const actorName = log.actor?.personal_info ?
+            `${log.actor.personal_info.first_name} ${log.actor.personal_info.last_name}` :
+            (log.actor?.username || 'System');
+
+        switch (log.action) {
+            case 'CREATE':
+            case 'ENROLL':
+                title = `New ${log.model}`;
+                description = `${actorName} added ${log.target}`;
+                break;
+            case 'UPDATE':
+                title = `${log.model} Updated`;
+                description = `${actorName} updated ${log.target}`;
+                break;
+            case 'DELETE':
+                title = `${log.model} Deleted`;
+                description = `${actorName} deleted ${log.target}`;
+                break;
+            default:
+                title = `${log.action} ${log.model}`;
+                description = `${actorName} - ${log.target}`;
         }
 
-        if (lastUpdate) {
-            hasScheduleUpdate = !req.user.last_schedule_viewed ||
-                new Date(lastUpdate) > new Date(req.user.last_schedule_viewed);
-        }
-    }
+        return {
+            id: log._id,
+            type: log.action.toLowerCase(),
+            title,
+            description,
+            time: log.createdAt,
+            data: log.details || {}
+        };
+    });
+
+    const responseData = {
+        students: { total: totalStudents, active: activeStudents },
+        teachers: { total: totalTeachers },
+        classes: { total: totalClasses },
+        users: { total: totalUsers },
+        fees: {
+            paid: paidCount,
+            pending: pendingCount,
+            overdue: overdueCount,
+            partial: partialCount
+        },
+        financialHealth,
+        classCapacity,
+        recentActivity: activities,
+        hasScheduleUpdate,
+        unreadNotificationsCount
+    };
+
+    // Cache for 120 seconds to reduce server load
+    setCache(cacheKey, responseData, 120);
 
     res.status(200).json({
         success: true,
-        data: {
-            students: { total: totalStudents, active: activeStudents },
-            teachers: { total: totalTeachers },
-            classes: { total: totalClasses },
-            users: { total: totalUsers },
-            fees: {
-                paid: paidCount,
-                pending: pendingCount,
-                overdue: overdueCount,
-                partial: partialCount
-            },
-            financialHealth,
-            classCapacity,
-            recentActivity: activities,
-            hasScheduleUpdate
-        }
+        data: responseData
     });
 });
 
@@ -205,6 +295,52 @@ const getAttendanceStats = asyncHandler(async (req, res, next) => {
                 date: dateStr
             });
         }
+    } else if (range === 'weekly') {
+        const fourWeeksAgo = new Date(now);
+        fourWeeksAgo.setDate(now.getDate() - 27);
+        fourWeeksAgo.setHours(0, 0, 0, 0);
+
+        // Define the 4-week boundaries
+        const weeks = [];
+        for (let i = 3; i >= 0; i--) {
+            const periodEnd = new Date(now);
+            periodEnd.setDate(now.getDate() - (i * 7));
+            periodEnd.setHours(23, 59, 59, 999);
+
+            const periodStart = new Date(periodEnd);
+            periodStart.setDate(periodEnd.getDate() - 6);
+            periodStart.setHours(0, 0, 0, 0);
+
+            weeks.push({ start: periodStart, end: periodEnd });
+        }
+
+        const aggregation = await Absence.aggregate([
+            {
+                $match: {
+                    date: { $gte: weeks[0].start },
+                    status: 'approved'
+                }
+            },
+            {
+                $facet: {
+                    week0: [{ $match: { date: { $gte: weeks[0].start, $lte: weeks[0].end } } }, { $count: "count" }],
+                    week1: [{ $match: { date: { $gte: weeks[1].start, $lte: weeks[1].end } } }, { $count: "count" }],
+                    week2: [{ $match: { date: { $gte: weeks[2].start, $lte: weeks[2].end } } }, { $count: "count" }],
+                    week3: [{ $match: { date: { $gte: weeks[3].start, $lte: weeks[3].end } } }, { $count: "count" }]
+                }
+            }
+        ]);
+
+        const facetResults = aggregation[0];
+        stats = weeks.map((w, i) => {
+            const count = facetResults[`week${i}`]?.[0]?.count || 0;
+            const label = `${w.start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${w.end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+            return {
+                label: i === 3 ? "This Week" : `Last ${4 - i} Weeks`,
+                absences: count,
+                period: label
+            };
+        });
     } else if (range === 'monthly') {
         const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
 
@@ -276,140 +412,108 @@ const getAttendanceStats = asyncHandler(async (req, res, next) => {
 });
 
 const getSystemActivities = asyncHandler(async (req, res) => {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
+    const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
     const skip = (page - 1) * limit;
-    const { type, search, startDate, endDate } = req.query;
+    const { type, search, startDate, endDate, model } = req.query;
 
-    console.log(`[getSystemActivities] Filters:`, { type, search, startDate, endDate, page, limit });
+    logger.debug(`[getSystemActivities] Filters:`, { type, search, startDate, endDate, model });
 
-    const queryFilter = {};
+    const filter = {};
+
+    // Date Filtering
     if (startDate || endDate) {
-        queryFilter.createdAt = {};
-        if (startDate && startDate.trim()) {
-            const start = new Date(startDate);
-            if (!isNaN(start.getTime())) {
-                queryFilter.createdAt.$gte = start;
-            }
-        }
-        if (endDate && endDate.trim()) {
+        filter.createdAt = {};
+        if (startDate) filter.createdAt.$gte = new Date(startDate);
+        if (endDate) {
             const end = new Date(endDate);
-            if (!isNaN(end.getTime())) {
-                end.setHours(23, 59, 59, 999);
-                queryFilter.createdAt.$lte = end;
-            }
-        }
-        if (Object.keys(queryFilter.createdAt).length === 0) {
-            delete queryFilter.createdAt;
+            end.setHours(23, 59, 59, 999);
+            filter.createdAt.$lte = end;
         }
     }
 
-    let userIds = [];
-    let studentIdsFromSearch = [];
-    if (search && search.trim()) {
-        const searchRegex = { $regex: search.trim(), $options: 'i' };
-        // Find users matching search
+    // Action Type Filtering (CREATE, UPDATE, DELETE)
+    if (type) {
+        filter.action = type.toUpperCase();
+    }
+
+    // Target Model Filtering (User, Class, Student)
+    if (model) {
+        filter.model = model;
+    }
+
+    // Search (Actor name, Target name, Details)
+    if (search) {
+        // We might need to first resolve actors if searching by actor name
+        // But ActivityLog stores references. 
+        // For simplicity and performance, we'll search on what's denormalized or easily accessible.
+        // We stored target, so we can search that.
+        filter.$or = [
+            { target: { $regex: search, $options: 'i' } },
+            // Can't easily search actor name without lookup, unless we denormalize actor name too.
+            // But we can check if the search string is a valid ID? No.
+        ];
+
+        // Advanced: Try finding users matching name and add their IDs to filter
         const users = await User.find({
             $or: [
-                { 'personal_info.first_name': searchRegex },
-                { 'personal_info.last_name': searchRegex },
-                { 'username': searchRegex },
-                { 'email': searchRegex }
+                { 'personal_info.first_name': { $regex: search, $options: 'i' } },
+                { 'personal_info.last_name': { $regex: search, $options: 'i' } }
             ]
         }).select('_id');
-        userIds = users.map(u => u._id);
 
-        // Find students matching search (by user or code)
-        const students = await Student.find({
-            $or: [
-                { user_id: { $in: userIds } },
-                { student_code: searchRegex }
-            ]
-        }).select('_id');
-        studentIdsFromSearch = students.map(s => s._id);
-
-        console.log(`[getSystemActivities] Search yielded ${userIds.length} users and ${studentIdsFromSearch.length} students.`);
-    }
-
-    // Increased fetch limit to ensure we have enough candidates to sort and paginate correctly.
-    const fetchLimit = Math.max(skip + limit + 100, 200);
-
-    let studentsPromise = Promise.resolve([]);
-    if (!type || type === 'new_student') {
-        const studentQuery = { ...queryFilter };
-        if (search && search.trim()) {
-            studentQuery._id = { $in: studentIdsFromSearch };
+        if (users.length > 0) {
+            filter.$or.push({ actor: { $in: users.map(u => u._id) } });
         }
-        studentsPromise = Student.find(studentQuery)
-            .sort({ createdAt: -1 })
-            .limit(fetchLimit)
-            .populate('user_id', 'personal_info.first_name personal_info.last_name username')
-            .select('student_code createdAt user_id')
-            .lean();
     }
 
-    let absencesPromise = Promise.resolve([]);
-    if (!type || type === 'absence_report') {
-        const absenceQuery = { ...queryFilter };
-        if (search && search.trim()) {
-            absenceQuery.$or = [
-                { reported_by: { $in: userIds } },
-                { student_id: { $in: studentIdsFromSearch } },
-                { status: { $regex: search.trim(), $options: 'i' } },
-                { reason: { $regex: search.trim(), $options: 'i' } }
-            ];
+    const logs = await ActivityLog.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('actor', 'username personal_info role')
+        .lean();
+
+    const total = await ActivityLog.countDocuments(filter);
+
+    // Resolve employee_ids to usernames for details display
+    const employeeIds = [...new Set(logs.map(log => log.details?.employee_id).filter(id => id))];
+    let userMap = {};
+    if (employeeIds.length > 0) {
+        const users = await User.find({ _id: { $in: employeeIds } }).select('username');
+        users.forEach(u => userMap[u._id.toString()] = u.username);
+    }
+
+    const activities = logs.map(log => {
+        const details = { ...log.details };
+        if (details.employee_id && userMap[details.employee_id.toString()]) {
+            details.employee_name = userMap[details.employee_id.toString()];
         }
-        absencesPromise = Absence.find(absenceQuery)
-            .sort({ createdAt: -1 })
-            .limit(fetchLimit)
-            .populate('reported_by', 'personal_info.first_name personal_info.last_name username')
-            .populate({
-                path: 'student_id',
-                populate: { path: 'user_id', select: 'personal_info.first_name personal_info.last_name' }
-            })
-            .select('date status reason createdAt reported_by student_id')
-            .lean();
-    }
 
-    const [recentStudents, recentAbsences] = await Promise.all([studentsPromise, absencesPromise]);
-
-    console.log(`[getSystemActivities] Fetched ${recentStudents.length} students and ${recentAbsences.length} absences.`);
-
-    const activities = [
-        ...recentStudents.map(s => ({
-            id: s._id,
-            type: 'new_student',
-            action: 'Enrolled',
-            target: `${s.user_id?.personal_info?.first_name || ''} ${s.user_id?.personal_info?.last_name || ''}`.trim() || 'Unknown',
-            actor: 'System',
-            date: s.createdAt,
-            details: `Code: ${s.student_code}`
-        })),
-        ...recentAbsences.map(a => ({
-            id: a._id,
-            type: 'absence_report',
-            action: 'Reported Absence',
-            target: `${a.student_id?.user_id?.personal_info?.first_name || ''} ${a.student_id?.user_id?.personal_info?.last_name || ''}`.trim() || 'Unknown',
-            actor: a.reported_by ? `${a.reported_by?.personal_info?.first_name || ''} ${a.reported_by?.personal_info?.last_name || ''}`.trim() || a.reported_by.username : 'Unknown',
-            date: a.createdAt,
-            details: `Reason: ${a.reason}, Status: ${a.status}`
-        }))
-    ];
-
-    // global Sort
-    activities.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-    // Pagination slice
-    const paginatedActivities = activities.slice(skip, skip + limit);
-
-    console.log(`[getSystemActivities] Returning ${paginatedActivities.length} activities.`);
+        return {
+            id: log._id,
+            type: log.action.toLowerCase(),
+            action: log.action, // e.g. CREATE
+            target: log.target || log.model,
+            actor: log.actor ?
+                (log.actor.personal_info ? `${log.actor.personal_info.first_name} ${log.actor.personal_info.last_name}` : log.actor.username) :
+                'System',
+            date: log.createdAt,
+            details,
+            model: log.model
+        };
+    });
 
     res.status(200).json({
         success: true,
         data: {
-            activities: paginatedActivities,
-            page,
-            limit
+            activities,
+            pagination: {
+                current_page: page,
+                total_pages: Math.ceil(total / limit),
+                total_records: total,
+                per_page: limit
+            }
         }
     });
 });

@@ -110,6 +110,12 @@ export function getApiUrl(): string {
 /**
  * Build full attachment URL
  */
-export function getAttachmentUrl(path: string): string {
+export function getAttachmentUrl(path?: string, token?: string): string {
+    if (!path) return '';
+    if (token) {
+        // Remove /uploads/ prefix if present
+        const cleanPath = path.replace(/^\/?uploads\//, '').replace(/^\//, '');
+        return `${getApiUrl()}/api/download/view/${cleanPath}?token=${token}`;
+    }
     return `${getApiUrl()}${path}`;
 }

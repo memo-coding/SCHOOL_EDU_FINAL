@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import { useLanguage } from "../../../context/LanguageContext"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
-import { Pencil, Trash, BookOpen, Settings, Plus } from "lucide-react"
+import { Pencil, Trash, BookOpen, Settings, Plus, Check, X, AlertCircle } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -23,11 +24,14 @@ import {
     createStudent,
     updateStudent,
     deleteStudent,
+    requestStudentDeletion,
+    handleStudentDeletionRequest,
     setFilters,
     Student
 } from "@/store/slices/studentSlice"
 import { fetchAllDashboardData } from "@/store/slices/dashboardDataSlice"
 import { LoadingSpinner, ErrorState } from "@/components/shared"
+import { ROLES } from "@/config/constants"
 
 // Extracted Components
 import { StudentStats } from "./components/StudentStats"
@@ -52,19 +56,25 @@ export default function StudentsPage() {
         filters: contextFilters,
         pagination
     } = useAppSelector((state) => state.students)
-    const { token, initialized } = useAppSelector((state) => state.auth)
+    const { token, initialized, user } = useAppSelector((state) => state.auth)
 
     const pageCount = pagination.total_pages
 
     const { classes, subjects: availableSubjects } = useAppSelector((state) => state.dashboardData)
     const router = useRouter()
 
+
+    const isAdmin = user?.role === ROLES.ADMIN
+    const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN
+
     useEffect(() => {
+
         dispatch(fetchAllDashboardData())
     }, [dispatch])
 
     const [editingStudent, setEditingStudent] = useState<Student | null>(null)
     const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null)
+    const [deletionReason, setDeletionReason] = useState("")
     const [isCreating, setIsCreating] = useState(false)
     const [createPassword, setCreatePassword] = useState("")
 
@@ -104,7 +114,10 @@ export default function StudentsPage() {
 
     // Fetch initial data
     useEffect(() => {
-        if (!initialized || !token) return;
+        if (!initialized || !token) {
+
+            return;
+        }
 
         const params: any = {
             page: contextFilters.page,
@@ -116,7 +129,7 @@ export default function StudentsPage() {
             include_stats: "true"
         }
         dispatch(fetchStudents(params))
-    }, [dispatch, contextFilters, token, initialized])
+    }, [dispatch, contextFilters.page, contextFilters.search, contextFilters.status, contextFilters.fees, contextFilters.classId, token, initialized])
 
     useEffect(() => {
         if (!token && !localStorage.getItem("token")) {
@@ -143,34 +156,28 @@ export default function StudentsPage() {
         setIsCreating(true)
     }, [])
 
-    const handleSaveCreate = useCallback(async () => {
+    const handleSaveCreate = useCallback(async (userData: any, studentData: any) => {
         try {
-            const userData = {
-                username: formData.username,
-                email: formData.email,
-                password: createPassword,
-                role: "student",
-                personal_info: formData.personal_info
-            }
-            const studentData = {
-                class_id: formData.class_id,
-                academic_status: "active",
-                fee_status: "pending"
-            }
-
             await dispatch(createStudent({ userData, studentData })).unwrap()
+            toast.success(t("studentCreated") || "Student created successfully")
             setIsCreating(false)
-            setFormData({})
             setCreatePassword("")
             dispatch(fetchStudents({ ...contextFilters, include_stats: "true" }))
-        } catch (error) {
+        } catch (error: any) {
             console.error("Failed to create student", error)
+            toast.error(error || t("failedToCreateStudent") || "Failed to create student")
         }
-    }, [formData, createPassword, dispatch, contextFilters])
+    }, [dispatch, contextFilters, t])
 
     const handleUpdateClick = useCallback((student: Student) => {
         setEditingStudent(student)
-        setFormData(JSON.parse(JSON.stringify(student)))
+        setFormData({
+            ...JSON.parse(JSON.stringify(student)),
+            first_name: student.user_id?.personal_info?.first_name || "",
+            last_name: student.user_id?.personal_info?.last_name || "",
+            email: student.user_id?.email || "",
+            phone: student.user_id?.personal_info?.phones?.[0]?.number || ""
+        })
     }, []);
 
     const handleDeleteClick = useCallback((studentId: string) => {
@@ -180,31 +187,43 @@ export default function StudentsPage() {
     const handleConfirmDelete = useCallback(async () => {
         if (!deletingStudentId) return
         try {
-            await dispatch(deleteStudent(deletingStudentId)).unwrap()
+            if (isAdmin) {
+                await dispatch(requestStudentDeletion({ id: deletingStudentId, reason: deletionReason })).unwrap()
+                toast.success(t("deletionRequestSubmitted") || "Deletion request submitted successfully")
+            } else {
+                await dispatch(deleteStudent(deletingStudentId)).unwrap()
+                toast.success(t("studentDeleted") || "Student deleted successfully")
+            }
             setDeletingStudentId(null)
-        } catch (error) {
+            setDeletionReason("")
+        } catch (error: any) {
             console.error("Failed to delete student", error)
+            toast.error(error || t("failedToDeleteStudent") || "Failed to delete student")
         }
-    }, [deletingStudentId, dispatch]);
+    }, [deletingStudentId, dispatch, isAdmin, deletionReason, t]);
 
-    const handleSaveUpdate = useCallback(async () => {
+    const handleSaveUpdate = useCallback(async (data: any) => {
         if (!editingStudent) return
         try {
-            const updatePayload: Record<string, any> = {}
-            if (formData.class_id) {
-                const classId = typeof formData.class_id === 'object' ? formData.class_id._id : formData.class_id
-                if (classId) updatePayload.class_id = classId
+            const updatePayload: Record<string, any> = {
+                first_name: data.first_name,
+                last_name: data.last_name,
+                email: data.email,
+                phone: data.phone,
+                whatsapp_notification_phone: data.whatsapp_notification_phone,
+                class_id: data.class_id,
+                academic_status: data.academic_status,
+                fee_status: data.fee_status
             }
-            if (formData.academic_status) updatePayload.academic_status = formData.academic_status
-            if (formData.fee_status) updatePayload.fee_status = formData.fee_status
 
             await dispatch(updateStudent({ id: editingStudent._id, data: updatePayload })).unwrap()
+            toast.success(t("studentUpdated") || "Student updated successfully")
             setEditingStudent(null)
-            setFormData({})
-        } catch (error) {
+        } catch (error: any) {
             console.error("Failed to update student", error)
+            toast.error(error || t("failedToUpdateStudent") || "Failed to update student")
         }
-    }, [editingStudent, formData, dispatch]);
+    }, [editingStudent, dispatch, t]);
 
     const fetchStudentSubjects = useCallback(async (studentId: string, force = false) => {
         if (!force && studentSubjects[studentId]) return
@@ -214,7 +233,7 @@ export default function StudentsPage() {
             if (res.data.success) {
                 setStudentSubjects(prev => ({
                     ...prev,
-                    [studentId]: res.data.data
+                    [studentId]: res.data.data.subjects || []
                 }))
             }
         } catch (error) {
@@ -245,7 +264,7 @@ export default function StudentsPage() {
             setLoadingManagement(true)
             const res = await api.get(`/students/${student._id}/subjects`)
             if (res.data.success) {
-                const currentSubjects = res.data.data
+                const currentSubjects = res.data.data.subjects || []
                 setStudentSubjects(prev => ({ ...prev, [student._id]: currentSubjects }))
                 const currentIds = new Set<string>(currentSubjects.map((s: any) => s.subject_id._id))
                 setSelectedSubjectIds(currentIds)
@@ -296,11 +315,30 @@ export default function StudentsPage() {
         }
     }, [managingSubjectsFor, selectedSubjectIds, initialSubjectIds, fetchStudentSubjects, t])
 
+    const handleActionOnDeletionRequest = useCallback(async (id: string, action: 'approved' | 'rejected') => {
+        try {
+            await dispatch(handleStudentDeletionRequest({ id, action })).unwrap()
+            toast.success(action === 'approved' ? t("studentDeleted") || "Student deleted successfully" : t("requestRejected") || "Request rejected")
+        } catch (error) {
+            console.error("Failed to handle deletion request", error)
+        }
+    }, [dispatch, t])
+
     const columns: ColumnDef<Student>[] = useMemo(() => [
         {
             accessorKey: "student_code",
             header: t("studentCode"),
-            cell: ({ row }) => <div className="font-medium">{String(row.getValue("student_code") || '')}</div>,
+            cell: ({ row }) => (
+                <div className="flex flex-col">
+                    <div className="font-medium">{String(row.getValue("student_code") || '')}</div>
+                    {row.original.deletion_request?.status === 'pending' && (
+                        <div className="flex items-center gap-1 text-[10px] text-orange-500 font-bold animate-pulse">
+                            <AlertCircle className="w-3 h-3" />
+                            {language === 'ar' ? 'حذف معلق' : 'PENDING DELETE'}
+                        </div>
+                    )}
+                </div>
+            ),
         },
         {
             id: "full_name",
@@ -315,6 +353,14 @@ export default function StudentsPage() {
             id: "email",
             header: t("emailAddress"),
             cell: ({ row }) => <div>{row.original.user_id?.email || 'N/A'}</div>,
+        },
+        {
+            id: "phone",
+            header: t("phoneNumber") || "Phone",
+            cell: ({ row }) => {
+                const phone = row.original.user_id?.personal_info?.phones?.[0]?.number
+                return <div>{phone || 'N/A'}</div>
+            },
         },
         {
             id: "class_name",
@@ -379,16 +425,65 @@ export default function StudentsPage() {
         {
             id: "actions",
             header: "Actions",
-            cell: ({ row }) => (
-                <div className="flex gap-2">
-                    <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(row.original)}><Pencil className="h-4 w-4" /></Button>
-                    <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(row.original._id)}><Trash className="h-4 w-4 text-red-500" /></Button>
-                </div>
-            ),
-        },
-    ], [t, language, studentSubjects, loadingSubjects, fetchStudentSubjects, handleManageSubjects, handleUpdateClick, handleDeleteClick])
+            cell: ({ row }) => {
+                const student = row.original
+                const isPendingDelete = student.deletion_request?.status === 'pending'
 
-    if (error) {
+                return (
+                    <div className="flex gap-2">
+                        <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(student)}><Pencil className="h-4 w-4" /></Button>
+
+                        {isSuperAdmin ? (
+                            isPendingDelete ? (
+                                <div className="flex gap-1">
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="text-green-600 hover:text-green-700 hover:bg-green-50"
+                                        onClick={() => handleActionOnDeletionRequest(student._id, 'approved')}
+                                        title={t("approveDeletion") || "Approve Deletion"}
+                                    >
+                                        <Check className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                        onClick={() => handleActionOnDeletionRequest(student._id, 'rejected')}
+                                        title={t("rejectDeletion") || "Reject Deletion"}
+                                    >
+                                        <X className="h-4 w-4" />
+                                    </Button>
+                                </div>
+                            ) : (
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleDeleteClick(student._id)}
+                                    title={t("delete") || "Delete"}
+                                >
+                                    <Trash className="h-4 w-4 text-red-500" />
+                                </Button>
+                            )
+                        ) : (
+                            !isPendingDelete && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleDeleteClick(student._id)}
+                                    title={t("requestDeletion") || "Request Deletion"}
+                                >
+                                    <Trash className="h-4 w-4 text-orange-500" />
+                                </Button>
+                            )
+                        )}
+                    </div>
+                )
+            },
+        },
+    ], [t, language, studentSubjects, loadingSubjects, fetchStudentSubjects, handleManageSubjects, handleUpdateClick, handleDeleteClick, isSuperAdmin, handleActionOnDeletionRequest])
+
+    if (error && students.length === 0) {
         return (
             <div className="p-6">
                 <ErrorState
@@ -433,29 +528,30 @@ export default function StudentsPage() {
 
             <CreateStudentDialog
                 isCreating={isCreating}
-                setIsCreating={(val) => setIsCreating(val as boolean)}
-                formData={formData}
-                setFormData={setFormData}
-                createPassword={createPassword}
-                setCreatePassword={setCreatePassword}
+                setIsCreating={setIsCreating}
                 classes={classes}
                 handleSaveCreate={handleSaveCreate}
                 loading={loading}
+                language={language}
             />
 
             <UpdateStudentDialog
                 editingStudent={editingStudent}
                 setEditingStudent={setEditingStudent}
-                formData={formData}
-                setFormData={setFormData}
                 classes={classes}
                 handleSaveUpdate={handleSaveUpdate}
+                loading={loading}
+                language={language}
             />
 
             <DeleteStudentDialog
                 isOpen={!!deletingStudentId}
                 onOpenChange={(open) => !open && setDeletingStudentId(null)}
                 onConfirm={handleConfirmDelete}
+                isAdmin={isAdmin}
+                reason={deletionReason}
+                onReasonChange={setDeletionReason}
+                loading={loading}
             />
 
             <SubjectManagementDialog

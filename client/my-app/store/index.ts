@@ -20,6 +20,17 @@ export const store = rtkConfigureStore({
         notifications: notificationReducer,
         courses: courseReducer,
     },
+    middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware({
+            serializableCheck: {
+                // Ignore these paths as we might have some legacy issues to fix later
+                // but we want the check active globally.
+                warnAfter: 128,
+            },
+            immutableCheck: {
+                warnAfter: 128,
+            },
+        }),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

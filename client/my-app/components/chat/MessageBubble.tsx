@@ -10,6 +10,7 @@ export interface MessageBubbleProps {
     message: Message;
     isOwn: boolean;
     onImageClick?: (imageUrl: string) => void;
+    token?: string | null;
 }
 
 /**
@@ -19,6 +20,7 @@ export const MessageBubble = memo(function MessageBubble({
     message,
     isOwn,
     onImageClick,
+    token
 }: MessageBubbleProps) {
     return (
         <div
@@ -45,14 +47,14 @@ export const MessageBubble = memo(function MessageBubble({
                             >
                                 {isImageFile(file.file_type) ? (
                                     <img
-                                        src={getAttachmentUrl(file.url)}
+                                        src={getAttachmentUrl(file.url, token || undefined)}
                                         alt={file.name}
                                         className="max-w-full h-auto cursor-pointer hover:scale-[1.02] transition-transform"
-                                        onClick={() => onImageClick?.(getAttachmentUrl(file.url))}
+                                        onClick={() => onImageClick?.(getAttachmentUrl(file.url, token || undefined))}
                                     />
                                 ) : (
                                     <a
-                                        href={getAttachmentUrl(file.url)}
+                                        href={getAttachmentUrl(file.url, token || undefined)}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex items-center gap-3 p-3 text-current no-underline hover:bg-white/5"

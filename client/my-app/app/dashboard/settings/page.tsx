@@ -24,7 +24,9 @@ import {
     Save,
     UserCheck,
     GraduationCap,
-    School
+    School,
+    CheckCircle,
+    MessageCircle
 } from "lucide-react"
 import { useLanguage } from "@/context/LanguageContext"
 import { useTheme } from "@/context/ThemeContext"
@@ -32,6 +34,7 @@ import { useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import api from "@/lib/axios"
 import { toast } from "sonner"
+import { LoadingSpinner } from "@/components/shared/LoadingSpinner"
 
 interface PersonalInfo {
     first_name: string;
@@ -58,10 +61,12 @@ interface UserProfile {
     email: string;
     role: string;
     personal_info: PersonalInfo;
+    avatar?: string;
 }
 
 interface StudentProfile {
     student_code: string;
+    whatsapp_notification_phone?: string;
     class_id?: {
         class_name: string;
     };
@@ -71,6 +76,8 @@ interface SchoolSettings {
     weekend_days: number[];
     week_start: number;
 }
+import { AvatarSelection } from "@/components/dashboard/settings/AvatarSelection"
+
 export default function SettingsPage() {
     const { t, language, setLanguage, dir } = useLanguage()
     const { theme, toggleTheme } = useTheme()
@@ -135,6 +142,18 @@ export default function SettingsPage() {
         }
     }, [router])
 
+    const handleAvatarSelect = async (url: string) => {
+        try {
+            const res = await api.put("/auth/profile", { avatar: url })
+            if (res.data.success) {
+                setUser(prev => prev ? { ...prev, avatar: url } : null)
+                toast.success("Avatar updated!")
+            }
+        } catch (error) {
+            toast.error("Failed to update avatar")
+        }
+    }
+
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault()
         setIsSaving(true)
@@ -167,7 +186,10 @@ export default function SettingsPage() {
                 }
             }
 
-            const res = await api.put("/auth/profile", { personal_info })
+            const res = await api.put("/auth/profile", {
+                personal_info,
+                whatsapp_notification_phone: formData.get("whatsapp_notification_phone")
+            })
 
             if (res.data.success) {
                 setMessage({ type: "success", text: t("successProfileUpdate") })
@@ -175,16 +197,10 @@ export default function SettingsPage() {
                 localStorage.setItem("user", JSON.stringify(res.data.data.user))
                 toast.success(t("successProfileUpdate"))
             } else {
-                const errorMessage = res.data.errors && res.data.errors.length > 0
-                    ? res.data.errors.join(", ")
-                    : (res.data.message || t("errorProfileUpdate"))
-                setMessage({ type: "error", text: errorMessage })
-                toast.error(errorMessage)
+                toast.error(res.data.message || t("errorProfileUpdate"))
             }
         } catch (error: any) {
-            const errorMsg = error.response?.data?.message || t("errorProfileUpdate")
-            setMessage({ type: "error", text: errorMsg })
-            toast.error(errorMsg)
+            toast.error(error.response?.data?.message || t("errorProfileUpdate"))
         } finally {
             setIsSaving(false)
         }
@@ -193,15 +209,11 @@ export default function SettingsPage() {
     const handleChangePassword = async (e: React.FormEvent) => {
         e.preventDefault()
         if (passwordData.newPassword !== passwordData.confirmPassword) {
-            const errorMsg = t("passwordsDoNotMatch") || "Passwords do not match"
-            setMessage({ type: "error", text: errorMsg })
-            toast.error(errorMsg)
+            toast.error(t("passwordsDoNotMatch") || "Passwords do not match")
             return
         }
 
         setIsChangingPassword(true)
-        setMessage({ type: "", text: "" })
-
         try {
             const res = await api.put("/auth/password", {
                 currentPassword: passwordData.currentPassword,
@@ -209,19 +221,13 @@ export default function SettingsPage() {
             })
 
             if (res.data.success) {
-                const successMsg = t("successPasswordChange") || "Password changed successfully"
-                setMessage({ type: "success", text: successMsg })
+                toast.success(t("successPasswordChange") || "Password changed successfully")
                 setPasswordData({ currentPassword: "", newPassword: "", confirmPassword: "" })
-                toast.success(successMsg)
             } else {
-                const errorMsg = res.data.errors?.[0] || res.data.message || t("errorPasswordChange") || "Failed to change password"
-                setMessage({ type: "error", text: errorMsg })
-                toast.error(errorMsg)
+                toast.error(res.data.message || t("errorPasswordChange"))
             }
         } catch (error: any) {
-            const errorMsg = error.response?.data?.message || t("errorPasswordChange") || "Failed to change password"
-            setMessage({ type: "error", text: errorMsg })
-            toast.error(errorMsg)
+            toast.error(error.response?.data?.message || t("errorPasswordChange"))
         } finally {
             setIsChangingPassword(false)
         }
@@ -230,26 +236,14 @@ export default function SettingsPage() {
     const handleSaveSchoolSettings = async (e: React.FormEvent) => {
         e.preventDefault()
         setIsSaving(true)
-        setMessage({ type: "", text: "" })
-
         try {
-            const [res1, res2] = await Promise.all([
+            await Promise.all([
                 api.post("/dashboard/settings", { key: "weekend_days", value: schoolSettings.weekend_days }),
                 api.post("/dashboard/settings", { key: "week_start", value: schoolSettings.week_start })
             ])
-
-            if (res1.data.success && res2.data.success) {
-                setMessage({ type: "success", text: t("successProfileUpdate") })
-                toast.success(t("successProfileUpdate"))
-            } else {
-                const errorMsg = res1.data.errors?.[0] || res2.data.errors?.[0] || t("errorProfileUpdate")
-                setMessage({ type: "error", text: errorMsg })
-                toast.error(errorMsg)
-            }
+            toast.success(t("successProfileUpdate"))
         } catch (error: any) {
-            const errorMsg = error.response?.data?.message || t("errorProfileUpdate")
-            setMessage({ type: "error", text: errorMsg })
-            toast.error(errorMsg)
+            toast.error(error.response?.data?.message || t("errorProfileUpdate"))
         } finally {
             setIsSaving(false)
         }
@@ -263,328 +257,310 @@ export default function SettingsPage() {
         }
     }
 
-    if (isLoading) return <div className="p-8 text-center">{t("loading")}</div>
+    if (isLoading) return <div className="flex justify-center p-12"><LoadingSpinner /></div>
+
+    const gender = user?.personal_info?.gender || 'male'
+    const roleKey = `${user?.role}${gender.charAt(0).toUpperCase() + gender.slice(1)}` as any
+    const welcomeKey = `welcome${gender.charAt(0).toUpperCase() + gender.slice(1)}` as any
 
     return (
-        <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">{t("settingsTitle")}</h1>
-                    <p className="text-muted-foreground">{t("settingsDesc")}</p>
+        <div className="container max-w-6xl pt-2 px-4 pb-10 space-y-10">
+            {/* Header Section */}
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 bg-gradient-to-br from-primary/10 via-background to-background p-8 rounded-3xl border shadow-sm">
+                <div className="flex items-center gap-6">
+                    <div className="relative group">
+                        <div className="w-24 h-24 rounded-3xl overflow-hidden ring-4 ring-background shadow-xl">
+                            <img
+                                src={user?.personal_info?.gender === 'female' ? "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" : "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix"}
+                                alt="Profile"
+                                className="w-full h-full object-cover transition-transform group-hover:scale-110"
+                            />
+                        </div>
+                        <div className="absolute -bottom-2 -right-2 bg-primary text-primary-foreground p-1.5 rounded-xl shadow-lg border-2 border-background">
+                            <UserCheck className="w-4 h-4" />
+                        </div>
+                    </div>
+                    <div>
+                        <h1 className="text-3xl font-black tracking-tight flex items-center gap-2">
+                            {t(welcomeKey)} {user?.personal_info?.first_name}
+                        </h1>
+                        <div className="flex items-center gap-2 mt-1">
+                            <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 font-bold px-3">
+                                {t(roleKey)}
+                            </Badge>
+                            <span className="text-muted-foreground text-sm flex items-center gap-1.5">
+                                <Info className="w-3.5 h-3.5" />
+                                {user?.email}
+                            </span>
+                        </div>
+                    </div>
                 </div>
                 {student && (
-                    <div className="flex items-center gap-2 px-4 py-2 bg-primary/10 rounded-full border border-primary/20">
-                        <GraduationCap className="h-5 w-5 text-primary" />
-                        <span className="text-sm font-semibold text-primary">
-                            {student.class_id?.class_name} - {student.student_code}
-                        </span>
+                    <div className="flex items-center gap-3 px-6 py-3 bg-background rounded-2xl border shadow-inner">
+                        <GraduationCap className="h-6 w-6 text-primary" />
+                        <div className="flex flex-col">
+                            <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest leading-none mb-1">Student Badge</span>
+                            <span className="text-sm font-black text-primary">
+                                {student.class_id?.class_name} • {student.student_code}
+                            </span>
+                        </div>
                     </div>
                 )}
             </div>
 
-            <Separator />
-
-            {message.text && (
-                <div className={cn(
-                    "p-4 rounded-lg flex items-center gap-3",
-                    message.type === "success" ? "bg-green-500/10 text-green-500 border border-green-500/20" : "bg-destructive/10 text-destructive border border-destructive/20"
-                )}>
-                    {message.type === "success" ? <UserCheck className="h-5 w-5" /> : <AlertTriangle className="h-5 w-5" />}
-                    {message.text}
+            <Tabs defaultValue="profile" className="w-full" dir={dir}>
+                <div className="flex justify-center mb-10">
+                    <TabsList className="h-14 p-1.5 bg-muted/50 rounded-2xl border shadow-sm">
+                        <TabsTrigger value="profile" className="px-8 rounded-xl data-[state=active]:shadow-lg"><User className="w-4 h-4 me-2" />{t("profile")}</TabsTrigger>
+                        <TabsTrigger value="preferences" className="px-8 rounded-xl data-[state=active]:shadow-lg"><Languages className="w-4 h-4 me-2" />{t("preferences")}</TabsTrigger>
+                        <TabsTrigger value="security" className="px-8 rounded-xl data-[state=active]:shadow-lg"><Shield className="w-4 h-4 me-2" />{t("security")}</TabsTrigger>
+                        {(user?.role === 'admin' || user?.role === 'super_admin') && (
+                            <TabsTrigger value="school" className="px-8 rounded-xl data-[state=active]:shadow-lg"><School className="w-4 h-4 me-2" />{t("school")}</TabsTrigger>
+                        )}
+                    </TabsList>
                 </div>
-            )}
 
-            <Tabs defaultValue="basic" className="w-full" dir={dir}>
-                <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 h-auto gap-2 bg-transparent p-0">
-                    <TabsTrigger value="basic" className="border data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                        <User className="h-4 w-4 me-2" />
-                        {t("profileInfo")}
-                    </TabsTrigger>
-                    <TabsTrigger value="contact" className="border data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                        <Phone className="h-4 w-4 me-2" />
-                        {t("phones")}
-                    </TabsTrigger>
-                    <TabsTrigger value="emergency" className="border data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                        <ShieldAlert className="h-4 w-4 me-2" />
-                        {t("emergencyContact")}
-                    </TabsTrigger>
-                    <TabsTrigger value="preferences" className="border data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                        <Languages className="h-4 w-4 me-2" />
-                        {t("appearance")}
-                    </TabsTrigger>
-                    {(user?.role === 'admin' || user?.role === 'super_admin') && (
-                        <TabsTrigger value="school" className="border data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                            <School className="h-4 w-4 me-2" />
-                            {t("schoolSettings")}
-                        </TabsTrigger>
-                    )}
-                    <TabsTrigger value="security" className="border data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                        <Shield className="h-4 w-4 me-2" />
-                        {t("security")}
-                    </TabsTrigger>
-                </TabsList>
+                <TabsContent value="profile" className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                    <div className="grid lg:grid-cols-3 gap-8">
+                        <div className="lg:col-span-2 space-y-8">
+                            <Card className="rounded-2xl border-2 shadow-sm overflow-hidden">
+                                <CardHeader className="bg-muted/30 border-b">
+                                    <CardTitle className="flex items-center gap-2">
+                                        <Info className="w-5 h-5 text-primary" />
+                                        {t("profileInfo")}
+                                    </CardTitle>
+                                </CardHeader>
+                                <CardContent className="p-8">
+                                    <form onSubmit={handleSaveProfile} className="space-y-6">
+                                        <div className="grid grid-cols-2 gap-6">
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("firstName")}</Label>
+                                                <Input name="first_name" defaultValue={user?.personal_info?.first_name} className="h-12 bg-muted/20 border-2 focus:border-primary/50" />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("lastName")}</Label>
+                                                <Input name="last_name" defaultValue={user?.personal_info?.last_name} className="h-12 bg-muted/20 border-2 focus:border-primary/50" />
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-6">
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("gender")}</Label>
+                                                <select
+                                                    name="gender"
+                                                    defaultValue={user?.personal_info?.gender}
+                                                    className="flex h-12 w-full rounded-md border-2 border-input bg-muted/20 px-3 py-2 text-sm focus:border-primary/50 transition-all outline-none"
+                                                >
+                                                    <option value="male">{t("male")}</option>
+                                                    <option value="female">{t("female")}</option>
+                                                </select>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("nationalId")}</Label>
+                                                <Input name="national_id" defaultValue={user?.personal_info?.national_id} className="h-12 bg-muted/20 border-2 focus:border-primary/50" />
+                                            </div>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("phoneNumber")}</Label>
+                                            <div className="relative">
+                                                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                                <Input name="phone_main" defaultValue={user?.personal_info?.phones?.[0]?.number} className="h-12 pl-10 bg-muted/20 border-2 focus:border-primary/50" />
+                                            </div>
+                                        </div>
+                                        {student && (
+                                            <div className="space-y-2 p-4 bg-green-500/5 border border-green-500/20 rounded-2xl">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-green-600 flex items-center gap-2">
+                                                    <MessageCircle className="w-4 h-4" />
+                                                    {t("whatsappNotificationPhone") || "WhatsApp Notification Phone"}
+                                                </Label>
+                                                <div className="relative mt-2">
+                                                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-green-600" />
+                                                    <Input
+                                                        name="whatsapp_notification_phone"
+                                                        defaultValue={student?.whatsapp_notification_phone}
+                                                        className="h-12 pl-10 bg-white border-2 border-green-200 focus:border-green-500 text-green-700 font-bold"
+                                                        placeholder="+201..."
+                                                    />
+                                                </div>
+                                                <p className="text-[10px] text-muted-foreground mt-2 italic">
+                                                    {t("whatsappPhoneDesc") || "This number will be used for automated absence and result alerts."}
+                                                </p>
+                                            </div>
+                                        )}
+                                        <div className="space-y-2">
+                                            <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("addressLine")}</Label>
+                                            <div className="relative">
+                                                <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                                <Input name="address_line" defaultValue={user?.personal_info?.addresses?.[0]?.address_line} className="h-12 pl-10 bg-muted/20 border-2 focus:border-primary/50" />
+                                            </div>
+                                        </div>
+                                        <div className="p-6 bg-primary/5 rounded-2xl border border-primary/10 border-dashed">
+                                            <h3 className="text-sm font-bold flex items-center gap-2 mb-4 text-primary">
+                                                <ShieldAlert className="w-4 h-4" />
+                                                {t("emergencyContact")}
+                                            </h3>
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                                <Input name="emergency_name" placeholder={t("contactName")} defaultValue={user?.personal_info?.emergency_contact?.name} className="h-10 border-primary/20" />
+                                                <Input name="emergency_relation" placeholder={t("relation")} defaultValue={user?.personal_info?.emergency_contact?.relation} className="h-10 border-primary/20" />
+                                                <Input name="emergency_phone" placeholder={t("contactPhone")} defaultValue={user?.personal_info?.emergency_contact?.phone} className="h-10 border-primary/20" />
+                                            </div>
+                                        </div>
+                                        <Button type="submit" disabled={isSaving} className="w-full h-12 text-lg font-bold shadow-lg shadow-primary/20 rounded-xl">
+                                            {isSaving ? <RefreshCw className="w-5 h-5 animate-spin me-2" /> : <Save className="w-5 h-5 me-2" />}
+                                            {t("saveChanges")}
+                                        </Button>
+                                    </form>
+                                </CardContent>
+                            </Card>
+                        </div>
+                        <div className="space-y-8">
+                            <Card className="rounded-2xl border-2 shadow-sm overflow-hidden">
+                                <CardHeader className="bg-muted/30 border-b">
+                                    <CardTitle className="text-sm uppercase tracking-widest font-black">{t("chooseAvatar") || "Avatar Selection"}</CardTitle>
+                                </CardHeader>
+                                <CardContent className="p-6">
+                                    <AvatarSelection
+                                        gender={gender as any}
+                                        currentAvatar={user?.personal_info?.gender === 'female' ? "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" : "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix"}
+                                        onSelect={handleAvatarSelect}
+                                    />
+                                </CardContent>
+                            </Card>
+                        </div>
+                    </div>
+                </TabsContent>
 
-                <form onSubmit={handleSaveProfile}>
-                    <TabsContent value="basic" className="mt-6 space-y-4">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>{t("publicProfile")}</CardTitle>
-                                <CardDescription>{t("publicProfileDesc")}</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="first_name">{t("firstName")} <span className="text-destructive">*</span></Label>
-                                        <Input id="first_name" name="first_name" defaultValue={user?.personal_info?.first_name} required />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="last_name">{t("lastName")} <span className="text-destructive">*</span></Label>
-                                        <Input id="last_name" name="last_name" defaultValue={user?.personal_info?.last_name} required />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="email">{t("emailAddress")}</Label>
-                                        <Input id="email" value={user?.email} disabled className="bg-muted" />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="gender">{t("gender")}</Label>
-                                        <select
-                                            id="gender"
-                                            name="gender"
-                                            defaultValue={user?.personal_info?.gender}
-                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                                        >
-                                            <option value="male">{t("male")}</option>
-                                            <option value="female">{t("female")}</option>
-                                        </select>
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="national_id">{t("nationalId")}</Label>
-                                        <Input id="national_id" name="national_id" defaultValue={user?.personal_info?.national_id} />
-                                    </div>
-                                </div>
-                                <div className="flex justify-end pt-4">
-                                    <Button type="submit" disabled={isSaving}>
-                                        {isSaving ? <RefreshCw className="h-4 w-4 animate-spin me-2" /> : <Save className="h-4 w-4 me-2" />}
-                                        {t("saveChanges")}
-                                    </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
-
-                    <TabsContent value="contact" className="mt-6 space-y-4">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>{t("phones")}</CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="space-y-2">
-                                    <Label htmlFor="phone_main">{t("phoneNumber")}</Label>
-                                    <Input id="phone_main" name="phone_main" defaultValue={user?.personal_info?.phones?.[0]?.number} placeholder="0123456789" />
-                                </div>
-                                <Separator className="my-6" />
-                                <h3 className="font-semibold flex items-center gap-2">
-                                    <MapPin className="h-4 w-4" />
-                                    {t("addresses")}
-                                </h3>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div className="col-span-full space-y-2">
-                                        <Label htmlFor="address_line">{t("addressLine")}</Label>
-                                        <Input id="address_line" name="address_line" defaultValue={user?.personal_info?.addresses?.[0]?.address_line} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="city">{t("city")}</Label>
-                                        <Input id="city" name="city" defaultValue={user?.personal_info?.addresses?.[0]?.city} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="state">{t("state")}</Label>
-                                        <Input id="state" name="state" defaultValue={user?.personal_info?.addresses?.[0]?.state} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="postal_code">{t("postalCode")}</Label>
-                                        <Input id="postal_code" name="postal_code" defaultValue={user?.personal_info?.addresses?.[0]?.postal_code} />
-                                    </div>
-                                </div>
-                                <div className="flex justify-end pt-4">
-                                    <Button type="submit" disabled={isSaving}>
-                                        <Save className="h-4 w-4 me-2" />
-                                        {t("saveChanges")}
-                                    </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
-
-                    <TabsContent value="emergency" className="mt-6 space-y-4">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>{t("emergencyContact")}</CardTitle>
-                                <CardDescription>Who should we contact in case of an emergency?</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="emergency_name">{t("contactName")}</Label>
-                                        <Input id="emergency_name" name="emergency_name" defaultValue={user?.personal_info?.emergency_contact?.name} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="emergency_relation">{t("relation")}</Label>
-                                        <Input id="emergency_relation" name="emergency_relation" defaultValue={user?.personal_info?.emergency_contact?.relation} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="emergency_phone">{t("contactPhone")}</Label>
-                                        <Input id="emergency_phone" name="emergency_phone" defaultValue={user?.personal_info?.emergency_contact?.phone} />
-                                    </div>
-                                </div>
-                                <div className="flex justify-end pt-4">
-                                    <Button type="submit" disabled={isSaving}>
-                                        <Save className="h-4 w-4 me-2" />
-                                        {t("saveChanges")}
-                                    </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </TabsContent>
-                </form>
-
-                <TabsContent value="preferences" className="mt-6 space-y-6">
-                    {/* Language Selection */}
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>{t("language")}</CardTitle>
+                <TabsContent value="preferences" className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-3xl mx-auto space-y-8">
+                    <Card className="rounded-2xl border-2 shadow-sm overflow-hidden">
+                        <CardHeader className="bg-muted/30 border-b">
+                            <CardTitle className="flex items-center gap-2">
+                                <Languages className="w-5 h-5 text-primary" />
+                                {t("language")}
+                            </CardTitle>
                             <CardDescription>{t("languageDesc")}</CardDescription>
                         </CardHeader>
-                        <CardContent className="flex flex-col sm:flex-row gap-4">
+                        <CardContent className="p-8 grid grid-cols-2 gap-4">
                             <Button
                                 variant={language === "en" ? "default" : "outline"}
                                 onClick={() => setLanguage("en")}
-                                className="flex-1"
+                                className={cn("h-16 text-lg font-bold rounded-xl border-2 transition-all", language === 'en' && "shadow-xl")}
                             >
                                 English
                             </Button>
                             <Button
                                 variant={language === "ar" ? "default" : "outline"}
                                 onClick={() => setLanguage("ar")}
-                                className="flex-1"
+                                className={cn("h-16 text-lg font-bold rounded-xl border-2 transition-all", language === 'ar' && "shadow-xl")}
                             >
                                 العربية
                             </Button>
                         </CardContent>
                     </Card>
 
-                    {/* Theme Toggle */}
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>{t("theme")}</CardTitle>
-                            <CardDescription>{t("themeDesc")}</CardDescription>
+                    <Card className="rounded-2xl border-2 shadow-sm overflow-hidden">
+                        <CardHeader className="bg-muted/30 border-b">
+                            <CardTitle className="flex items-center gap-2">
+                                <Sun className="w-5 h-5 text-primary" />
+                                {t("theme")}
+                            </CardTitle>
                         </CardHeader>
-                        <CardContent className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                                <Label>{t("darkMode")}</Label>
+                        <CardContent className="p-8 flex items-center justify-between">
+                            <div className="space-y-1">
+                                <Label className="text-lg font-bold">{t("darkMode")}</Label>
                                 <p className="text-sm text-muted-foreground">{t("darkModeDesc")}</p>
                             </div>
-                            <Button variant="outline" size="icon" onClick={toggleTheme} className="h-10 w-10">
-                                {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={toggleTheme}
+                                className="h-16 w-16 rounded-2xl border-4 bg-muted/50 hover:bg-muted transition-colors"
+                            >
+                                {theme === "dark" ? <Sun className="h-8 w-8 text-yellow-500" /> : <Moon className="h-8 w-8 text-blue-500" />}
                             </Button>
-                        </CardContent>
-                    </Card>
-
-                    {/* System Info */}
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>{t("systemInfo")}</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-2">
-                            <div className="flex justify-between text-sm">
-                                <span className="text-muted-foreground">{t("version")}</span>
-                                <span className="font-mono">1.2.5-stable</span>
-                            </div>
-                            <div className="flex justify-between text-sm">
-                                <span className="text-muted-foreground">{t("buildDate")}</span>
-                                <span className="font-mono">2025-12-28</span>
-                            </div>
                         </CardContent>
                     </Card>
                 </TabsContent>
 
-                <TabsContent value="security" className="mt-6 space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>{t("changePassword") || "Change Password"}</CardTitle>
-                            <CardDescription>{t("changePasswordDesc") || "Update your password to keep your account secure"}</CardDescription>
+                <TabsContent value="security" className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-3xl mx-auto space-y-8">
+                    <Card className="rounded-2xl border-2 shadow-sm overflow-hidden">
+                        <CardHeader className="bg-muted/30 border-b">
+                            <CardTitle className="flex items-center gap-2">
+                                <Lock className="w-5 h-5 text-primary" />
+                                {t("changePassword")}
+                            </CardTitle>
                         </CardHeader>
-                        <CardContent>
-                            <form onSubmit={handleChangePassword} className="space-y-4">
+                        <CardContent className="p-8">
+                            <form onSubmit={handleChangePassword} className="space-y-6">
                                 <div className="space-y-2">
-                                    <Label htmlFor="currentPassword">{t("currentPassword") || "Current Password"} <span className="text-destructive">*</span></Label>
+                                    <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("currentPassword")}</Label>
                                     <Input
-                                        id="currentPassword"
                                         type="password"
                                         value={passwordData.currentPassword}
                                         onChange={(e) => setPasswordData({ ...passwordData, currentPassword: e.target.value })}
-                                        required
+                                        className="h-12 bg-muted/20 border-2"
                                     />
                                 </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="newPassword">{t("newPassword") || "New Password"} <span className="text-destructive">*</span></Label>
-                                    <Input
-                                        id="newPassword"
-                                        type="password"
-                                        value={passwordData.newPassword}
-                                        onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
-                                        required
-                                    />
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div className="space-y-2">
+                                        <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("newPassword")}</Label>
+                                        <Input
+                                            type="password"
+                                            value={passwordData.newPassword}
+                                            onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
+                                            className="h-12 bg-muted/20 border-2"
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">{t("confirmPassword")}</Label>
+                                        <Input
+                                            type="password"
+                                            value={passwordData.confirmPassword}
+                                            onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
+                                            className="h-12 bg-muted/20 border-2"
+                                        />
+                                    </div>
                                 </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="confirmPassword">{t("confirmPassword") || "Confirm New Password"} <span className="text-destructive">*</span></Label>
-                                    <Input
-                                        id="confirmPassword"
-                                        type="password"
-                                        value={passwordData.confirmPassword}
-                                        onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
-                                        required
-                                    />
-                                </div>
-                                <div className="flex justify-end pt-2">
-                                    <Button type="submit" disabled={isChangingPassword}>
-                                        {isChangingPassword ? <RefreshCw className="h-4 w-4 animate-spin me-2" /> : <Lock className="h-4 w-4 me-2" />}
-                                        {t("updatePassword") || "Update Password"}
-                                    </Button>
-                                </div>
+                                <Button type="submit" disabled={isChangingPassword} className="w-full h-12 font-bold rounded-xl shadow-lg shadow-primary/20">
+                                    {isChangingPassword ? <RefreshCw className="w-5 h-5 animate-spin me-2" /> : <Shield className="w-5 h-5 me-2" />}
+                                    {t("updatePassword")}
+                                </Button>
                             </form>
                         </CardContent>
                     </Card>
 
-                    {/* Danger Zone */}
-                    <Card className="border-destructive/50">
+                    <Card className="border-2 border-destructive/20 bg-destructive/5 rounded-2xl shadow-sm overflow-hidden mt-12">
                         <CardHeader>
                             <CardTitle className="text-destructive flex items-center gap-2">
-                                <AlertTriangle className="h-5 w-5" />
+                                <AlertTriangle className="h-6 w-6" />
                                 {t("dangerZone")}
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="space-y-4">
-                            <p className="text-sm text-muted-foreground">{t("resetDesc")}</p>
-                            <Button variant="destructive" className="flex items-center gap-2" onClick={resetSettings}>
-                                <RefreshCw className="h-4 w-4" />
-                                {t("resetSettings")}
+                        <CardContent className="p-8 pt-0 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                            <div className="space-y-1">
+                                <p className="font-bold text-destructive">{t("resetSettings")}</p>
+                                <p className="text-sm text-destructive/70">{t("resetDesc")}</p>
+                            </div>
+                            <Button variant="destructive" size="lg" className="rounded-xl font-bold px-8 shadow-lg shadow-destructive/20" onClick={resetSettings}>
+                                <RefreshCw className="h-5 w-5 me-2" />
+                                {t("resetAll")}
                             </Button>
                         </CardContent>
                     </Card>
                 </TabsContent>
 
                 {(user?.role === 'admin' || user?.role === 'super_admin') && (
-                    <TabsContent value="school" className="mt-6 space-y-4">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>{t("schoolSettings")}</CardTitle>
-                                <CardDescription>{t("schoolSettingsDesc")}</CardDescription>
+                    <TabsContent value="school" className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-4xl mx-auto space-y-8">
+                        <Card className="rounded-2xl border-2 shadow-sm overflow-hidden">
+                            <CardHeader className="bg-muted/30 border-b">
+                                <CardTitle className="flex items-center gap-2">
+                                    <School className="w-5 h-5 text-primary" />
+                                    {t("schoolSettings")}
+                                </CardTitle>
                             </CardHeader>
-                            <CardContent className="space-y-6">
-                                <div className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label>{t("weekendDays")}</Label>
-                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            <CardContent className="p-8">
+                                <div className="space-y-8">
+                                    <div className="space-y-4">
+                                        <Label className="text-sm font-black uppercase tracking-widest text-muted-foreground">{t("weekendDays")}</Label>
+                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                                             {[
                                                 { id: 0, label: t("sunday") },
                                                 { id: 1, label: t("monday") },
@@ -594,34 +570,30 @@ export default function SettingsPage() {
                                                 { id: 5, label: t("friday") },
                                                 { id: 6, label: t("saturday") }
                                             ].map((day) => (
-                                                <div key={day.id} className="flex items-center space-x-2">
-                                                    <input
-                                                        type="checkbox"
-                                                        id={`day-${day.id}`}
-                                                        checked={schoolSettings.weekend_days.includes(day.id)}
-                                                        onChange={(e) => {
-                                                            const newDays = e.target.checked
-                                                                ? [...schoolSettings.weekend_days, day.id]
-                                                                : schoolSettings.weekend_days.filter(d => d !== day.id)
-                                                            setSchoolSettings({ ...schoolSettings, weekend_days: newDays })
-                                                        }}
-                                                        className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                                                    />
-                                                    <Label htmlFor={`day-${day.id}`} className="text-sm font-normal cursor-pointer">
-                                                        {day.label}
-                                                    </Label>
+                                                <div key={day.id} className={cn(
+                                                    "flex items-center justify-between p-4 rounded-xl border-2 transition-all cursor-pointer",
+                                                    schoolSettings.weekend_days.includes(day.id) ? "border-primary bg-primary/5" : "border-muted-foreground/10 hover:border-primary/30"
+                                                )} onClick={() => {
+                                                    const newDays = schoolSettings.weekend_days.includes(day.id)
+                                                        ? schoolSettings.weekend_days.filter(d => d !== day.id)
+                                                        : [...schoolSettings.weekend_days, day.id]
+                                                    setSchoolSettings({ ...schoolSettings, weekend_days: newDays })
+                                                }}>
+                                                    <span className="font-bold">{day.label}</span>
+                                                    <div className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center", schoolSettings.weekend_days.includes(day.id) ? "border-primary bg-primary" : "border-muted-foreground")}>
+                                                        {schoolSettings.weekend_days.includes(day.id) && <CheckCircle className="w-3 h-3 text-white" />}
+                                                    </div>
                                                 </div>
                                             ))}
                                         </div>
                                     </div>
 
-                                    <div className="space-y-2 max-w-xs">
-                                        <Label htmlFor="week_start">{t("weekStartDay")}</Label>
+                                    <div className="space-y-4 max-w-sm">
+                                        <Label className="text-sm font-black uppercase tracking-widest text-muted-foreground">{t("weekStartDay")}</Label>
                                         <select
-                                            id="week_start"
                                             value={schoolSettings.week_start}
                                             onChange={(e) => setSchoolSettings({ ...schoolSettings, week_start: parseInt(e.target.value) })}
-                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                                            className="flex h-12 w-full rounded-md border-2 border-input bg-muted/20 px-3 py-2 text-lg font-bold outline-none focus:border-primary"
                                         >
                                             <option value={0}>{t("sunday")}</option>
                                             <option value={1}>{t("monday")}</option>
@@ -632,11 +604,9 @@ export default function SettingsPage() {
                                             <option value={6}>{t("saturday")}</option>
                                         </select>
                                     </div>
-                                </div>
 
-                                <div className="flex justify-end pt-4">
-                                    <Button onClick={handleSaveSchoolSettings} disabled={isSaving || isLoadingSchool}>
-                                        {isSaving ? <RefreshCw className="h-4 w-4 animate-spin me-2" /> : <Save className="h-4 w-4 me-2" />}
+                                    <Button onClick={handleSaveSchoolSettings} disabled={isSaving || isLoadingSchool} className="w-full h-14 text-lg font-black shadow-xl rounded-2xl">
+                                        {isSaving ? <RefreshCw className="w-5 h-5 animate-spin me-2" /> : <Save className="w-5 h-5 me-2" />}
                                         {t("saveChanges")}
                                     </Button>
                                 </div>
@@ -645,6 +615,14 @@ export default function SettingsPage() {
                     </TabsContent>
                 )}
             </Tabs>
-        </div >
+        </div>
+    )
+}
+
+function Badge({ children, className, variant = "default" }: { children: React.ReactNode, className?: string, variant?: "default" | "secondary" | "destructive" | "outline" }) {
+    return (
+        <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-bold border", className)}>
+            {children}
+        </span>
     )
 }

@@ -17,6 +17,15 @@ export interface Course {
         };
     };
     createdAt: string;
+    teacher_id?: {
+        _id: string;
+        user_id: {
+            personal_info: {
+                first_name: string;
+                last_name: string;
+            };
+        };
+    };
 }
 
 interface CourseState {

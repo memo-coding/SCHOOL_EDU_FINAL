@@ -44,15 +44,15 @@ export const StudentSubjectCell = memo(({
                 <DropdownMenuSeparator />
                 {isLoading ? (
                     <div className="p-2 text-sm text-center text-muted-foreground">Loading subjects...</div>
-                ) : !subjects || subjects.length === 0 ? (
+                ) : !subjects || !Array.isArray(subjects) || subjects.length === 0 ? (
                     <div className="p-2 text-sm text-center text-muted-foreground">No subjects enrolled</div>
                 ) : (
                     subjects.map((sub: any, index: number) => (
                         <DropdownMenuItem key={index}>
                             <div className="flex flex-col gap-1 w-full">
-                                <span className="font-medium text-sm">{sub.subject_id?.subject_name}</span>
+                                <span className="font-medium text-sm">{sub?.subject_id?.subject_name || "Unknown Subject"}</span>
                                 <span className="text-xs text-muted-foreground">
-                                    {sub.subject_id?.subject_code} • {sub.subject_id?.credits} credits
+                                    {sub?.subject_id?.subject_code || "N/A"} • {sub?.subject_id?.credits || 0} credits
                                 </span>
                             </div>
                         </DropdownMenuItem>

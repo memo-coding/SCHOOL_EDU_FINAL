@@ -37,7 +37,8 @@ const register = asyncHandler(async (req, res) => {
   // Auto-create student profile
   await Student.create({
     user_id: user._id,
-    student_code: await Student.generateStudentCode()
+    student_code: await Student.generateStudentCode(),
+    whatsapp_notification_phone
   });
 
   const token = generateToken(user._id);
@@ -141,6 +142,14 @@ const updateProfile = asyncHandler(async (req, res) => {
     updates,
     { new: true, runValidators: true }
   );
+
+  // If student, also update their whatsapp_notification_phone if provided
+  if (user.role === ROLES.STUDENT && req.body.whatsapp_notification_phone) {
+    await Student.findOneAndUpdate(
+      { user_id: user._id },
+      { whatsapp_notification_phone: req.body.whatsapp_notification_phone }
+    );
+  }
 
   res.status(200).json({
     success: true,

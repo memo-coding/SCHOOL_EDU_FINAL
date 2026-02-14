@@ -17,6 +17,15 @@ const chatRoutes = require('./chat');
 const courseRoutes = require('./courses');
 const examRoutes = require('./exams');
 const materialRoutes = require('./materials');
+const staffRoutes = require('./staffRoutes');
+const homeworkRoutes = require('./homeworkRoutes');
+const certificateRoutes = require('./certificateRoutes');
+const liveRoutes = require('./liveRoutes');
+const downloadRoutes = require('./downloadRoutes');
+
+const { standaloneRouter: videoCommentStandaloneRouter } = require('./videoCommentRoutes');
+
+const paymobRoutes = require('./paymobRoutes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -26,6 +35,7 @@ router.use('/classes', classRoutes);
 router.use('/subjects', subjectRoutes);
 router.use('/class-subjects', classSubjectRoutes);
 router.use('/fees', feeRoutes);
+router.use('/finance', require('./financeRoutes'));
 router.use('/absences', absenceRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/schedules', scheduleRoutes);
@@ -34,6 +44,13 @@ router.use('/chat', chatRoutes);
 router.use('/courses', courseRoutes);
 router.use('/exams', examRoutes);
 router.use('/materials', materialRoutes);
+router.use('/staff', staffRoutes);
+router.use('/homework', homeworkRoutes);
+router.use('/certificates', certificateRoutes);
+router.use('/live', liveRoutes);
+router.use('/comments', videoCommentStandaloneRouter);
+router.use('/payments/paymob', paymobRoutes);
+router.use('/download', downloadRoutes);
 
 router.get('/health', (req, res) => {
   res.status(200).json({

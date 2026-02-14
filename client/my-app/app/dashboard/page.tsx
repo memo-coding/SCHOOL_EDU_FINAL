@@ -32,19 +32,24 @@ export default function DashboardPage() {
         dispatch(fetchDashboardStats())
     }, [dispatch, token, initialized])
 
-    if (loading && !stats) {
+    if ((loading || !initialized) && !stats) {
         return (
             <div className="p-8 flex items-center justify-center min-h-[400px]">
-                <LoadingSpinner text={`${t("loading")}...`} />
+                <div className="flex flex-col items-center gap-4">
+                    <LoadingSpinner />
+                    <p className="text-muted-foreground animate-pulse">
+                        {initialized ? t("loadingDashboardStats") || "Loading dashboard statistics..." : t("initializingSession") || "Initializing session..."}
+                    </p>
+                </div>
             </div>
         )
     }
 
-    if (error) {
+    if (error && !stats) {
         return (
-            <div className="p-8">
+            <div className="p-8 flex items-center justify-center min-h-[400px]">
                 <ErrorState
-                    title="Error Loading Dashboard"
+                    title={t("errorLoadingDashboard") || "Error Loading Dashboard"}
                     message={error}
                     onRetry={() => dispatch(fetchDashboardStats())}
                 />
@@ -53,7 +58,7 @@ export default function DashboardPage() {
     }
 
     return (
-        <div className="p-6 space-y-6">
+        <div className="pt-2 px-6 pb-6 space-y-6">
             <h1 className="text-3xl font-bold tracking-tight">{t("dashboard")}</h1>
 
             <StatsCards stats={stats} />

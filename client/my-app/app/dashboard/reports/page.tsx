@@ -41,6 +41,7 @@ interface FinancialHealth {
     overdue: number;
     partial: number;
     totalCollected: number;
+    totalExpenses: number;
 }
 
 interface StudentStats {
@@ -74,6 +75,43 @@ export default function ReportsPage() {
     useEffect(() => {
         fetchData()
     }, [])
+
+    const handleExportCSV = () => {
+        if (!stats) return
+
+        const rows = [
+            ["Category", "Value"],
+            ["Total Students", stats.students.total],
+            ["Active Students", stats.students.active],
+            ["Total Collected (LE)", stats.financialHealth.totalCollected],
+            ["Total Expenses (LE)", stats.financialHealth.totalExpenses],
+            ["Financial - Paid", stats.financialHealth.paid],
+            ["Financial - Pending", stats.financialHealth.pending],
+            ["Financial - Overdue", stats.financialHealth.overdue],
+            ["Financial - Partial", stats.financialHealth.partial],
+            ["", ""],
+            ["Attendance Month", "Absences"]
+        ]
+
+        attendanceData.forEach(item => {
+            rows.push([item.month, item.absences.toString()])
+        })
+
+        const csvContent = rows.map(e => e.join(",")).join("\n")
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.setAttribute("href", url)
+        link.setAttribute("download", `school_report_${new Date().toISOString().split('T')[0]}.csv`)
+        link.style.visibility = 'hidden'
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+    }
+
+    const handleExportPDF = () => {
+        window.print()
+    }
 
     const fetchData = useCallback(async () => {
         try {
@@ -113,12 +151,12 @@ export default function ReportsPage() {
                     <h1 className="text-3xl font-bold tracking-tight">{t("reports")}</h1>
                     <p className="text-muted-foreground">{t("reportsDesc")}</p>
                 </div>
-                <div className="flex gap-2">
-                    <Button variant="outline" size="sm">
+                <div className="flex gap-2 no-print">
+                    <Button variant="outline" size="sm" onClick={handleExportPDF}>
                         <Download className="h-4 w-4 me-2" />
                         Export PDF
                     </Button>
-                    <Button variant="outline" size="sm">
+                    <Button variant="outline" size="sm" onClick={handleExportCSV}>
                         <Download className="h-4 w-4 me-2" />
                         Export CSV
                     </Button>
@@ -171,13 +209,15 @@ export default function ReportsPage() {
                 </Card>
                 <Card>
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">{t("systemHealth")}</CardTitle>
-                        <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                        <CardTitle className="text-sm font-medium">{t("totalExpenses")}</CardTitle>
+                        <TrendingDown className="h-4 w-4 text-red-500" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">98.2%</div>
-                        <p className="text-xs text-muted-foreground text-green-500">
-                            {t("operational")}
+                        <div className="text-2xl font-bold">
+                            LE {(stats?.financialHealth?.totalExpenses || 0).toLocaleString()}
+                        </div>
+                        <p className="text-xs text-muted-foreground text-red-500">
+                            {t("shiftExpenses")}
                         </p>
                     </CardContent>
                 </Card>

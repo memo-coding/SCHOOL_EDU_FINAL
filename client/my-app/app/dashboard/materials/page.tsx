@@ -197,7 +197,9 @@ export default function MaterialsPage() {
                                         </div>
                                         <div>
                                             <h3 className="font-semibold truncate max-w-[150px]">{m.title}</h3>
-                                            <Badge variant="outline" className="text-[10px] uppercase">{m.type}</Badge>
+                                            {m.type && (
+                                                <Badge variant="outline" className="text-[10px] uppercase">{m.type}</Badge>
+                                            )}
                                         </div>
                                     </div>
                                     {isAuthorized && (
@@ -215,7 +217,15 @@ export default function MaterialsPage() {
                                             By {m.uploaded_by?.personal_info?.first_name || "Admin"}
                                         </span>
                                         <Button size="sm" variant="outline" className="gap-2" asChild>
-                                            <a href={m.url.startsWith('http') ? m.url : `http://localhost:5001${m.url}`} target="_blank" rel="noopener noreferrer">
+                                            <a
+                                                href={
+                                                    m.type === 'link'
+                                                        ? (m.url.startsWith('http') ? m.url : `https://${m.url}`)
+                                                        : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'}/api/download/view/${m.url.replace(/^\/uploads\//, '')}`
+                                                }
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
                                                 {m.type === 'link' ? "Visit" : "Open"}
                                             </a>
                                         </Button>

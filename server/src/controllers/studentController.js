@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
-const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject, Setting } = require('../models');
+const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject, Setting, ExamResult, Notification } = require('../models');
+const { getIO } = require('../socket');
+const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION, ROLES } = require('../config/constants');
 
@@ -9,6 +11,34 @@ const getStudents = asyncHandler(async (req, res) => {
   const skip = (page - 1) * limit;
 
   const mongoFilter = {};
+
+  try {
+    const studentUsers = await User.find({ role: ROLES.STUDENT }).select('_id personal_info');
+    const existingProfiles = await Student.find({}).select('user_id');
+    const existingUserIds = new Set(existingProfiles.map(p => p.user_id.toString()));
+
+    const missingProfiles = studentUsers.filter(u => !existingUserIds.has(u._id.toString()));
+
+    if (missingProfiles.length > 0) {
+      console.log(`[Sync] Found ${missingProfiles.length} student users without profiles. Creating...`);
+      for (const user of missingProfiles) {
+        try {
+          const studentCode = await Student.generateStudentCode();
+          await Student.create({
+            user_id: user._id,
+            student_code: studentCode,
+            whatsapp_notification_phone: user.personal_info?.phones?.[0]?.number || '0000000000',
+            class_id: null,
+            academic_status: 'active',
+            fee_status: 'pending'
+          });
+        } catch (e) { console.error('Error creating profile:', e); }
+      }
+    }
+  } catch (err) {
+    console.error('[Sync] Error checking profiles:', err);
+  }
+
 
   if (req.query.class_id) {
     mongoFilter.class_id = new mongoose.Types.ObjectId(req.query.class_id);
@@ -24,6 +54,10 @@ const getStudents = asyncHandler(async (req, res) => {
     mongoFilter.user_id = new mongoose.Types.ObjectId(req.user._id);
   }
 
+  if (req.query.deletion_status) {
+    mongoFilter['deletion_request.status'] = req.query.deletion_status;
+  }
+
   // Optimized Search Logic: Search User collection first for performance
   if (req.query.search) {
     const searchRegex = new RegExp(req.query.search, 'i');
@@ -31,7 +65,8 @@ const getStudents = asyncHandler(async (req, res) => {
       $or: [
         { email: searchRegex },
         { 'personal_info.first_name': searchRegex },
-        { 'personal_info.last_name': searchRegex }
+        { 'personal_info.last_name': searchRegex },
+        { 'personal_info.phones.number': searchRegex }
       ]
     }).select('_id').lean();
 
@@ -39,7 +74,8 @@ const getStudents = asyncHandler(async (req, res) => {
 
     mongoFilter.$or = [
       { student_code: searchRegex },
-      { user_id: { $in: userIds } }
+      { user_id: { $in: userIds } },
+      { whatsapp_notification_phone: searchRegex }
     ];
   }
 
@@ -108,42 +144,31 @@ const getStudents = asyncHandler(async (req, res) => {
         'user_id.password': 0,
         'user_id.otp': 0,
         'user_id.otp_expires': 0,
-        'user_id.refresh_token': 0
+        'user_id.refresh_token': 0,
+        'user_id.personal_info.address': 0
       }
     }
   ];
 
-  // Fetch data, total for pagination
-  const promises = [
+  // Optimization: Fetch total count parallel with aggregation
+  const [students, total, globalStats] = await Promise.all([
     Student.aggregate(pipeline),
-    Student.countDocuments(mongoFilter)
-  ];
-
-  // Only calculate global stats if explicitly requested to save resources (optimization phase 2)
-  if (req.query.include_stats === 'true') {
-    promises.push(Student.aggregate([
-      {
-        $group: {
-          _id: null,
-          total: { $sum: 1 },
-          active: {
-            $sum: { $cond: [{ $eq: ['$academic_status', 'active'] }, 1, 0] }
-          },
-          graduated: {
-            $sum: { $cond: [{ $eq: ['$academic_status', 'graduated'] }, 1, 0] }
-          },
-          suspended: {
-            $sum: { $cond: [{ $eq: ['$academic_status', 'suspended'] }, 1, 0] }
+    Student.countDocuments(mongoFilter),
+    req.query.include_stats === 'true' ?
+      Student.aggregate([
+        { $match: mongoFilter },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            active: { $sum: { $cond: [{ $eq: ['$academic_status', 'active'] }, 1, 0] } },
+            graduated: { $sum: { $cond: [{ $eq: ['$academic_status', 'graduated'] }, 1, 0] } },
+            suspended: { $sum: { $cond: [{ $eq: ['$academic_status', 'suspended'] }, 1, 0] } }
           }
         }
-      }
-    ]));
-  }
+      ]) : Promise.resolve([])
+  ]);
 
-  const results = await Promise.all(promises);
-  const students = results[0];
-  const total = results[1];
-  const globalStats = req.query.include_stats === 'true' ? results[2] : [];
 
   const stats = globalStats[0] || (req.query.include_stats === 'true' ? { total: 0, active: 0, graduated: 0, suspended: 0 } : null);
 
@@ -207,7 +232,8 @@ const getStudents = asyncHandler(async (req, res) => {
 const getStudent = asyncHandler(async (req, res) => {
   const student = await Student.findById(req.params.id)
     .populate('user_id', 'username email personal_info is_active')
-    .populate('class_id', 'class_name grade section academic_year');
+    .populate('class_id', 'class_name grade section academic_year')
+    .lean();
 
   if (!student) {
     return res.status(404).json({
@@ -227,9 +253,22 @@ const getStudent = asyncHandler(async (req, res) => {
 const getStudentDetails = asyncHandler(async (req, res) => {
   const studentId = new mongoose.Types.ObjectId(req.params.id);
 
-  const student = await Student.findById(studentId)
-    .populate('user_id', 'username email personal_info is_active')
-    .populate('class_id', 'class_name grade section academic_year');
+  const [student, absenceCount, absenceBySubject, feeSummary, recentFees] = await Promise.all([
+    Student.findById(studentId)
+      .populate('user_id', 'username email personal_info is_active')
+      .populate('class_id', 'class_name grade section academic_year')
+      .lean(),
+    Absence.countDocuments({
+      student_id: studentId,
+      status: 'approved'
+    }).lean(),
+    Absence.getAbsenceBySubject(studentId),
+    Fee.getStudentFeesSummary(studentId),
+    Fee.find({ student_id: studentId })
+      .sort({ due_date: -1 })
+      .limit(5)
+      .lean()
+  ]);
 
   if (!student) {
     return res.status(404).json({
@@ -259,70 +298,21 @@ const getStudentDetails = asyncHandler(async (req, res) => {
             select: 'teacher_code'
           }
         ]
-      }),
+      }).lean(),
     ClassSubject.find({ class_id: classId, status: 'active' })
       .populate('subject_id', 'subject_name subject_code credits')
       .populate('class_id', 'class_name grade section')
       .populate('teachers.teacher_id', 'teacher_code')
+      .lean()
   ]);
 
-  console.log(`[DEBUG] getStudentDetails for student ${student.student_code}:`);
-  console.log(`  - Student ID: ${studentId}`);
-  console.log(`  - Class ID found: ${classId}`);
-  console.log(`  - StudentSubjects count: ${studentSubjects.length}`);
-  console.log(`  - ClassSubjects count: ${classSubjects.length}`);
-
-  // Combine and deduplicate subjects
-  const subjectMap = new Map();
-
-  // 1. Add class subjects first (base list)
-  classSubjects.forEach(cs => {
-    if (cs.subject_id) {
-      subjectMap.set(cs._id.toString(), {
-        _id: cs._id,
-        subject_id: cs.subject_id,
-        class_id: cs.class_id,
-        teachers: cs.teachers,
-        source: 'class'
-      });
-    }
-  });
-
-  // 2. Add/Override with individual student subjects
-  studentSubjects.forEach(ss => {
-    if (ss.class_subject_id && ss.class_subject_id.subject_id) {
-      subjectMap.set(ss.class_subject_id._id.toString(), {
-        _id: ss.class_subject_id._id,
-        subject_id: ss.class_subject_id.subject_id,
-        class_id: ss.class_subject_id.class_id,
-        teachers: ss.class_subject_id.teachers,
-        status: ss.status,
-        source: 'individual'
-      });
-    }
-  });
-
-  const subjects = Array.from(subjectMap.values());
-
-  const absenceCount = await Absence.countDocuments({
-    student_id: studentId,
-    status: 'approved'
-  });
-
-  const absenceBySubject = await Absence.getAbsenceBySubject(studentId);
-
-  const feeSummary = await Fee.getStudentFeesSummary(studentId);
-
-  const recentFees = await Fee.find({ student_id: studentId })
-    .sort({ due_date: -1 })
-    .limit(5);
 
   res.status(200).json({
     success: true,
     message: 'Student details retrieved successfully',
     data: {
       student,
-      subjects: subjects,
+      subjects: classSubjects,
       attendance: {
         total_absences: absenceCount,
         by_subject: absenceBySubject
@@ -336,7 +326,7 @@ const getStudentDetails = asyncHandler(async (req, res) => {
 });
 
 const createStudent = asyncHandler(async (req, res) => {
-  const { user_id, class_id, student_code, parent_info, enrollment_date, subject_ids } = req.body;
+  const { user_id, class_id, student_code, parent_info, enrollment_date, subject_ids, whatsapp_notification_phone } = req.body;
 
   const user = await User.findById(user_id);
   if (!user) {
@@ -377,7 +367,8 @@ const createStudent = asyncHandler(async (req, res) => {
     class_id,
     student_code: generatedCode,
     parent_info,
-    enrollment_date
+    enrollment_date,
+    whatsapp_notification_phone
   });
 
   // Handle initial subject enrollment
@@ -396,6 +387,10 @@ const createStudent = asyncHandler(async (req, res) => {
     .populate('user_id', 'username email personal_info')
     .populate('class_id', 'class_name grade section');
 
+  await logActivity(req, 'ENROLL', 'Student', populatedStudent, {
+    student_code: generatedCode
+  });
+
   res.status(201).json({
     success: true,
     message: 'Student created successfully',
@@ -404,7 +399,17 @@ const createStudent = asyncHandler(async (req, res) => {
 });
 
 const updateStudent = asyncHandler(async (req, res) => {
-  const { class_id, parent_info, academic_status, fee_status } = req.body;
+  const {
+    class_id,
+    parent_info,
+    academic_status,
+    fee_status,
+    whatsapp_notification_phone,
+    first_name,
+    last_name,
+    email,
+    phone
+  } = req.body;
 
   const student = await Student.findById(req.params.id);
   if (!student) {
@@ -413,6 +418,38 @@ const updateStudent = asyncHandler(async (req, res) => {
       message: 'Student not found',
       errors: ['No student found with this ID']
     });
+  }
+
+  // Update associated user if personal info is provided
+  if (first_name || last_name || email || phone) {
+    const user = await User.findById(student.user_id);
+    if (user) {
+      if (email && email !== user.email) {
+        const existingUser = await User.findOne({ email });
+        if (existingUser) {
+          return res.status(400).json({
+            success: false,
+            message: 'Email already exists',
+            errors: ['Another user is already using this email']
+          });
+        }
+        user.email = email;
+      }
+
+      if (first_name) user.personal_info.first_name = first_name;
+      if (last_name) user.personal_info.last_name = last_name;
+
+      if (phone) {
+        if (!user.personal_info.phones) user.personal_info.phones = [];
+        if (user.personal_info.phones.length > 0) {
+          user.personal_info.phones[0].number = phone;
+        } else {
+          user.personal_info.phones.push({ number: phone, type: 'mobile' });
+        }
+      }
+
+      await user.save({ validateBeforeSave: true });
+    }
   }
 
   const oldClassId = student.class_id;
@@ -438,10 +475,13 @@ const updateStudent = asyncHandler(async (req, res) => {
   if (fee_status) {
     student.fee_status = fee_status;
   }
+  if (whatsapp_notification_phone) {
+    student.whatsapp_notification_phone = whatsapp_notification_phone;
+  }
 
   await student.save();
 
-  if (class_id && class_id.toString() !== oldClassId.toString()) {
+  if (class_id && (!oldClassId || class_id.toString() !== oldClassId.toString())) {
     const [oldClass, newClass] = await Promise.all([
       Class.findById(oldClassId),
       Class.findById(class_id)
@@ -453,6 +493,10 @@ const updateStudent = asyncHandler(async (req, res) => {
   const updatedStudent = await Student.findById(student._id)
     .populate('user_id', 'username email personal_info')
     .populate('class_id', 'class_name grade section');
+
+  await logActivity(req, 'UPDATE', 'Student', updatedStudent, {
+    updatedFields: Object.keys(req.body)
+  });
 
   res.status(200).json({
     success: true,
@@ -488,11 +532,293 @@ const deleteStudent = asyncHandler(async (req, res) => {
   });
 });
 
+const getHonorRoll = asyncHandler(async (req, res) => {
+  const { type = 'grades', class_id, subject_id, limit = 10 } = req.query;
+
+  let results = [];
+
+  if (type === 'grades') {
+    const pipeline = [
+      {
+        $lookup: {
+          from: 'exams',
+          localField: 'exam_id',
+          foreignField: '_id',
+          as: 'exam'
+        }
+      },
+      { $unwind: '$exam' }
+    ];
+
+    if (subject_id) {
+      pipeline.push({ $match: { 'exam.subject_id': new mongoose.Types.ObjectId(subject_id) } });
+    }
+
+    pipeline.push(
+      {
+        $group: {
+          _id: '$student_id',
+          averageScore: { $avg: { $multiply: [{ $divide: ['$score', '$totalPoints'] }, 100] } },
+          examsCount: { $sum: 1 }
+        }
+      },
+      { $sort: { averageScore: -1 } },
+      { $limit: parseInt(limit) },
+      {
+        $lookup: {
+          from: 'users',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'user'
+        }
+      },
+      { $unwind: '$user' },
+      {
+        $lookup: {
+          from: 'students',
+          localField: 'user._id',
+          foreignField: 'user_id',
+          as: 'student'
+        }
+      },
+      { $unwind: { path: '$student', preserveNullAndEmptyArrays: true } }
+    );
+
+    if (class_id) {
+      pipeline.push({ $match: { 'student.class_id': new mongoose.Types.ObjectId(class_id) } });
+    }
+
+    pipeline.push({
+      $project: {
+        score: { $round: ['$averageScore', 1] },
+        examsCount: 1,
+        student_code: '$student.student_code',
+        name: { $concat: ['$user.personal_info.first_name', ' ', '$user.personal_info.last_name'] },
+        class_id: '$student.class_id'
+      }
+    });
+
+    results = await ExamResult.aggregate(pipeline);
+  } else if (type === 'attendance') {
+    const studentMatch = {};
+    if (class_id) {
+      studentMatch.class_id = new mongoose.Types.ObjectId(class_id);
+    }
+
+    const pipeline = [
+      { $match: studentMatch },
+      {
+        $lookup: {
+          from: 'absences',
+          let: { studentId: '$_id' },
+          pipeline: [
+            { $match: { $expr: { $and: [{ $eq: ['$student_id', '$$studentId'] }, { $eq: ['$status', 'approved'] }] } } }
+          ],
+          as: 'absences'
+        }
+      },
+      { $addFields: { absenceCount: { $size: '$absences' } } },
+      { $sort: { absenceCount: 1, createdAt: 1 } },
+      { $limit: parseInt(limit) },
+      {
+        $lookup: {
+          from: 'users',
+          localField: 'user_id',
+          foreignField: '_id',
+          as: 'user'
+        }
+      },
+      { $unwind: '$user' },
+      {
+        $project: {
+          absenceCount: 1,
+          student_code: 1,
+          name: { $concat: ['$user.personal_info.first_name', ' ', '$user.personal_info.last_name'] },
+          class_id: 1
+        }
+      }
+    ];
+
+    results = await Student.aggregate(pipeline);
+  }
+
+  res.status(200).json({
+    success: true,
+    data: results
+  });
+});
+
+const requestStudentDeletion = asyncHandler(async (req, res) => {
+  const { reason } = req.body;
+  if (!reason) {
+    return res.status(400).json({ success: false, message: 'Reason is required for deletion request' });
+  }
+
+  const student = await Student.findById(req.params.id);
+  if (!student) {
+    return res.status(404).json({ success: false, message: 'Student not found' });
+  }
+
+  student.deletion_request = {
+    status: 'pending',
+    reason,
+    requested_by: req.user._id,
+    requested_at: new Date()
+  };
+
+  await student.save();
+
+  // Notify all super_admins
+  try {
+    const superAdmins = await User.find({ role: ROLES.SUPER_ADMIN }).select('_id');
+    const io = getIO();
+
+    for (const admin of superAdmins) {
+      const notificationData = {
+        recipient: admin._id,
+        sender: req.user._id,
+        titleEn: 'New Student Deletion Request',
+        titleAr: 'طلب حذف طالب جديد',
+        messageEn: `A deletion request has been submitted for student ${student.student_code} by ${req.user.username}`,
+        messageAr: `تم تقديم طلب حذف للطالب ${student.student_code} من قبل ${req.user.username}`,
+        type: 'warning'
+      };
+
+      const notification = await Notification.create(notificationData);
+
+      if (io) {
+        io.to(`user_${admin._id.toString()}`).emit('new_notification', {
+          ...notificationData,
+          _id: notification._id,
+          createdAt: notification.createdAt,
+          is_read: false
+        });
+      }
+    }
+  } catch (error) {
+    console.error('Failed to send deletion request notifications:', error);
+  }
+
+  await logActivity(req, 'DELETE_REQUEST', 'Student', student, { reason });
+
+  res.status(200).json({
+    success: true,
+    message: 'Deletion request submitted successfully',
+    data: student
+  });
+});
+
+const handleStudentDeletionRequest = asyncHandler(async (req, res) => {
+  const { action } = req.body; // 'approved' or 'rejected'
+  if (!['approved', 'rejected'].includes(action)) {
+    return res.status(400).json({ success: false, message: 'Invalid action. Must be approved or rejected' });
+  }
+
+  const student = await Student.findById(req.params.id);
+  if (!student) {
+    return res.status(404).json({ success: false, message: 'Student not found' });
+  }
+
+  if (action === 'rejected') {
+    student.deletion_request.status = 'rejected';
+    await student.save();
+
+    // Notify the requester
+    try {
+      if (student.deletion_request.requested_by) {
+        const io = getIO();
+        const notificationData = {
+          recipient: student.deletion_request.requested_by,
+          sender: req.user._id,
+          titleEn: 'Deletion Request Rejected',
+          titleAr: 'تم رفض طلب الحذف',
+          messageEn: `Your deletion request for student ${student.student_code} has been rejected`,
+          messageAr: `تم رفض طلب الحذف للطالب ${student.student_code} الخاص بك`,
+          type: 'error'
+        };
+
+        const notification = await Notification.create(notificationData);
+
+        if (io) {
+          io.to(`user_${student.deletion_request.requested_by.toString()}`).emit('new_notification', {
+            ...notificationData,
+            _id: notification._id,
+            createdAt: notification.createdAt,
+            is_read: false
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Failed to send deletion rejection notification:', error);
+    }
+
+    await logActivity(req, 'DELETE_REJECTED', 'Student', student);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Deletion request rejected',
+      data: student
+    });
+  }
+
+  // Approved - perform actual deletion
+  const classId = student.class_id;
+  const requestedBy = student.deletion_request.requested_by;
+  const studentCode = student.student_code;
+
+  await Student.findByIdAndDelete(req.params.id);
+
+  // Notify the requester of approval
+  try {
+    if (requestedBy) {
+      const io = getIO();
+      const notificationData = {
+        recipient: requestedBy,
+        sender: req.user._id,
+        titleEn: 'Deletion Request Approved',
+        titleAr: 'تمت الموافقة على طلب الحذف',
+        messageEn: `Your deletion request for student ${studentCode} has been approved`,
+        messageAr: `تمت الموافقة على طلب الحذف للطالب ${studentCode} الخاص بك`,
+        type: 'success'
+      };
+
+      const notification = await Notification.create(notificationData);
+
+      if (io) {
+        io.to(`user_${requestedBy.toString()}`).emit('new_notification', {
+          ...notificationData,
+          _id: notification._id,
+          createdAt: notification.createdAt,
+          is_read: false
+        });
+      }
+    }
+  } catch (error) {
+    console.error('Failed to send deletion approval notification:', error);
+  }
+
+  const classDoc = await Class.findById(classId);
+  if (classDoc) {
+    await classDoc.updateStudentCount();
+  }
+
+  await logActivity(req, 'DELETE_APPROVED', 'Student', student);
+
+  res.status(200).json({
+    success: true,
+    message: 'Student deleted successfully',
+    data: null
+  });
+});
+
 module.exports = {
   getStudents,
   getStudent,
   getStudentDetails,
   createStudent,
   updateStudent,
-  deleteStudent
+  deleteStudent,
+  requestStudentDeletion,
+  handleStudentDeletionRequest,
+  getHonorRoll
 };

@@ -1,74 +1,33 @@
 "use client"
 
 import { useEffect, useState, useMemo, useCallback } from "react"
-import { useRouter } from "next/navigation"
-import { ColumnDef } from "@tanstack/react-table"
-import { DataTable } from "@/components/ui/table"
+import { Plus } from "lucide-react"
 
-import { ChevronDown, Check, School, Users, BookOpen, Plus, Pencil, Trash } from "lucide-react"
-
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { LoadingSpinner, ErrorState, StatusBadge, FilterMenu } from "@/components/shared"
+import { LoadingSpinner, ErrorState } from "@/components/shared"
+import { toast } from "sonner"
 import api from "@/lib/axios"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import { fetchAllDashboardData } from "@/store/slices/dashboardDataSlice"
 
-interface ClassData {
-    _id: string
-    class_name: string
-    grade: number
-    section: string
-    academic_year: string
-    capacity: number
-    current_students: number
-    head_teacher?: any
-    room_number?: string
-    status: string
-}
+import { ClassStats } from "@/components/dashboard/classes/ClassStats"
+import { ClassFilters, ClassFilterKey } from "@/components/dashboard/classes/ClassFilters"
+import { ClassTable } from "@/components/dashboard/classes/ClassTable"
+import { ClassDialogs } from "@/components/dashboard/classes/ClassDialogs"
 
 export default function ClassesPage() {
     const dispatch = useAppDispatch()
     const { classes, subjects: allAvailableSubjects, loading, error: reduxError } = useAppSelector((state) => state.dashboardData)
     const [error, setError] = useState<string | null>(null)
     const [selectedSubjectIds, setSelectedSubjectIds] = useState<Set<string>>(new Set())
-    const router = useRouter()
 
-    type FilterKey = 'grade' | 'section' | 'academic_year' | 'status'
-    const [filters, setFilters] = useState<Record<FilterKey, string>>({
+    const [filters, setFilters] = useState<Record<ClassFilterKey, string>>({
         grade: "",
         section: "",
         academic_year: "",
         status: ""
     })
 
-    // Extract all unique values for each filter category
     const filterOptions = useMemo(() => {
         const options = {
             grade: new Set<string>(),
@@ -92,7 +51,6 @@ export default function ClassesPage() {
         }
     }, [classes])
 
-    // Filter classes based on all active filters
     const filteredClasses = useMemo(() => {
         return classes.filter(classItem => {
             const matchesGrade = !filters.grade || classItem.grade.toString() === filters.grade
@@ -126,7 +84,6 @@ export default function ClassesPage() {
         fetchInitialData()
     }, [fetchInitialData])
 
-
     const handleCreateClick = useCallback(() => {
         setIsCreating(true)
         setSelectedSubjectIds(new Set())
@@ -143,7 +100,7 @@ export default function ClassesPage() {
 
     const handleUpdateClick = useCallback((classItem: any) => {
         setEditingClass(classItem)
-        setFormData(JSON.parse(JSON.stringify(classItem))) // Deep copy
+        setFormData(JSON.parse(JSON.stringify(classItem)))
     }, [])
 
     const handleDeleteClick = useCallback((classId: string) => {
@@ -152,7 +109,7 @@ export default function ClassesPage() {
 
     const handleSaveCreate = useCallback(async () => {
         if (!formData.class_name || !formData.grade || !formData.section || !formData.academic_year || !formData.capacity) {
-            setError("Please fill in all required fields marked with *")
+            toast.error("Please fill in all required fields marked with *")
             return
         }
         try {
@@ -169,10 +126,11 @@ export default function ClassesPage() {
             if (response.data.success) {
                 await fetchInitialData()
                 setIsCreating(false)
+                toast.success("Class created successfully")
             }
         } catch (error: any) {
             console.error(error)
-            setError(error.response?.data?.message || "Failed to create class")
+            toast.error(error.response?.data?.message || "Failed to create class")
         }
     }, [formData, selectedSubjectIds, fetchInitialData])
 
@@ -182,6 +140,9 @@ export default function ClassesPage() {
         try {
             const response = await api.put(`/classes/${editingClass._id}`, {
                 class_name: formData.class_name,
+                grade: formData.grade,
+                section: formData.section,
+                academic_year: formData.academic_year,
                 capacity: formData.capacity,
                 room_number: formData.room_number,
                 status: formData.status
@@ -190,10 +151,11 @@ export default function ClassesPage() {
             if (response.data.success) {
                 await fetchInitialData()
                 setEditingClass(null)
+                toast.success("Class updated successfully")
             }
         } catch (error: any) {
             console.error(error)
-            setError(error.response?.data?.message || "Failed to update class")
+            toast.error(error.response?.data?.message || "Failed to update class")
         }
     }, [editingClass, formData, fetchInitialData])
 
@@ -205,87 +167,31 @@ export default function ClassesPage() {
             if (response.data.success) {
                 fetchInitialData()
                 setDeletingClassId(null)
+                toast.success("Class deleted successfully")
             }
         } catch (error: any) {
             console.error(error)
-            setError(error.response?.data?.message || "Failed to delete class")
+            toast.error(error.response?.data?.message || "Failed to delete class")
         } finally {
             setDeletingClassId(null)
         }
-    }, [deletingClassId])
-
-    const columns: ColumnDef<any>[] = useMemo(() => [
-        {
-            accessorKey: "class_name",
-            header: "Class Name",
-            cell: ({ row }) => <div className="font-medium">{row.getValue("class_name")}</div>,
-        },
-        {
-            accessorKey: "grade",
-            header: "Grade",
-        },
-        {
-            accessorKey: "section",
-            header: "Section",
-        },
-        {
-            accessorKey: "academic_year",
-            header: "Academic Year",
-        },
-        {
-            accessorKey: "current_students",
-            header: "Students",
-        },
-        {
-            accessorKey: "capacity",
-            header: "Capacity",
-        },
-        {
-            accessorKey: "room_number",
-            header: "Room",
-            cell: ({ row }) => <div>{row.getValue("room_number") || 'N/A'}</div>,
-        },
-        {
-            accessorKey: "status",
-            header: "Status",
-            cell: ({ row }) => <StatusBadge status={row.getValue("status")} />,
-        },
-        {
-            id: "actions",
-            header: "Actions",
-            cell: ({ row }) => (
-                <div className="flex gap-2">
-                    <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(row.original)}>
-                        <Pencil className="h-4 w-4" />
-                        <span className="sr-only">Update</span>
-                    </Button>
-                    <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(row.original._id)}>
-                        <Trash className="h-4 w-4 text-red-500" />
-                        <span className="sr-only">Delete</span>
-                    </Button>
-                </div>
-            ),
-        }
-    ], [handleUpdateClick, handleDeleteClick])
-
+    }, [deletingClassId, fetchInitialData])
 
     if (loading) {
         return <LoadingSpinner text="Loading classes..." fullScreen />
     }
 
-    if (error || reduxError) {
+    if (reduxError && classes.length === 0) {
         return (
             <div className="p-4">
                 <ErrorState
                     title="Failed to load classes"
-                    message={error || reduxError || "An unknown error occurred"}
+                    message={reduxError}
                     onRetry={fetchInitialData}
                 />
             </div>
         )
     }
-
-    const hasActiveFilters = Object.values(filters).some(Boolean)
 
     return (
         <div className="p-6">
@@ -297,291 +203,37 @@ export default function ClassesPage() {
                 </Button>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Total Classes
-                        </CardTitle>
-                        <School className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.totalClasses}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Active Classes
-                        </CardTitle>
-                        <BookOpen className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.activeClasses}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Total Students
-                        </CardTitle>
-                        <Users className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.totalStudents}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Total Capacity
-                        </CardTitle>
-                        <Users className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.totalCapacity}</div>
-                    </CardContent>
-                </Card>
-            </div>
+            <ClassStats stats={stats} />
 
-            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                <FilterMenu
-                    label="Grade"
-                    options={filterOptions.grade}
-                    currentValue={filters.grade}
-                    onSelect={(val: string) => setFilters(prev => ({ ...prev, grade: val }))}
-                />
-                <FilterMenu
-                    label="Section"
-                    options={filterOptions.section}
-                    currentValue={filters.section}
-                    onSelect={(val: string) => setFilters(prev => ({ ...prev, section: val }))}
-                />
-                <FilterMenu
-                    label="Academic Year"
-                    options={filterOptions.academic_year}
-                    currentValue={filters.academic_year}
-                    onSelect={(val: string) => setFilters(prev => ({ ...prev, academic_year: val }))}
-                />
-                <FilterMenu
-                    label="Status"
-                    options={filterOptions.status}
-                    currentValue={filters.status}
-                    onSelect={(val: string) => setFilters(prev => ({ ...prev, status: val }))}
-                />
-            </div>
+            <ClassFilters
+                filters={filters}
+                filterOptions={filterOptions}
+                onFilterChange={(key, val) => setFilters(prev => ({ ...prev, [key]: val }))}
+                onReset={() => setFilters({ grade: "", section: "", academic_year: "", status: "" })}
+            />
 
-            {hasActiveFilters && (
-                <div className="mb-4">
-                    <Button
-                        variant="ghost"
-                        onClick={() => setFilters({
-                            grade: "",
-                            section: "",
-                            academic_year: "",
-                            status: ""
-                        })}
-                        className="h-8"
-                    >
-                        Reset All Filters
-                    </Button>
-                </div>
-            )}
+            <ClassTable
+                data={filteredClasses}
+                onUpdate={handleUpdateClick}
+                onDelete={handleDeleteClick}
+            />
 
-            <DataTable columns={columns} data={filteredClasses} />
-
-            {/* Create Dialog */}
-            <Dialog open={isCreating} onOpenChange={(open) => !open && setIsCreating(false)}>
-                <DialogContent className="max-h-[80vh] overflow-y-auto max-w-2xl">
-                    <DialogHeader>
-                        <DialogTitle>Create New Class</DialogTitle>
-                        <DialogDescription>
-                            Add a new class to the system.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="create_class_name">Class Name *</Label>
-                            <Input
-                                id="create_class_name"
-                                value={formData.class_name || ""}
-                                onChange={(e) => setFormData({ ...formData, class_name: e.target.value })}
-                                placeholder="e.g., Grade 1 - Section A"
-                                required
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_grade">Grade *</Label>
-                                <Input
-                                    id="create_grade"
-                                    type="number"
-                                    min="1"
-                                    max="12"
-                                    value={formData.grade || ""}
-                                    onChange={(e) => setFormData({ ...formData, grade: parseInt(e.target.value) || 1 })}
-                                    required
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_section">Section *</Label>
-                                <Input
-                                    id="create_section"
-                                    value={formData.section || ""}
-                                    onChange={(e) => setFormData({ ...formData, section: e.target.value.toUpperCase() })}
-                                    placeholder="e.g., A"
-                                    required
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_academic_year">Academic Year *</Label>
-                                <Input
-                                    id="create_academic_year"
-                                    value={formData.academic_year || ""}
-                                    onChange={(e) => setFormData({ ...formData, academic_year: e.target.value })}
-                                    placeholder="e.g., 2024"
-                                    required
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_capacity">Capacity *</Label>
-                                <Input
-                                    id="create_capacity"
-                                    type="number"
-                                    min="1"
-                                    value={formData.capacity || ""}
-                                    onChange={(e) => setFormData({ ...formData, capacity: parseInt(e.target.value) || 30 })}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="create_room_number">Room Number</Label>
-                            <Input
-                                id="create_room_number"
-                                value={formData.room_number || ""}
-                                onChange={(e) => setFormData({ ...formData, room_number: e.target.value })}
-                                placeholder="e.g., 101"
-                            />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label>Assign Core Subjects</Label>
-                            <div className="grid grid-cols-2 gap-2 p-3 border rounded-md max-h-[200px] overflow-y-auto bg-muted/20">
-                                {allAvailableSubjects.map(subject => (
-                                    <div key={subject._id} className="flex items-center space-x-2">
-                                        <input
-                                            type="checkbox"
-                                            id={`subject-${subject._id}`}
-                                            checked={selectedSubjectIds.has(subject._id)}
-                                            onChange={(e) => {
-                                                const next = new Set(selectedSubjectIds)
-                                                if (e.target.checked) next.add(subject._id)
-                                                else next.delete(subject._id)
-                                                setSelectedSubjectIds(next)
-                                            }}
-                                            className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                                        />
-                                        <Label
-                                            htmlFor={`subject-${subject._id}`}
-                                            className="text-sm font-normal cursor-pointer"
-                                        >
-                                            {subject.subject_name}
-                                        </Label>
-                                    </div>
-                                ))}
-                            </div>
-                            <p className="text-[10px] text-muted-foreground">Select subjects to be automatically assigned to this class.</p>
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
-                        <Button onClick={handleSaveCreate}>Create Class</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            {/* Update Dialog */}
-            <Dialog open={!!editingClass} onOpenChange={(open) => !open && setEditingClass(null)}>
-                <DialogContent className="max-h-[80vh] overflow-y-auto max-w-2xl">
-                    <DialogHeader>
-                        <DialogTitle>Update Class</DialogTitle>
-                        <DialogDescription>
-                            Make changes to the class here.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="class_name">Class Name</Label>
-                            <Input
-                                id="class_name"
-                                value={formData.class_name || ""}
-                                onChange={(e) => setFormData({ ...formData, class_name: e.target.value })}
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="capacity">Capacity</Label>
-                                <Input
-                                    id="capacity"
-                                    type="number"
-                                    min="1"
-                                    value={formData.capacity || ""}
-                                    onChange={(e) => setFormData({ ...formData, capacity: parseInt(e.target.value) || 30 })}
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="room_number">Room Number</Label>
-                                <Input
-                                    id="room_number"
-                                    value={formData.room_number || ""}
-                                    onChange={(e) => setFormData({ ...formData, room_number: e.target.value })}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="status">Status</Label>
-                            <select
-                                className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                                value={formData.status || ""}
-                                onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                            >
-                                <option value="active">Active</option>
-                                <option value="inactive">Inactive</option>
-                            </select>
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button onClick={handleSaveUpdate}>Save changes</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            {/* Delete Alert Dialog */}
-            <AlertDialog open={!!deletingClassId} onOpenChange={(open) => !open && setDeletingClassId(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            This action cannot be undone. This will permanently delete the class.
-                            Note: Classes with active students cannot be deleted.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleConfirmDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
+            <ClassDialogs
+                isCreating={isCreating}
+                setIsCreating={setIsCreating}
+                editingClass={editingClass}
+                setEditingClass={setEditingClass}
+                deletingClassId={deletingClassId}
+                setDeletingClassId={setDeletingClassId}
+                formData={formData}
+                setFormData={setFormData}
+                selectedSubjectIds={selectedSubjectIds}
+                setSelectedSubjectIds={setSelectedSubjectIds}
+                allAvailableSubjects={allAvailableSubjects}
+                handleSaveCreate={handleSaveCreate}
+                handleSaveUpdate={handleSaveUpdate}
+                handleConfirmDelete={handleConfirmDelete}
+            />
         </div>
     )
 }

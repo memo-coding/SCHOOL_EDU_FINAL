@@ -5,9 +5,13 @@ const { ROLES } = require('../config/constants');
 const { createCourse, getCourses, addMaterial } = require('../controllers/courseController');
 const upload = require('../middleware/upload');
 
+const { nestedRouter: videoCommentRouter } = require('./videoCommentRoutes');
+
 // Base route: /api/courses
 
 router.use(protect);
+
+router.use('/:courseId/materials/:materialId/comments', videoCommentRouter);
 
 router.route('/')
     .post(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), createCourse)

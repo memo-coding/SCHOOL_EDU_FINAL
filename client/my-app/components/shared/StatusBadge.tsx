@@ -24,6 +24,8 @@ export const StatusBadge = memo(function StatusBadge({
     const config = getStatusConfig(status);
     const label = customLabel || formatRole(status);
 
+    if (!showLabel || !label) return null;
+
     return (
         <Badge
             variant={config.variant}
@@ -54,6 +56,8 @@ export const RoleBadge = memo(function RoleBadge({
         teacher: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
         student: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
     };
+
+    if (!role) return null;
 
     return (
         <Badge

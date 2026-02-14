@@ -19,3 +19,18 @@ export { EmptyState, NoResultsState, ErrorState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';
 // Filters
 export { FilterMenu } from './FilterMenu';
+
+// Page Layout
+export { PageHeader } from './PageHeader';
+export type { PageHeaderProps } from './PageHeader';
+
+// Dialogs
+export { ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';
+
+export { FormDialog } from './FormDialog';
+export type { FormDialogProps } from './FormDialog';
+
+// Inputs
+export { SearchInput } from './SearchInput';
+export type { SearchInputProps } from './SearchInput';

@@ -1,6 +1,8 @@
 const { Subject, ClassSubject, Teacher, Student } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION } = require('../config/constants');
+const cache = require('../utils/cache');
+const logger = require('../utils/logger');
 
 const getSubjects = asyncHandler(async (req, res) => {
   const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
@@ -15,16 +17,31 @@ const getSubjects = asyncHandler(async (req, res) => {
   if (req.query.status) {
     filter.status = req.query.status;
   }
+  if (req.query.search) {
+    filter.subject_name = new RegExp(req.query.search, 'i');
+  }
+
+  /* 
+  // Cache key based on query params
+  const cacheKey = `subjects_${JSON.stringify(req.query)}`;
+  const cachedData = cache.getCache(cacheKey);
+  if (cachedData) {
+    logger.info(`[Cache] Cache hit for ${cacheKey}`);
+    return res.status(200).json(cachedData);
+  }
+  */
+  const cacheKey = `subjects_${JSON.stringify(req.query)}`;
 
   const [subjects, total] = await Promise.all([
     Subject.find(filter)
       .skip(skip)
       .limit(limit)
-      .sort({ subject_name: 1 }),
+      .sort({ subject_name: 1 })
+      .lean(),
     Subject.countDocuments(filter)
   ]);
 
-  res.status(200).json({
+  const responseData = {
     success: true,
     message: 'Subjects retrieved successfully',
     data: {
@@ -36,7 +53,12 @@ const getSubjects = asyncHandler(async (req, res) => {
         per_page: limit
       }
     }
-  });
+  };
+
+  // Cache the response
+  cache.setCache(cacheKey, responseData, 600); // 10 minutes cache
+
+  res.status(200).json(responseData);
 });
 
 const getSubject = asyncHandler(async (req, res) => {
@@ -100,6 +122,11 @@ const createSubject = asyncHandler(async (req, res) => {
     message: 'Subject created successfully',
     data: { subject }
   });
+
+  // Invalidate subjects cache
+  cache.cache.keys().forEach(key => {
+    if (key.startsWith('subjects_')) cache.deleteCache(key);
+  });
 });
 
 const updateSubject = asyncHandler(async (req, res) => {
@@ -127,6 +154,11 @@ const updateSubject = asyncHandler(async (req, res) => {
     success: true,
     message: 'Subject updated successfully',
     data: { subject }
+  });
+
+  // Invalidate subjects cache
+  cache.cache.keys().forEach(key => {
+    if (key.startsWith('subjects_')) cache.deleteCache(key);
   });
 });
 
@@ -166,6 +198,11 @@ const deleteSubject = asyncHandler(async (req, res) => {
     message: 'Subject deleted successfully',
     data: null
   });
+
+  // Invalidate subjects cache
+  cache.cache.keys().forEach(key => {
+    if (key.startsWith('subjects_')) cache.deleteCache(key);
+  });
 });
 
 const getSubjectsWithStudents = asyncHandler(async (req, res) => {
@@ -181,6 +218,13 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
   if (req.query.status) {
     filter.status = req.query.status;
   }
+  if (req.query.search) {
+    const searchRegex = new RegExp(req.query.search, 'i');
+    filter.$or = [
+      { subject_name: searchRegex },
+      { subject_code: searchRegex }
+    ];
+  }
 
   // OPTIMIZED: Using aggregation to avoid N+1 query problem
   const pipeline = [
@@ -192,18 +236,10 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
     {
       $lookup: {
         from: 'classsubjects',
-        let: { subjectId: '$_id' },
+        localField: '_id',
+        foreignField: 'subject_id',
         pipeline: [
-          {
-            $match: {
-              $expr: {
-                $and: [
-                  { $eq: ['$subject_id', '$$subjectId'] },
-                  { $eq: ['$status', 'active'] }
-                ]
-              }
-            }
-          },
+          { $match: { status: 'active' } },
           {
             $lookup: {
               from: 'classes',
@@ -212,22 +248,24 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
               as: 'class_info'
             }
           },
-          { $unwind: '$class_info' }
+          { $unwind: '$class_info' },
+          {
+            $project: {
+              class_id: 1,
+              'class_info.class_name': 1,
+              'class_info.grade': 1,
+              'class_info.section': 1
+            }
+          }
         ],
         as: 'classSubjects'
       }
     },
-    // Extract class IDs for student lookup
-    {
-      $addFields: {
-        classIds: '$classSubjects.class_id'
-      }
-    },
-    // Join with Students
+    // Join with Students directly via class_id
     {
       $lookup: {
         from: 'students',
-        let: { classIds: '$classIds' },
+        let: { classIds: '$classSubjects.class_id' },
         pipeline: [
           {
             $match: {
@@ -256,9 +294,28 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
               as: 'class_info'
             }
           },
-          { $unwind: '$class_info' }
+          { $unwind: '$class_info' },
+          {
+            $project: {
+              _id: 1,
+              student_code: 1,
+              academic_status: 1,
+              fee_status: 1,
+              'user_info.personal_info.first_name': 1,
+              'user_info.personal_info.last_name': 1,
+              'user_info.email': 1,
+              'class_info.class_name': 1,
+              'class_info.grade': 1,
+              'class_info.section': 1
+            }
+          }
         ],
         as: 'students'
+      }
+    },
+    {
+      $addFields: {
+        total_students: { $size: '$students' }
       }
     },
     {
@@ -270,7 +327,7 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
         credits: 1,
         category: 1,
         status: 1,
-        total_students: { $size: '$students' },
+        total_students: 1,
         classes: {
           $map: {
             input: '$classSubjects',
@@ -318,6 +375,10 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
     Subject.aggregate(pipeline),
     Subject.countDocuments(filter)
   ]);
+
+  if (subjectsWithStudents.length > 0) {
+    console.log('[DEBUG-SUBJECTS] First subject:', JSON.stringify(subjectsWithStudents[0], null, 2));
+  }
 
   res.status(200).json({
     success: true,

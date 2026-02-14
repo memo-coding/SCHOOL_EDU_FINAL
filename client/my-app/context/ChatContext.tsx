@@ -67,10 +67,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     useEffect(() => {
         if (token && user) {
-            const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5001';
+            // Updated to use the Next.js proxy (/socket.io) for better connectivity
+            const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || '/';
             const newSocket = io(socketUrl, {
                 auth: { token },
-                transports: ['websocket'],
+                transports: ['websocket', 'polling'], // Allow fallback to polling
+                path: '/socket.io',
+                secure: process.env.NODE_ENV === 'production',
+                reconnection: true,
+                reconnectionAttempts: 10,
+                reconnectionDelay: 1000,
             });
 
             setSocket(newSocket);

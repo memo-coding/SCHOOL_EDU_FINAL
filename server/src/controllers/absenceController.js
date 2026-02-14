@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { Absence, Student, ClassSubject } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION } = require('../config/constants');
+const { sendAbsenceAlert } = require('../utils/whatsapp');
 
 const getAbsences = asyncHandler(async (req, res) => {
   const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
@@ -260,6 +261,16 @@ const createAbsence = asyncHandler(async (req, res) => {
       ]
     })
     .populate('reported_by', 'personal_info');
+
+  // TRIGGER WHATSAPP ALERT
+  if (populatedAbsence.student_id?.whatsapp_notification_phone) {
+    const studentName = `${populatedAbsence.student_id.user_id.personal_info.first_name} ${populatedAbsence.student_id.user_id.personal_info.last_name}`;
+    const dateFormatted = new Date(populatedAbsence.date).toLocaleDateString('ar-EG');
+
+    // Non-blocking call
+    sendAbsenceAlert(populatedAbsence.student_id.whatsapp_notification_phone, studentName, dateFormatted)
+      .catch(err => console.error('[WHATSAPP-ERROR] Failed to send absence alert:', err));
+  }
 
   res.status(201).json({
     success: true,

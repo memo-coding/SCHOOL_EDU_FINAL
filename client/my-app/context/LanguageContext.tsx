@@ -39,7 +39,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
         return (translations[language] as any)[key] || key
     }, [language])
 
-    const dir = useMemo(() => language === "ar" ? "rtl" : "ltr", [language])
+    const dir: "ltr" | "rtl" = useMemo(() => language === "ar" ? "rtl" : "ltr", [language])
 
     const value = useMemo(() => ({
         language,

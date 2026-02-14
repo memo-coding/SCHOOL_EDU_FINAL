@@ -42,6 +42,11 @@ const studentSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   },
+  whatsapp_notification_phone: {
+    type: String,
+    trim: true,
+    required: [true, 'Parent WhatsApp phone is required for notifications']
+  },
   parent_info: parentInfoSchema,
   academic_status: {
     type: String,
@@ -52,6 +57,19 @@ const studentSchema = new mongoose.Schema({
     type: String,
     enum: ['paid', 'pending', 'overdue', 'partial'],
     default: 'overdue'
+  },
+  deletion_request: {
+    status: {
+      type: String,
+      enum: ['none', 'pending', 'approved', 'rejected'],
+      default: 'none'
+    },
+    reason: String,
+    requested_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    requested_at: Date
   }
 }, {
   timestamps: true,
@@ -76,9 +94,16 @@ studentSchema.virtual('fees', {
 });
 
 studentSchema.statics.generateStudentCode = async function () {
+  const Counter = mongoose.model('Counter');
   const year = new Date().getFullYear().toString().slice(-2);
-  const count = await this.countDocuments() + 1;
-  return `STU${year}${count.toString().padStart(5, '0')}`;
+
+  const counter = await Counter.findOneAndUpdate(
+    { _id: 'student_code' },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true }
+  );
+
+  return `STU${year}${counter.seq.toString().padStart(5, '0')}`;
 };
 
 module.exports = mongoose.model('Student', studentSchema);

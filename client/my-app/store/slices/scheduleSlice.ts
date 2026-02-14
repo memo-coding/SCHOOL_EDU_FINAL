@@ -84,6 +84,9 @@ const scheduleSlice = createSlice({
                 state.loading = false;
                 state.error = action.payload as string;
             })
+            .addCase(createScheduleEntry.fulfilled, (state, action) => {
+                state.list.push(action.payload);
+            })
             .addCase(deleteScheduleEntry.fulfilled, (state, action) => {
                 state.list = state.list.filter((s) => s._id !== action.payload);
             });

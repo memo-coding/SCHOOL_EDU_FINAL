@@ -3,6 +3,7 @@ const Exam = require('../models/Exam');
 const Course = require('../models/Course');
 const { ROLES } = require('../config/constants');
 const { getIO } = require('../socket');
+const { sendExamResultAlert } = require('../utils/whatsapp');
 
 // @desc    Create a new exam
 // @route   POST /api/exams
@@ -84,23 +85,19 @@ const getExamsByCourse = asyncHandler(async (req, res) => {
         query = query.select('-questions.correctOption');
     }
 
-    const exams = await query.lean();
+    // Use Promise.all to fetch exams and completion status parallelly
+    const [exams, results] = await Promise.all([
+        query.lean(),
+        (req.user.role === ROLES.STUDENT || req.user.role === ROLES.ADMIN) ?
+            require('../models/ExamResult').find({ student_id: req.user._id }).select('exam_id').lean() :
+            Promise.resolve([])
+    ]);
 
-    // OPTIMIZED: Only fetch results if needed
-    if (req.user.role === ROLES.STUDENT || req.user.role === ROLES.ADMIN) {
-        try {
-            const ExamResult = require('../models/ExamResult');
-            const results = await ExamResult.find({ student_id: req.user._id })
-                .select('exam_id')
-                .lean();
-            const completedExamIds = new Set(results.map(r => r.exam_id.toString()));
-
-            exams.forEach(exam => {
-                exam.isCompleted = completedExamIds.has(exam._id.toString());
-            });
-        } catch (err) {
-            console.error('[DEBUG-EXAM] Error checking completion status:', err);
-        }
+    if (results.length > 0) {
+        const completedExamIds = new Set(results.map(r => r.exam_id.toString()));
+        exams.forEach(exam => {
+            exam.isCompleted = completedExamIds.has(exam._id.toString());
+        });
     }
 
     res.status(200).json({
@@ -108,6 +105,7 @@ const getExamsByCourse = asyncHandler(async (req, res) => {
         data: exams
     });
 });
+
 
 // @desc    Get independent exams (not linked to a course)
 // @route   GET /api/exams/independent
@@ -116,10 +114,10 @@ const getIndependentExams = asyncHandler(async (req, res) => {
     let filter = { $or: [{ course_id: null }, { course_id: { $exists: false } }] };
 
     if (req.user.role === ROLES.STUDENT) {
-        // OPTIMIZED: Added lean() and select only needed fields
         const student = await require('../models/Student').findOne({ user_id: req.user._id })
             .populate('class_id', 'grade')
             .lean();
+
         if (!student || !student.class_id) {
             return res.status(200).json({
                 success: true,
@@ -127,36 +125,40 @@ const getIndependentExams = asyncHandler(async (req, res) => {
             });
         }
 
+        // Correctly combine independent filter with student's class/grade filter using $and
         filter = {
-            ...filter,
-            $or: [
-                { class_id: student.class_id._id },
-                { grade: student.class_id.grade }
+            $and: [
+                filter,
+                {
+                    $or: [
+                        { class_id: student.class_id._id },
+                        { grade: student.class_id.grade }
+                    ]
+                }
             ]
         };
     }
 
+    console.log('[DEBUG-EXAM] Querying with filter:', JSON.stringify(filter));
     let query = Exam.find(filter).populate('class_id', 'class_name grade').populate('subject_id', 'subject_name subject_code');
 
     if (req.user.role === ROLES.STUDENT) {
         query = query.select('-questions.correctOption');
     }
 
-    const exams = await query.lean();
+    // Fetch completion status parallelly with exams
+    const [exams, results] = await Promise.all([
+        query.lean(),
+        (req.user.role === ROLES.STUDENT || req.user.role === ROLES.ADMIN || req.user.role === ROLES.SUPER_ADMIN) ?
+            require('../models/ExamResult').find({ student_id: req.user._id }).select('exam_id').lean() :
+            Promise.resolve([])
+    ]);
 
-    // Add completion status for students
-    if (req.user.role === ROLES.STUDENT || req.user.role === ROLES.ADMIN) {
-        try {
-            const ExamResult = require('../models/ExamResult');
-            const results = await ExamResult.find({ student_id: req.user._id });
-            const completedExamIds = new Set(results.map(r => r.exam_id.toString()));
-
-            exams.forEach(exam => {
-                exam.isCompleted = completedExamIds.has(exam._id.toString());
-            });
-        } catch (err) {
-            console.error('[DEBUG-EXAM] Error checking completion status:', err);
-        }
+    if (results.length > 0) {
+        const completedExamIds = new Set(results.map(r => r.exam_id.toString()));
+        exams.forEach(exam => {
+            exam.isCompleted = completedExamIds.has(exam._id.toString());
+        });
     }
 
     res.status(200).json({
@@ -164,6 +166,7 @@ const getIndependentExams = asyncHandler(async (req, res) => {
         data: exams
     });
 });
+
 
 // @desc    Get single exam (for taking it)
 // @route   GET /api/exams/:id
@@ -264,6 +267,29 @@ const submitExam = asyncHandler(async (req, res) => {
         status,
         gradedAt: Date.now()
     });
+
+    // Create Pending Certificate if Passed
+    if (status === 'passed') {
+        try {
+            const { Certificate, Student } = require('../models');
+            const student = await Student.findOne({ user_id: studentId });
+            if (student) {
+                await Certificate.create({
+                    student_id: student._id,
+                    exam_id: id,
+                    exam_result_id: result._id,
+                    status: 'PENDING',
+                    metadata: {
+                        grade_achieved: percentage >= 90 ? 'A' : percentage >= 80 ? 'B' : percentage >= 70 ? 'C' : 'D',
+                        score_percentage: Math.round(percentage)
+                    }
+                });
+                console.log(`[CERTIFICATE] Created pending certificate for ${req.user.username}`);
+            }
+        } catch (err) {
+            console.error('[CERTIFICATE ERROR] Failed to create pending certificate:', err);
+        }
+    }
 
     // Notify Parent via WhatsApp (Mock)
     // In a real app, we'd look up student -> parent -> phone number
@@ -371,6 +397,122 @@ const deleteExam = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Get my exam results (Student)
+// @route   GET /api/exams/results/me
+// @access  Student
+const getMyResults = asyncHandler(async (req, res) => {
+    const ExamResult = require('../models/ExamResult');
+
+    // Find all results for the logged-in student
+    const results = await ExamResult.find({ student_id: req.user._id })
+        .populate({
+            path: 'exam_id',
+            select: 'title subject_id passingScore totalPoints type',
+            populate: {
+                path: 'subject_id',
+                select: 'subject_name subject_code'
+            }
+        })
+        .sort({ gradedAt: -1 })
+        .lean();
+
+    res.status(200).json({
+        success: true,
+        data: results
+    });
+});
+
+// @desc    Get all results for an exam (Teacher/Admin)
+// @route   GET /api/exams/:id/results
+// @access  Teacher/Admin
+const getExamResults = asyncHandler(async (req, res) => {
+    const ExamResult = require('../models/ExamResult');
+    const examId = req.params.id;
+
+    // Optional: Verify exam ownership if user is teacher
+    const exam = await Exam.findById(examId);
+    if (!exam) throw new AppError('Exam not found', 404);
+
+    if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
+        if (exam.createdBy && exam.createdBy.toString() !== req.user._id.toString()) {
+            throw new AppError('Not authorized to view results for this exam', 403);
+        }
+    }
+
+    const results = await ExamResult.find({ exam_id: examId })
+        .populate('student_id', 'personal_info username email')
+        .sort({ score: -1 })
+        .lean();
+
+    res.status(200).json({
+        success: true,
+        data: results
+    });
+});
+
+// @desc    Send single result to WhatsApp
+// @route   POST /api/exams/results/:resultId/whatsapp
+// @access  Teacher/Admin
+const sendResultToWhatsApp = asyncHandler(async (req, res) => {
+    const ExamResult = require('../models/ExamResult');
+    const result = await ExamResult.findById(req.params.resultId)
+        .populate('student_id')
+        .populate('exam_id');
+
+    if (!result) throw new AppError('Result not found', 404);
+    if (!result.student_id?.whatsapp_notification_phone) {
+        throw new AppError('Student does not have a registered WhatsApp phone', 400);
+    }
+
+    const studentName = `${result.student_id.personal_info.first_name} ${result.student_id.personal_info.last_name}`;
+    const whatsappResult = await sendExamResultAlert(
+        result.student_id.whatsapp_notification_phone,
+        studentName,
+        result.exam_id.title,
+        result.score,
+        result.totalPoints
+    );
+
+    res.status(200).json({
+        success: true,
+        data: whatsappResult
+    });
+});
+
+// @desc    Send all results for an exam to WhatsApp
+// @route   POST /api/exams/:id/results/whatsapp-bulk
+// @access  Teacher/Admin
+const sendBulkResultsToWhatsApp = asyncHandler(async (req, res) => {
+    const ExamResult = require('../models/ExamResult');
+    const results = await ExamResult.find({ exam_id: req.params.id }).populate('student_id').populate('exam_id');
+
+    let sentCount = 0;
+    let failedCount = 0;
+
+    for (const result of results) {
+        if (result.student_id?.whatsapp_notification_phone) {
+            const studentName = `${result.student_id.personal_info.first_name} ${result.student_id.personal_info.last_name}`;
+            const wsRes = await sendExamResultAlert(
+                result.student_id.whatsapp_notification_phone,
+                studentName,
+                result.exam_id.title,
+                result.score,
+                result.totalPoints
+            );
+            if (wsRes.success) sentCount++;
+            else failedCount++;
+        } else {
+            failedCount++;
+        }
+    }
+
+    res.status(200).json({
+        success: true,
+        message: `Processed bulk WhatsApp sending. Sent: ${sentCount}, Failed: ${failedCount}`,
+        data: { sentCount, failedCount }
+    });
+});
+
 module.exports = {
     createExam,
     getExamsByCourse,
@@ -378,5 +520,9 @@ module.exports = {
     getExam,
     submitExam,
     updateExam,
-    deleteExam
+    deleteExam,
+    getMyResults,
+    getExamResults,
+    sendResultToWhatsApp,
+    sendBulkResultsToWhatsApp
 };

@@ -31,16 +31,24 @@ const connectDB = async () => {
 };
 
 const connectToMongoDB = async (uri, label) => {
-  const conn = await mongoose.connect(uri, {
-    maxPoolSize: 10,
+  const options = {
+    maxPoolSize: 50,
     serverSelectionTimeoutMS: 5000,
     socketTimeoutMS: 45000,
-  });
+    family: 4, // Force IPv4 to avoid some resolution issues
+  };
+
+  const conn = await mongoose.connect(uri, options);
 
   console.log(`MongoDB ${label} Connected: ${conn.connection.host}`);
 
+  // Setup persistent retry logic
   mongoose.connection.on('error', (err) => {
     console.error(`MongoDB ${label} connection error:`, err);
+    if (err.message.includes('ECONNREFUSED')) {
+      console.log('Attempting to reconnect...');
+      setTimeout(() => connectToMongoDB(uri, label), 5000);
+    }
   });
 
   mongoose.connection.on('disconnected', () => {

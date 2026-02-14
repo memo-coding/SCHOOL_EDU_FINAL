@@ -2,12 +2,19 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from 'react';
 import { useChat } from '@/context/ChatContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useAppSelector } from '@/store/hooks';
 import { MessageCircle, X, Send, ChevronLeft, MoreVertical, Smile, User as UserIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import EmojiPicker, { Theme } from 'emoji-picker-react';
+import dynamic from 'next/dynamic';
+import { Theme } from 'emoji-picker-react'; // Keep enum import
+const EmojiPicker = dynamic(() => import('emoji-picker-react'), {
+    ssr: false,
+    loading: () => <div className="w-[300px] h-[400px] bg-background animate-pulse rounded-lg" />
+});
+
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Badge } from '@/components/ui/badge';
 
@@ -16,7 +23,7 @@ import { getRoleColor, getInitials, formatMessageTime } from '@/lib/chat-utils';
 import { ChatAvatar, ChatSearchInput } from '@/components/chat';
 import type { User, Message } from '@/lib/types/chat';
 
-const ChatWidget: React.FC = () => {
+const ChatWidget: React.FC = memo(() => {
     const { token, user: currentUser } = useAppSelector((state) => state.auth);
     const {
         contacts,
@@ -27,6 +34,7 @@ const ChatWidget: React.FC = () => {
         onlineUsers,
         isContactsLoading,
     } = useChat();
+    const { dir } = useLanguage();
 
     const [isOpen, setIsOpen] = useState(false);
     const [messageInput, setMessageInput] = useState('');
@@ -103,7 +111,10 @@ const ChatWidget: React.FC = () => {
     if (!token) return null;
 
     return (
-        <div className="fixed bottom-6 right-6 z-50">
+        <div className={cn(
+            "fixed z-50 transition-all duration-300 top-[45%] -translate-y-1/2",
+            dir === 'rtl' ? "left-6" : "right-6"
+        )}>
             {/* Floating Toggle Button */}
             {!isOpen && (
                 <button
@@ -121,7 +132,10 @@ const ChatWidget: React.FC = () => {
 
             {/* Chat Window */}
             {isOpen && (
-                <div className="w-[380px] h-[600px] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 zoom-in-95 duration-300 border border-border/50 backdrop-blur-xl bg-background/95 dark:bg-background/90">
+                <div className={cn(
+                    "w-[380px] h-[600px] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300 border border-border/50 backdrop-blur-xl bg-background/95 dark:bg-background/90",
+                    dir === 'rtl' ? "slide-in-from-left-5" : "slide-in-from-right-5"
+                )}>
 
                     {/* Header */}
                     <div className="relative px-4 py-3 border-b border-border/50">
@@ -372,7 +386,7 @@ const ChatWidget: React.FC = () => {
             )}
         </div>
     );
-};
+});
 
 // Memoized contact item for widget
 const WidgetContactItem = memo(function WidgetContactItem({

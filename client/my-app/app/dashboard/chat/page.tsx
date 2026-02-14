@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import api from "@/lib/axios";
+import { useLanguage } from "@/context/LanguageContext";
 
 // Shared utilities and components
 import {
@@ -37,7 +38,8 @@ export default function ChatPage() {
         isContactsLoading,
     } = useChat();
 
-    const { user: currentUser } = useAppSelector((state) => state.auth);
+    const { user: currentUser, token } = useAppSelector((state) => state.auth);
+    const { dir } = useLanguage();
     const [searchQuery, setSearchQuery] = useState('');
     const [messageInput, setMessageInput] = useState('');
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -84,7 +86,7 @@ export default function ChatPage() {
                 msg.attachments.forEach((att) => {
                     if (att.file_type.startsWith('image/')) {
                         imgs.push({
-                            url: getAttachmentUrl(att.url),
+                            url: getAttachmentUrl(att.url, token || undefined),
                             name: att.name
                         });
                     }
@@ -92,7 +94,7 @@ export default function ChatPage() {
             }
         });
         return imgs;
-    }, [activeChat, messages]);
+    }, [activeChat, messages, token]);
 
     // Memoized callbacks
     const openLightbox = useCallback((imageUrl: string) => {
@@ -143,7 +145,7 @@ export default function ChatPage() {
             const response = await fetch(`${getApiUrl()}/api/chat/upload`, {
                 method: 'POST',
                 headers: {
-                    'Authorization': `Bearer ${localStorage.getItem('token')}`
+                    'Authorization': `Bearer ${token || localStorage.getItem('token')}`
                 },
                 body: formData
             });
@@ -218,8 +220,8 @@ export default function ChatPage() {
         <div className="flex h-[calc(100vh-4rem)] overflow-hidden bg-background">
             {/* Left Sidebar - Contact List */}
             <div className={cn(
-                "w-full md:w-[420px] border-r flex flex-col bg-background/95 backdrop-blur-xl z-20 transition-all duration-300 shadow-xl",
-                showMobileList ? "translate-x-0" : "-translate-x-full md:translate-x-0 absolute md:relative h-full"
+                "w-full md:w-[420px] border-e flex flex-col bg-background/95 backdrop-blur-xl z-20 transition-all duration-300 shadow-xl",
+                showMobileList ? "translate-x-0" : (dir === 'rtl' ? "translate-x-full" : "-translate-x-full") + " md:translate-x-0 absolute md:relative h-full"
             )}>
                 {/* Header */}
                 <div className="h-20 px-6 flex items-center justify-between border-b shrink-0 bg-gradient-to-r from-primary/5 to-blue-600/5">
@@ -283,7 +285,7 @@ export default function ChatPage() {
             {/* Right Chat Area */}
             <div className={cn(
                 "flex-1 flex flex-col bg-background/50 dark:bg-background/20 transition-all duration-300 absolute md:relative w-full h-full z-10 backdrop-blur-sm",
-                !showMobileList ? "translate-x-0" : "translate-x-full md:translate-x-0"
+                !showMobileList ? "translate-x-0" : (dir === 'rtl' ? "-translate-x-full" : "translate-x-full") + " md:translate-x-0"
             )}>
                 {activeChat && activeContact ? (
                     <>
@@ -433,6 +435,7 @@ export default function ChatPage() {
                                                     message={msg as Message}
                                                     isOwn={isMe}
                                                     onImageClick={openLightbox}
+                                                    token={token || undefined}
                                                 />
                                             );
                                         })}
@@ -495,7 +498,7 @@ export default function ChatPage() {
                                             <div key={i} className="relative group w-20 h-20 rounded-xl overflow-hidden border bg-accent/30">
                                                 {isImageFile(file.file_type) ? (
                                                     <img
-                                                        src={getAttachmentUrl(file.url)}
+                                                        src={getAttachmentUrl(file.url, token || undefined)}
                                                         className="w-full h-full object-cover"
                                                         alt={file.name}
                                                     />
@@ -556,7 +559,7 @@ export default function ChatPage() {
             {/* Image Lightbox */}
             <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
                 <DialogContent
-                    className="max-w-[95vw] w-full h-[95vh] p-0 bg-black/90 backdrop-blur-sm border-none shadow-none flex items-center justify-center relative outline-none"
+                    className="max-w-none w-screen h-screen m-0 p-0 bg-black/95 backdrop-blur-sm border-none shadow-none flex flex-col items-center justify-start pt-10 outline-none z-[100] !fixed !top-0 !left-0 !translate-x-0 !translate-y-0"
                 >
                     <DialogTitle className="sr-only">Image Preview</DialogTitle>
                     <Button

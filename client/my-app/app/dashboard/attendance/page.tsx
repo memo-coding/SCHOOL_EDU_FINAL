@@ -287,7 +287,7 @@ export default function AttendancePage() {
         try {
             const response = await api.get(`/students/${studentId}/details`)
             if (response.data.success && Array.isArray(response.data.data?.subjects)) {
-                console.log(`Fetched ${response.data.data.subjects.length} subjects for student ${studentId}`)
+
                 const subjects = response.data.data.subjects.map((s: any) => ({
                     _id: s._id,
                     class_id: s.class_id || response.data.data.student?.class_id,

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, memo } from "react"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import { fetchCourses } from "@/store/slices/courseSlice"
 import api from "@/lib/axios"
-import { Plus, BookOpen, GraduationCap, Calendar } from "lucide-react"
+import { Plus, BookOpen, GraduationCap, Calendar, X, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
@@ -12,10 +12,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { FilterMenu } from "@/components/shared"
 import Link from "next/link"
 import { format } from "date-fns"
 import { toast } from "sonner"
 import { LoadingSpinner, EmptyState } from "@/components/shared"
+import { useLanguage } from "../../../context/LanguageContext"
 
 // Re-use types from common if possible, or keep local if specific
 interface Course {
@@ -31,6 +33,15 @@ interface Course {
         class_id: {
             class_name: string
             grade: string
+        }
+    }
+    teacher_id?: {
+        _id: string
+        user_id: {
+            personal_info: {
+                first_name: string
+                last_name: string
+            }
         }
     }
     createdAt: string
@@ -78,6 +89,11 @@ const CourseCard = memo(function CourseCard({ course }: { course: Course }) {
                         <GraduationCap className="w-4 h-4" />
                         <span>{course.class_subject_id?.academic_year} Academic Year</span>
                     </div>
+                    {course.teacher_id?.user_id?.personal_info && (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2 italic">
+                            <span>Led by: {course.teacher_id.user_id.personal_info.first_name} {course.teacher_id.user_id.personal_info.last_name}</span>
+                        </div>
+                    )}
                 </CardContent>
             </Card>
         </Link>
@@ -86,6 +102,7 @@ const CourseCard = memo(function CourseCard({ course }: { course: Course }) {
 
 
 export default function CoursesPage() {
+    const { t, language } = useLanguage()
     const dispatch = useAppDispatch()
     const { user } = useAppSelector((state) => state.auth)
     const { list: courses, loading: isLoading, error: reduxError } = useAppSelector((state) => state.courses)
@@ -93,10 +110,62 @@ export default function CoursesPage() {
     const [classSubjects, setClassSubjects] = useState<ClassSubject[]>([])
     const [isSubjectsLoading, setIsSubjectsLoading] = useState(false)
 
+    // Filter State
+    const [search, setSearch] = useState("")
+    const [selectedSubject, setSelectedSubject] = useState("")
+    const [selectedClass, setSelectedClass] = useState("")
+    const [selectedYear, setSelectedYear] = useState("")
+    const [selectedTeacher, setSelectedTeacher] = useState("")
+
     // Form State
     const [selectedClassSubject, setSelectedClassSubject] = useState("")
     const [title, setTitle] = useState("")
     const [description, setDescription] = useState("")
+
+    const filteredCourses = useMemo(() => {
+        return courses.filter(course => {
+            const searchMatch = !search || course.title.toLowerCase().includes(search.toLowerCase()) || course.description.toLowerCase().includes(search.toLowerCase());
+            const subjectMatch = !selectedSubject || course.class_subject_id?.subject_id?.subject_name === selectedSubject;
+            const classMatch = !selectedClass || course.class_subject_id?.class_id?.class_name === selectedClass;
+            const yearMatch = !selectedYear || course.class_subject_id?.academic_year === selectedYear;
+            const teacherName = course.teacher_id?.user_id?.personal_info ? `${course.teacher_id.user_id.personal_info.first_name} ${course.teacher_id.user_id.personal_info.last_name}` : "";
+            const teacherMatch = !selectedTeacher || teacherName === selectedTeacher;
+            return searchMatch && subjectMatch && classMatch && yearMatch && teacherMatch;
+        });
+    }, [courses, search, selectedSubject, selectedClass, selectedYear, selectedTeacher]);
+
+    const subjectOptions = useMemo(() => {
+        const subjects = Array.from(new Set(courses.map(c => c.class_subject_id?.subject_id?.subject_name).filter(Boolean)));
+        return subjects.sort();
+    }, [courses]);
+
+    const classOptions = useMemo(() => {
+        const classes = Array.from(new Set(courses.map(c => c.class_subject_id?.class_id?.class_name).filter(Boolean)));
+        return classes.sort();
+    }, [courses]);
+
+    const yearOptions = useMemo(() => {
+        const years = Array.from(new Set(courses.map(c => c.class_subject_id?.academic_year).filter(Boolean)));
+        return years.sort();
+    }, [courses]);
+
+    const teacherOptions = useMemo(() => {
+        const teachers = Array.from(new Set(courses.map(c => {
+            const info = c.teacher_id?.user_id?.personal_info;
+            return info ? `${info.first_name} ${info.last_name}` : null;
+        }).filter(Boolean)));
+        return (teachers as string[]).sort();
+    }, [courses]);
+
+    const hasActiveFilters = search !== "" || selectedSubject !== "" || selectedClass !== "" || selectedYear !== "" || selectedTeacher !== "";
+
+    const resetFilters = useCallback(() => {
+        setSearch("");
+        setSelectedSubject("");
+        setSelectedClass("");
+        setSelectedYear("");
+        setSelectedTeacher("");
+    }, []);
 
     const fetchCoursesData = useCallback(() => {
         dispatch(fetchCourses())
@@ -205,18 +274,77 @@ export default function CoursesPage() {
                 )}
             </div>
 
+            {/* Filters Section */}
+            <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                            placeholder={language === 'ar' ? "بحث في الكورسات..." : "Search courses..."}
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className="pl-9 pr-8 h-10"
+                        />
+                        {search && (
+                            <button
+                                onClick={() => setSearch("")}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        )}
+                    </div>
+
+                    <FilterMenu
+                        label={t("subjects") || "Subject"}
+                        options={subjectOptions}
+                        currentValue={selectedSubject}
+                        onSelect={setSelectedSubject}
+                    />
+
+                    <FilterMenu
+                        label={t("classes") || "Class"}
+                        options={classOptions}
+                        currentValue={selectedClass}
+                        onSelect={setSelectedClass}
+                    />
+
+                    <FilterMenu
+                        label={t("academic_year") || "Year"}
+                        options={yearOptions}
+                        currentValue={selectedYear}
+                        onSelect={setSelectedYear}
+                    />
+
+                    <FilterMenu
+                        label={t("teachers") || "Teacher"}
+                        options={teacherOptions}
+                        currentValue={selectedTeacher}
+                        onSelect={setSelectedTeacher}
+                    />
+                </div>
+
+                {hasActiveFilters && (
+                    <div className="flex justify-start">
+                        <Button variant="ghost" onClick={resetFilters} className="h-8 text-xs px-2">
+                            {t("reset") || "Reset Filters"}
+                        </Button>
+                    </div>
+                )}
+            </div>
+
             {isLoading ? (
                 <LoadingSpinner text="Loading courses..." className="py-12" />
-            ) : courses.length === 0 ? (
+            ) : filteredCourses.length === 0 ? (
                 <EmptyState
                     icon="books"
-                    title="No courses found"
-                    description="You haven't been assigned to any courses yet."
-                    action={isTeacher ? { label: "Create Course", onClick: () => setIsCreateOpen(true) } : undefined}
+                    title={hasActiveFilters ? "No courses match your filters" : "No courses found"}
+                    description={hasActiveFilters ? "Try adjusting your filters to see more results." : "You haven't been assigned to any courses yet."}
+                    action={!hasActiveFilters && isTeacher ? { label: "Create Course", onClick: () => setIsCreateOpen(true) } : (hasActiveFilters ? { label: "Clear Filters", onClick: resetFilters } : undefined)}
                 />
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {courses.map((course) => (
+                    {filteredCourses.map((course) => (
                         <CourseCard key={course._id} course={course} />
                     ))}
                 </div>

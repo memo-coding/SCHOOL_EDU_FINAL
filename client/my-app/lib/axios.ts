@@ -1,12 +1,29 @@
+import type MockAdapter from 'axios-mock-adapter';
 import axios from "axios";
 
 const api = axios.create({
-    baseURL: "/api", // Base URL for all requests
+    baseURL: process.env.NEXT_PUBLIC_API_URL || "/api", // Base URL for all requests
     timeout: 20000,
     headers: {
         "Content-Type": "application/json",
     },
 });
+
+// Mock initialization
+const enableMocks =
+    process.env.NEXT_PUBLIC_ENABLE_MOCKS === "true" ||
+    (typeof window !== "undefined" && localStorage.getItem("enableMocks") === "true");
+
+if (enableMocks) {
+    Promise.all([
+        import("axios-mock-adapter"),
+        import("./mockData")
+    ]).then(([{ default: MockAdapter }, { setupMocks }]) => {
+        const mock = new MockAdapter(api, { delayResponse: 500 });
+        mock.onAny().passThrough();
+        setupMocks(mock);
+    });
+}
 
 // Add a request interceptor to include the token in headers
 api.interceptors.request.use(

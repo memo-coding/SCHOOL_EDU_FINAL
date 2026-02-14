@@ -35,10 +35,11 @@ interface Activity {
     id: string
     type: string
     action: string
-    target: string
+    target: any
     actor: string
     date: string
-    details: string
+    details: any
+    model?: string
 }
 
 function useDebounce<T>(value: T, delay: number): T {
@@ -138,6 +139,61 @@ export default function ActivitiesPage() {
         return new Date(dateString).toLocaleString()
     }
 
+    const renderCellContent = (content: any, model?: string, action?: string) => {
+        if (content === null || content === undefined) return ""
+        if (typeof content === "string") return content
+        if (typeof content === "object") {
+            // Special handling for common fields if it's a known object
+            if (content.name) return content.name
+            if (content.title) return content.title
+
+            if (model === 'Shift' || action?.includes('SHIFT')) {
+                if (content.status && content.initial_cash !== undefined) {
+                    return `Status: ${content.status}, Initial Cash: $${content.initial_cash}`
+                }
+                if (content.amount !== undefined && content.description) {
+                    return `${content.description}: $${content.amount}`
+                }
+                if (content.expected_cash !== undefined) {
+                    return `Expected: $${content.expected_cash}, Actual: $${content.actual_cash}, Diff: $${content.difference}`
+                }
+            }
+
+            // General object formatting: exclude internal fields and format IDs/Dates
+            const entries = Object.entries(content)
+                .filter(([key]) => {
+                    if (key.startsWith('_')) return false
+                    if (['id', 'createdAt', 'updatedAt', 'v', '__v'].includes(key)) return false
+                    if (key === 'employee_id' && content.employee_name) return false
+                    return true
+                })
+                .slice(0, 5)
+
+            if (entries.length > 0) {
+                return entries.map(([key, value]) => {
+                    let displayValue: any = value
+                    if (typeof value === 'string') {
+                        // Truncate IDs
+                        if (/^[0-9a-fA-F]{24}$/.test(value)) displayValue = `ID: ${value.substring(0, 6)}...`
+                        // Format dates
+                        else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value)) {
+                            displayValue = new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        }
+                    }
+                    return `${key.replace(/_/g, ' ').replace('employee ', '')}: ${typeof displayValue === 'object' ? '[Object]' : displayValue}`
+                }).join(', ')
+            }
+
+            // Fallback to JSON stringify for other objects to avoid React crash
+            try {
+                return JSON.stringify(content)
+            } catch (e) {
+                return "[Object]"
+            }
+        }
+        return String(content)
+    }
+
     if (error) {
         return (
             <div className="p-4">
@@ -174,8 +230,12 @@ export default function ActivitiesPage() {
                         label="Type"
                         options={[
                             { label: "All Types", value: "all" },
-                            { label: "New Student", value: "new_student" },
-                            { label: "Absence Report", value: "absence_report" }
+                            { label: "Create", value: "CREATE" },
+                            { label: "Update", value: "UPDATE" },
+                            { label: "Delete", value: "DELETE" },
+                            { label: "Enroll", value: "ENROLL" },
+                            { label: "Payment", value: "RECORD_PAYMENT" },
+                            { label: "Shifts", value: "SHIFT" }
                         ]}
                         currentValue={type}
                         onSelect={setType}
@@ -249,8 +309,8 @@ export default function ActivitiesPage() {
                                                 <TableCell>{formatDate(activity.date)}</TableCell>
                                                 <TableCell className="font-medium">{activity.actor}</TableCell>
                                                 <TableCell>{activity.action}</TableCell>
-                                                <TableCell>{activity.target}</TableCell>
-                                                <TableCell className="text-muted-foreground">{activity.details}</TableCell>
+                                                <TableCell>{renderCellContent(activity.target, activity.model, activity.action)}</TableCell>
+                                                <TableCell className="text-muted-foreground">{renderCellContent(activity.details, activity.model, activity.action)}</TableCell>
                                             </TableRow>
                                         ))
                                     )}

@@ -10,6 +10,12 @@ export interface Student {
     fee_status: string;
     enrollment_date: string;
     createdAt: string;
+    deletion_request?: {
+        status: 'none' | 'pending' | 'approved' | 'rejected';
+        reason?: string;
+        requested_by?: any;
+        requested_at?: string;
+    };
 }
 
 export interface StudentStats {
@@ -107,6 +113,30 @@ export const deleteStudent = createAsyncThunk(
     }
 );
 
+export const requestStudentDeletion = createAsyncThunk(
+    "students/requestStudentDeletion",
+    async ({ id, reason }: { id: string; reason: string }, { rejectWithValue }) => {
+        try {
+            const response = await api.post(`/students/${id}/request-deletion`, { reason });
+            return response.data.data;
+        } catch (error: any) {
+            return rejectWithValue(error.response?.data?.message || "Failed to request deletion");
+        }
+    }
+);
+
+export const handleStudentDeletionRequest = createAsyncThunk(
+    "students/handleStudentDeletionRequest",
+    async ({ id, action }: { id: string; action: 'approved' | 'rejected' }, { rejectWithValue }) => {
+        try {
+            const response = await api.post(`/students/${id}/handle-deletion`, { action });
+            return { id, action, data: response.data.data };
+        } catch (error: any) {
+            return rejectWithValue(error.response?.data?.message || "Failed to handle deletion request");
+        }
+    }
+);
+
 const studentSlice = createSlice({
     name: "students",
     initialState,
@@ -155,6 +185,20 @@ const studentSlice = createSlice({
             .addCase(deleteStudent.fulfilled, (state, action) => {
                 state.loading = false;
                 state.list = state.list.filter((s) => s._id !== action.payload);
+            })
+            // Request Student Deletion
+            .addCase(requestStudentDeletion.fulfilled, (state, action) => {
+                state.loading = false;
+                state.list = state.list.map((s) => (s._id === action.payload._id ? action.payload : s));
+            })
+            // Handle Student Deletion Request
+            .addCase(handleStudentDeletionRequest.fulfilled, (state, action) => {
+                state.loading = false;
+                if (action.payload.action === 'approved') {
+                    state.list = state.list.filter((s) => s._id !== action.payload.id);
+                } else {
+                    state.list = state.list.map((s) => (s._id === action.payload.id ? action.payload.data : s));
+                }
             });
     },
 });

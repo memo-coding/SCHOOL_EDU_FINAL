@@ -4,6 +4,14 @@ import { Button } from "@/components/ui/button"
 import { Plus, Clock, FileCheck, Award, Users, BookOpen, CheckCircle, Search, X } from "lucide-react"
 import { FilterMenu, LoadingSpinner, EmptyState } from "@/components/shared"
 import { Input } from "@/components/ui/input"
+import { useAppSelector } from "@/store/hooks"
+import { toast } from "sonner"
+import { CreateExamDialog } from "./CreateExamDialog"
+import { EditExamDialog } from "./EditExamDialog"
+import { TakeExamDialog } from "./TakeExamDialog"
+import { TeacherExamResults } from "../exams/TeacherExamResults"
+import { Badge } from "@/components/ui/badge"
+import api from "@/lib/axios"
 
 interface Exam {
     _id: string
@@ -76,7 +84,10 @@ const ExamCard = memo(({
                     </div>
                 </div>
                 {isTeacher ? (
-                    <EditExamDialog exam={exam} courseId={courseId || ""} materials={materials} onSuccess={onSuccess} />
+                    <div className="flex gap-2">
+                        <TeacherExamResults examId={exam._id} examTitle={exam.title} />
+                        <EditExamDialog exam={exam} courseId={courseId || ""} materials={materials} onSuccess={onSuccess} />
+                    </div>
                 ) : exam.isCompleted ? (
                     <div className="flex flex-col items-end gap-2 text-right">
                         <Badge variant="outline" className="text-green-600 bg-green-50 border-green-200 gap-1.5 px-3 py-1 font-bold uppercase tracking-wider">
@@ -118,8 +129,12 @@ export function ExamList({ courseId, materials = [] }: ExamListProps) {
             if (res.data.success) {
                 setExams(res.data.data)
             }
-        } catch (error) {
-            console.error(error)
+        } catch (error: any) {
+            console.error('[EXAM_LIST_FETCH_ERROR]', {
+                endpoint: courseId ? `/exams/course/${courseId}` : '/exams/independent',
+                message: error.message,
+                response: error.response?.data
+            })
             toast.error("Failed to load exams")
         } finally {
             setIsLoading(false)
@@ -163,8 +178,7 @@ export function ExamList({ courseId, materials = [] }: ExamListProps) {
                     <FilterMenu
                         label="Type"
                         options={[
-                            { label: "Exams", value: "exam" },
-                            { label: "Homework", value: "homework" }
+                            { label: "Exams", value: "exam" }
                         ]}
                         currentValue={typeFilter}
                         onSelect={setTypeFilter}

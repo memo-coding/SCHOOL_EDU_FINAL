@@ -63,6 +63,19 @@ module.exports = {
     INACTIVE: 'inactive'
   },
 
+  STAFF_STATUS: {
+    ACTIVE: 'active',
+    INACTIVE: 'inactive',
+    ON_LEAVE: 'on_leave',
+    RESIGNED: 'resigned',
+    TERMINATED: 'terminated'
+  },
+
+  ADJUSTMENT_TYPES: {
+    BONUS: 'bonus',
+    PENALTY: 'penalty'
+  },
+
   JWT_EXPIRE: '7d',
 
   PAGINATION: {

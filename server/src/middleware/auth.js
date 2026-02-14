@@ -1,5 +1,27 @@
 const jwt = require('jsonwebtoken');
 const { User, Permission } = require('../models');
+const logger = require('../utils/logger');
+
+// In-memory user cache to avoid DB lookup on every request
+const userCache = new Map();
+const USER_CACHE_TTL = 60 * 1000; // 60 seconds
+
+const getCachedUser = async (userId) => {
+  const cached = userCache.get(userId);
+  if (cached && Date.now() - cached.timestamp < USER_CACHE_TTL) {
+    return cached.data;
+  }
+  const user = await User.findById(userId);
+  if (user) {
+    userCache.set(userId, { data: user, timestamp: Date.now() });
+  }
+  return user;
+};
+
+// Exported for cache invalidation on user updates
+const invalidateUserCache = (userId) => {
+  userCache.delete(userId.toString());
+};
 
 const protect = async (req, res, next) => {
   let token;
@@ -19,7 +41,7 @@ const protect = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    const user = await User.findById(decoded.id);
+    const user = await getCachedUser(decoded.id);
 
     if (!user) {
       return res.status(401).json({
@@ -40,6 +62,7 @@ const protect = async (req, res, next) => {
     req.user = user;
     next();
   } catch (error) {
+    logger.error(`[Auth] Token verification failed: ${error.message}`);
     return res.status(401).json({
       success: false,
       message: 'Not authorized to access this route',
@@ -50,7 +73,6 @@ const protect = async (req, res, next) => {
 
 const authorize = (...roles) => {
   return (req, res, next) => {
-    console.log(`[Authorize] User Role: ${req.user.role}, Allowed Roles: ${roles}`);
     if (!roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
@@ -120,5 +142,6 @@ module.exports = {
   protect,
   authorize,
   checkPermission,
-  isOwnerOrAdmin
+  isOwnerOrAdmin,
+  invalidateUserCache
 };

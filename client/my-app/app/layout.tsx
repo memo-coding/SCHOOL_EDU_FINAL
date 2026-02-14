@@ -19,8 +19,8 @@ const cairoFont = Cairo({
 });
 
 export const metadata: Metadata = {
-  title: "School Manager",
-  description: "Educational Management System",
+  title: "SchoolManager | Advanced Educational Management System",
+  description: "A professional and comprehensive school management system for tracking students, teachers, classes, and financial records with ease.",
 };
 
 import { ReduxProvider } from "@/components/providers/redux-provider";

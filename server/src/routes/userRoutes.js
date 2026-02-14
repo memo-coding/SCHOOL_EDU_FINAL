@@ -7,10 +7,10 @@ const { ROLES } = require('../config/constants');
 router.use(protect);
 
 router.route('/')
-    .get(authorize(ROLES.SUPER_ADMIN), getAllUsers)
-    .post(authorize(ROLES.SUPER_ADMIN), createUser);
+    .get(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), getAllUsers)
+    .post(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), createUser);
 router.route('/:id')
-    .put(authorize(ROLES.SUPER_ADMIN), updateUser)
+    .put(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), updateUser)
     .delete(authorize(ROLES.SUPER_ADMIN), deleteUser);
 
 module.exports = router;

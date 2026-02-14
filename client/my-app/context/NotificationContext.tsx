@@ -4,6 +4,8 @@ import React, { createContext, useContext, useEffect, useRef, useCallback, useMe
 import { useAppSelector, useAppDispatch } from '@/store/hooks';
 import { useChat } from './ChatContext';
 import {
+    incrementUnreadNotifications,
+    setUnreadNotifications,
     incrementUnreadMessages,
     addNewExam,
     addNewCourse,
@@ -12,6 +14,8 @@ import {
 } from '@/store/slices/notificationSlice';
 import { requestNotificationPermission, registerServiceWorker, showLocalNotification } from '@/lib/pushNotifications';
 import api from '@/lib/axios';
+import { toast } from 'sonner';
+import { useLanguage } from './LanguageContext';
 
 const NotificationContext = createContext<any>(null);
 
@@ -19,6 +23,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const { socket } = useChat();
     const { user } = useAppSelector((state) => state.auth);
     const dispatch = useAppDispatch();
+    const { language } = useLanguage();
     const scheduleIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
     const setupNotifications = useCallback(async () => {
@@ -30,11 +35,19 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         // Check for offline schedule updates or other notifications on mount
         try {
             const res = await api.get('/dashboard/stats');
-            if (res.data.success && res.data.data.hasScheduleUpdate) {
-                dispatch(setScheduleReminder(true));
+            if (res.data.success) {
+                if (res.data.data.hasScheduleUpdate) {
+                    dispatch(setScheduleReminder(true));
+                }
+                if (res.data.data.unreadNotificationsCount !== undefined) {
+                    dispatch(setUnreadNotifications(res.data.data.unreadNotificationsCount));
+                }
             }
-        } catch (error) {
-            console.error('Failed to fetch dashboard stats for notification check:', error);
+        } catch (error: any) {
+            // Silence 401 errors as they are handled by the global axios interceptor
+            if (error.response?.status !== 401) {
+                console.error('Failed to fetch dashboard stats for notification check:', error);
+            }
         }
     }, [dispatch]);
 
@@ -86,7 +99,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     useEffect(() => {
         if (user) {
             setupNotifications();
-            startScheduleChecker();
+            if (user.role === 'student') {
+                startScheduleChecker();
+            }
         }
         return () => stopScheduleChecker();
     }, [user, setupNotifications, startScheduleChecker, stopScheduleChecker]);
@@ -94,8 +109,37 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     useEffect(() => {
         if (!socket) return;
 
+        socket.on('new_notification', (data: any) => {
+            dispatch(incrementUnreadNotifications());
+            const title = language === 'ar' ? (data.titleAr || data.titleEn) : (data.titleEn || data.titleAr);
+            const message = language === 'ar' ? (data.messageAr || data.messageEn) : (data.messageEn || data.messageAr);
+
+            toast(title || 'Notification', {
+                description: message,
+                action: {
+                    label: language === 'ar' ? 'عرض' : 'View',
+                    onClick: () => window.location.href = '/dashboard/notifications'
+                }
+            });
+
+            showLocalNotification(
+                data.titleEn || 'New Notification',
+                data.messageEn || 'You have received a new notification.',
+                '/dashboard/notifications'
+            );
+        });
+
         socket.on('new_message', (data: any) => {
             dispatch(incrementUnreadMessages());
+
+            toast(language === 'ar' ? 'رسالة جديدة' : 'New Message', {
+                description: `${data.sender.username}: ${data.message.content}`,
+                action: {
+                    label: language === 'ar' ? 'رد' : 'Reply',
+                    onClick: () => window.location.href = '/dashboard/chat'
+                }
+            });
+
             showLocalNotification(
                 'New Message',
                 `${data.sender.username}: ${data.message.content}`,
@@ -105,6 +149,15 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         socket.on('new_exam', (data: any) => {
             dispatch(addNewExam());
+
+            toast(language === 'ar' ? 'امتحان جديد' : 'New Exam Available', {
+                description: language === 'ar' ? `تم نشر امتحان جديد: "${data.title}"` : `A new exam "${data.title}" has been posted.`,
+                action: {
+                    label: language === 'ar' ? 'فتح' : 'Open',
+                    onClick: () => window.location.href = '/dashboard/exams'
+                }
+            });
+
             showLocalNotification(
                 'New Exam Available',
                 `A new exam "${data.title}" has been posted.`,
@@ -114,6 +167,15 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         socket.on('new_course', (data: any) => {
             dispatch(addNewCourse());
+
+            toast(language === 'ar' ? 'دورة تدريبية جديدة' : 'New Course Added', {
+                description: language === 'ar' ? `دورة جديدة: ${data.title}` : `New course: ${data.title}`,
+                action: {
+                    label: language === 'ar' ? 'عرض' : 'View',
+                    onClick: () => window.location.href = '/dashboard/courses'
+                }
+            });
+
             showLocalNotification(
                 'New Course Added',
                 `New course: ${data.title}`,
@@ -123,6 +185,15 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         socket.on('new_material', (data: any) => {
             dispatch(addNewMaterial());
+
+            toast(language === 'ar' ? 'ملف جديد' : 'New Material Uploaded', {
+                description: language === 'ar' ? `تم رفع ملف جديد: ${data.title}` : `A new file has been uploaded: ${data.title}`,
+                action: {
+                    label: language === 'ar' ? 'عرض' : 'View',
+                    onClick: () => window.location.href = '/dashboard/uploads'
+                }
+            });
+
             showLocalNotification(
                 'New Material Uploaded',
                 `A new file has been uploaded: ${data.title}`,
@@ -132,6 +203,15 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         socket.on('schedule_update', (data: any) => {
             dispatch(setScheduleReminder(true));
+
+            toast(language === 'ar' ? 'تحديث الجدول' : 'Schedule Updated', {
+                description: language === 'ar' ? 'تم تحديث جدول الحصص الخاص بك' : 'Your class schedule has been updated.',
+                action: {
+                    label: language === 'ar' ? 'عرض' : 'View',
+                    onClick: () => window.location.href = '/dashboard/schedule'
+                }
+            });
+
             showLocalNotification(
                 'Schedule Updated',
                 'Your class schedule has been updated.',
@@ -140,6 +220,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         });
 
         return () => {
+            socket.off('new_notification');
             socket.off('new_message');
             socket.off('new_exam');
             socket.off('new_course');

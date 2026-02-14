@@ -7,7 +7,7 @@ const { ROLES } = require('../config/constants');
 
 router.get('/stats', protect, getDashboardStats);
 router.get('/attendance-stats', protect, getAttendanceStats);
-router.get('/activities', protect, getSystemActivities);
+router.get('/activities', protect, authorize(ROLES.SUPER_ADMIN), getSystemActivities);
 router.get('/settings/:key', protect, getSetting);
 router.post('/settings', protect, authorize(ROLES.SUPER_ADMIN, ROLES.ADMIN), updateSetting);
 

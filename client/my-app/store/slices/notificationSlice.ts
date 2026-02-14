@@ -6,10 +6,12 @@ interface NotificationState {
     newCourses: number;
     newMaterials: number;
     hasScheduleReminder: boolean;
+    unreadNotifications: number;
 }
 
 const initialState: NotificationState = {
     unreadMessages: 0,
+    unreadNotifications: 0,
     newExams: 0,
     newCourses: 0,
     newMaterials: 0,
@@ -28,6 +30,15 @@ const notificationSlice = createSlice({
         },
         resetUnreadMessages: (state) => {
             state.unreadMessages = 0;
+        },
+        setUnreadNotifications: (state, action: PayloadAction<number>) => {
+            state.unreadNotifications = action.payload;
+        },
+        incrementUnreadNotifications: (state) => {
+            state.unreadNotifications += 1;
+        },
+        resetUnreadNotifications: (state) => {
+            state.unreadNotifications = 0;
         },
         setNewExams: (state, action: PayloadAction<number>) => {
             state.newExams = action.payload;
@@ -72,6 +83,9 @@ export const {
     setUnreadMessages,
     incrementUnreadMessages,
     resetUnreadMessages,
+    setUnreadNotifications,
+    incrementUnreadNotifications,
+    resetUnreadNotifications,
     setNewExams,
     addNewExam,
     resetNewExams,

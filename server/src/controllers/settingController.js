@@ -1,5 +1,14 @@
 const { Setting } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
+const { encrypt, decrypt } = require('../utils/encryption');
+
+const SENSITIVE_KEYS = ['whatsapp_token', 'paymob_api_key', 'smtp_password'];
+
+const maskSensitiveValue = (value) => {
+    if (!value || typeof value !== 'string') return value;
+    if (value.length <= 8) return '********';
+    return value.substring(0, 4) + '....' + value.substring(value.length - 4);
+};
 
 /**
  * @desc    Get setting by key
@@ -19,9 +28,22 @@ const getSetting = asyncHandler(async (req, res) => {
         }
     }
 
+    let finalData = setting;
+    if (setting && setting.toObject) {
+        finalData = {
+            ...setting.toObject(),
+            value: SENSITIVE_KEYS.includes(key) ? maskSensitiveValue(decrypt(setting.value)) : setting.value
+        };
+    } else if (setting) {
+        finalData = {
+            ...setting,
+            value: SENSITIVE_KEYS.includes(key) ? maskSensitiveValue(decrypt(setting.value)) : setting.value
+        };
+    }
+
     res.status(200).json({
         success: true,
-        data: setting
+        data: finalData
     });
 });
 
@@ -40,17 +62,15 @@ const updateSetting = asyncHandler(async (req, res) => {
         });
     }
 
-    // Only allow admins to update settings (role check should be handled by middleware, but adding a check here too if needed)
-    // For now, we assume the route is protected by 'protect' and 'authorize' middleware
-
     let setting = await Setting.findOne({ key });
+    const finalValue = SENSITIVE_KEYS.includes(key) ? encrypt(value) : value;
 
     if (setting) {
-        setting.value = value;
+        setting.value = finalValue;
         if (description !== undefined) setting.description = description;
         await setting.save();
     } else {
-        setting = await Setting.create({ key, value, description });
+        setting = await Setting.create({ key, value: finalValue, description });
     }
 
     res.status(200).json({
@@ -61,5 +81,6 @@ const updateSetting = asyncHandler(async (req, res) => {
 
 module.exports = {
     getSetting,
-    updateSetting
+    updateSetting,
+    SENSITIVE_KEYS
 };

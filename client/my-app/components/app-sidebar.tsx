@@ -26,7 +26,11 @@ import {
     MessageCircle,
     Library,
     FileCheck,
-    CreditCard
+    CreditCard,
+    ClipboardList,
+    Award,
+    Video,
+    AlertCircle
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -42,7 +46,9 @@ import {
     resetNewExams,
     resetNewCourses,
     resetNewMaterials,
-    resetScheduleReminder
+    resetScheduleReminder,
+    resetUnreadNotifications,
+    clearAllNotifications
 } from "@/store/slices/notificationSlice"
 import api from "@/lib/axios"
 
@@ -69,13 +75,19 @@ const sidebarItems = [
         title: "students",
         href: "/dashboard/students",
         icon: GraduationCap,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher"],
+        allowedRoles: ["super_admin", "admin", "teacher"],
     },
     {
         title: "subjects",
         href: "/dashboard/subjects",
         icon: BookOpen,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher"],
+        allowedRoles: ["super_admin", "admin", "teacher"],
+    },
+    {
+        title: "deletionRequests",
+        href: "/dashboard/students/requests",
+        icon: AlertCircle,
+        allowedRoles: ["super_admin"],
     },
     {
         title: "schedule",
@@ -87,13 +99,13 @@ const sidebarItems = [
         title: "attendance",
         href: "/dashboard/attendance",
         icon: CalendarCheck,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher"],
+        allowedRoles: ["super_admin", "admin", "teacher"],
     },
     {
         title: "activities",
         href: "/dashboard/activities",
         icon: Activity,
-        allowedRoles: ["super_admin", "admin"],
+        allowedRoles: ["super_admin"],
     },
     {
         title: "reports",
@@ -102,34 +114,46 @@ const sidebarItems = [
         allowedRoles: ["super_admin", "admin"],
     },
     {
+        title: "staff",
+        href: "/dashboard/staff",
+        icon: UserCheck,
+        allowedRoles: ["super_admin", "admin"],
+    },
+    {
         title: "chat",
         href: "/dashboard/chat",
         icon: MessageCircle,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "notifications",
         href: "/dashboard/notifications",
         icon: Bell,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "courses",
         href: "/dashboard/courses",
         icon: Library,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "exams",
         href: "/dashboard/exams",
         icon: FileCheck,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
+    },
+    {
+        title: "homework",
+        href: "/dashboard/homework",
+        icon: ClipboardList,
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "uploads",
         href: "/dashboard/uploads",
         icon: Inbox,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
         title: "fees",
@@ -138,10 +162,28 @@ const sidebarItems = [
         allowedRoles: ["super_admin", "admin", "student"],
     },
     {
+        title: "finance",
+        href: "/dashboard/finance",
+        icon: BarChart3,
+        allowedRoles: ["super_admin", "admin"],
+    },
+    {
+        title: "certificates",
+        href: "/dashboard/certificates",
+        icon: Award,
+        allowedRoles: ["super_admin", "admin", "student"],
+    },
+    {
+        title: "liveSessions",
+        href: "/dashboard/live",
+        icon: Video,
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
+    },
+    {
         title: "settings",
         href: "/dashboard/settings",
         icon: Settings,
-        allowedRoles: ["super_admin", "admin", "supervisor", "teacher", "student"],
+        allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
 ]
 
@@ -154,9 +196,10 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
     const { theme, toggleTheme } = useTheme()
     const dispatch = useAppDispatch()
     const { user } = useAppSelector((state) => state.auth)
-    const { unreadMessages, newExams, newCourses, newMaterials, hasScheduleReminder } = useAppSelector((state) => state.notifications)
+    const { unreadMessages, unreadNotifications, newExams, newCourses, newMaterials, hasScheduleReminder } = useAppSelector((state) => state.notifications)
 
     const handleLogout = useCallback(() => {
+        dispatch(clearAllNotifications())
         dispatch(logout())
         router.push("/login")
     }, [dispatch, router])
@@ -178,6 +221,8 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                 return newMaterials > 0 ? { dot: true } : null
             case "schedule":
                 return hasScheduleReminder ? { dot: true } : null
+            case "notifications":
+                return unreadNotifications > 0 ? { count: unreadNotifications } : null
             default:
                 return null
         }
@@ -201,16 +246,19 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                 dispatch(resetScheduleReminder())
                 api.post("/schedules/mark-viewed").catch(err => console.error("Failed to mark schedule as viewed", err));
                 break
+            case "notifications":
+                dispatch(resetUnreadNotifications())
+                break
             default:
                 break
         }
     }, [dispatch])
 
     return (
-        <div className={cn("flex flex-col h-screen w-64 border-r bg-background", className)} {...props}>
-            <div className="flex-1 space-y-4 py-4 overflow-y-auto">
-                <div className="px-3 py-2">
-                    <div className="flex items-center justify-between mb-6 px-4">
+        <div className={cn("flex flex-col w-64 border-e bg-background h-screen", className)} {...props}>
+            <div className="flex-1 space-y-2 pt-2 pb-2 overflow-y-auto">
+                <div className="px-3 py-1">
+                    <div className="flex items-center justify-between mb-2 px-4">
                         <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
                             <School className="h-6 w-6 text-primary" />
                             SchoolManager
@@ -235,6 +283,7 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                                     <Link
                                         key={item.href}
                                         href={item.href}
+                                        prefetch={false}
                                         onClick={() => handleLinkClick(item.title)}
                                         className={cn(
                                             "flex items-center justify-between rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground group",
