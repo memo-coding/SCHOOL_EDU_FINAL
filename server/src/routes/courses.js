@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect, authorize } = require('../middleware/auth');
 const { ROLES } = require('../config/constants');
-const { createCourse, getCourses, addMaterial } = require('../controllers/courseController');
+const { createCourse, getCourses, addMaterial, updateMaterial, deleteMaterial, recordCoursePayment, updateCourse, deleteCourse } = require('../controllers/courseController');
 const upload = require('../middleware/upload');
 
 const { nestedRouter: videoCommentRouter } = require('./videoCommentRoutes');
@@ -14,10 +14,27 @@ router.use(protect);
 router.use('/:courseId/materials/:materialId/comments', videoCommentRouter);
 
 router.route('/')
-    .post(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), createCourse)
+    .post(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.single('thumbnail'), createCourse)
     .get(getCourses);
 
 router.route('/:id/materials')
-    .post(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.single('file'), addMaterial);
+    .post(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.fields([
+        { name: 'file', maxCount: 1 },
+        { name: 'thumbnail', maxCount: 1 }
+    ]), addMaterial);
+
+router.route('/:courseId/materials/:materialId')
+    .put(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.fields([
+        { name: 'file', maxCount: 1 },
+        { name: 'thumbnail', maxCount: 1 }
+    ]), updateMaterial)
+    .delete(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), deleteMaterial);
+
+router.route('/:id')
+    .put(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.single('thumbnail'), updateCourse)
+    .delete(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), deleteCourse);
+
+router.route('/:id/pay')
+    .post(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), recordCoursePayment);
 
 module.exports = router;

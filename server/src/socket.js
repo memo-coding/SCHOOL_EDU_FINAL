@@ -6,10 +6,12 @@ const Student = require('./models/Student');
 const Teacher = require('./models/Teacher');
 const ClassSubject = require('./models/ClassSubject');
 const Message = require('./models/Message');
+const LiveSession = require('./models/LiveSession');
 const { ROLES } = require('./config/constants');
 const { getContactsForUser, checkChatPermission } = require('./controllers/chatController');
 
 let ioInstance;
+const activeSessions = new Map(); // sessionId -> { hostSocketIds: Set, timeout: NodeTimer }
 
 // OPTIMIZATION: Simple in-memory cache for user data
 const userCache = new Map();
@@ -73,6 +75,11 @@ const initializeSocket = (server) => {
     });
 
     io.on('connection', (socket) => {
+        if (!socket.user) {
+            console.error('Socket connection without user data. Disconnecting.');
+            return socket.disconnect(true);
+        }
+
         const userId = socket.user._id.toString();
         console.log(`User connected: ${socket.user.username} (${socket.user.role}) - ID: ${userId}`);
 
@@ -150,6 +157,7 @@ const initializeSocket = (server) => {
                 const message = await Message.create({
                     sender: socket.user._id,
                     recipient: recipientId,
+                    org_id: socket.user.org_id,
                     content,
                     attachments: attachments || []
                 });
@@ -167,8 +175,9 @@ const initializeSocket = (server) => {
                 // Emit to recipient
                 io.to(`user_${recipientId}`).emit('new_message', messageData);
 
-                // Emit to sender's other sessions
-                socket.to(`user_${userId}`).emit('new_message', messageData);
+                // Don't emit back to sender to prevent self-notifications
+                // The sender updates their UI via the callback/optimistic update
+                // socket.to(`user_${userId}`).emit('new_message', messageData);
 
                 if (typeof callback === 'function') {
                     callback({ success: true, data: message });
@@ -179,6 +188,74 @@ const initializeSocket = (server) => {
                 if (typeof callback === 'function') {
                     callback({ success: false, error: 'Failed to send message' });
                 }
+            }
+        });
+
+        // Edit a private message
+        socket.on('edit_message', async (data, callback) => {
+            try {
+                const { messageId, newContent } = data;
+                if (!messageId || !newContent?.trim()) {
+                    if (typeof callback === 'function') callback({ success: false, error: 'Message ID and new content are required' });
+                    return;
+                }
+
+                const message = await Message.findOne({ _id: messageId, sender: socket.user._id });
+                if (!message || message.isDeleted) {
+                    if (typeof callback === 'function') callback({ success: false, error: 'Message not found or cannot be edited' });
+                    return;
+                }
+
+                message.content = newContent.trim();
+                message.isEdited = true;
+                await message.save();
+
+                // Notify recipient
+                io.to(`user_${message.recipient}`).emit('message_edited', {
+                    messageId: message._id,
+                    newContent: message.content,
+                    recipientId: message.recipient,
+                    senderId: message.sender
+                });
+
+                if (typeof callback === 'function') callback({ success: true, data: message });
+            } catch (err) {
+                console.error(`Error editing message:`, err);
+                if (typeof callback === 'function') callback({ success: false, error: 'Failed to edit message' });
+            }
+        });
+
+        // Delete a private message
+        socket.on('delete_message', async (data, callback) => {
+            try {
+                const { messageId } = data;
+                if (!messageId) {
+                    if (typeof callback === 'function') callback({ success: false, error: 'Message ID is required' });
+                    return;
+                }
+
+                const message = await Message.findOne({ _id: messageId, sender: socket.user._id });
+                if (!message) {
+                    if (typeof callback === 'function') callback({ success: false, error: 'Message not found' });
+                    return;
+                }
+
+                message.isDeleted = true;
+                message.content = '';
+                message.attachments = []; // Clear attachments
+                await message.save();
+
+                // Notify recipient
+                io.to(`user_${message.recipient}`).emit('message_deleted', {
+                    messageId: message._id,
+                    recipientId: message.recipient,
+                    senderId: message.sender
+                });
+
+                if (typeof callback === 'function') callback({ success: true, data: message });
+            } catch (err) {
+                console.error(`Error deleting message:`, err);
+                if (typeof callback === 'function') callback({ success: false, error: 'Failed to delete message' });
             }
         });
 
@@ -194,6 +271,155 @@ const initializeSocket = (server) => {
             const { recipientId } = data;
             if (recipientId) {
                 socket.to(`user_${recipientId}`).emit('user_stop_typing', { userId: socket.user._id });
+            }
+        });
+
+        // Live Session Handlers
+        socket.on('join_live_session', async (data) => {
+            const { sessionId } = data;
+            if (sessionId) {
+                const sessionRoom = `live_session_${sessionId}`;
+                socket.join(sessionRoom);
+
+                // Track hosts (Teacher, Admin, Super Admin)
+                if ([ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(socket.user.role)) {
+                    if (!activeSessions.has(sessionId)) {
+                        activeSessions.set(sessionId, { hostSocketIds: new Set(), timeout: null });
+                    }
+                    const sessionData = activeSessions.get(sessionId);
+                    sessionData.hostSocketIds.add(socket.id);
+
+                    // Clear any pending auto-close timeout if a host joins
+                    if (sessionData.timeout) {
+                        clearTimeout(sessionData.timeout);
+                        sessionData.timeout = null;
+                        console.log(`Auto-close cancelled for session ${sessionId} as host joined.`);
+                    }
+                }
+
+                // Broadcast updated viewer count to the room
+                const viewerCount = io.sockets.adapter.rooms.get(sessionRoom)?.size || 0;
+                io.to(sessionRoom).emit('viewer_count_update', {
+                    sessionId,
+                    count: viewerCount
+                });
+
+                console.log(`User ${userId} joined live session: ${sessionId}. Total viewers: ${viewerCount}`);
+            }
+        });
+
+        const handleHostLeave = async (sessionId) => {
+            if (!activeSessions.has(sessionId)) return;
+
+            const sessionData = activeSessions.get(sessionId);
+            sessionData.hostSocketIds.delete(socket.id);
+
+            if (sessionData.hostSocketIds.size === 0) {
+                // No hosts left, start auto-close timer (30 seconds)
+                console.log(`No hosts left in session ${sessionId}. Starting 30s auto-close timer...`);
+                sessionData.timeout = setTimeout(async () => {
+                    try {
+                        const session = await LiveSession.findById(sessionId);
+                        if (session && session.status === 'live') {
+                            session.status = 'ended';
+                            session.actual_end = new Date();
+                            await session.save();
+
+                            const sessionRoom = `live_session_${sessionId}`;
+                            io.to(sessionRoom).emit('live_session_ended', {
+                                id: sessionId,
+                                status: 'ended'
+                            });
+
+                            // Also notify the class room
+                            if (session.class_id) {
+                                io.to(`class_${session.class_id.toString()}`).emit('live_session_ended', {
+                                    id: sessionId,
+                                    status: 'ended'
+                                });
+                            }
+
+                            console.log(`Session ${sessionId} auto-closed due to host inactivity.`);
+                        }
+                        activeSessions.delete(sessionId);
+                    } catch (err) {
+                        console.error(`Error auto-closing session ${sessionId}:`, err);
+                    }
+                }, 30000);
+            }
+        };
+
+        socket.on('leave_live_session', async (data) => {
+            const { sessionId } = data;
+            if (sessionId) {
+                const sessionRoom = `live_session_${sessionId}`;
+                socket.leave(sessionRoom);
+
+                if ([ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(socket.user.role)) {
+                    await handleHostLeave(sessionId);
+                }
+
+                const viewerCount = io.sockets.adapter.rooms.get(sessionRoom)?.size || 0;
+                io.to(sessionRoom).emit('viewer_count_update', {
+                    sessionId,
+                    count: viewerCount
+                });
+
+                console.log(`User ${userId} left live session: ${sessionId}. Total viewers: ${viewerCount}`);
+            }
+        });
+
+        socket.on('send_live_comment', (data) => {
+            const { sessionId, content, tempId } = data;
+            if (sessionId && content) {
+                const sessionRoom = `live_session_${sessionId}`;
+                const commentData = {
+                    id: new mongoose.Types.ObjectId().toString(),
+                    tempId, // Send back tempId for optimistic matching
+                    sessionId,
+                    sender: {
+                        _id: socket.user._id,
+                        username: socket.user.username,
+                        role: socket.user.role,
+                        displayName: socket.user.personal_info ? `${socket.user.personal_info.first_name} ${socket.user.personal_info.last_name}` : socket.user.username
+                    },
+                    content,
+                    timestamp: new Date()
+                };
+
+                // Use io.to(room).emit to send to everyone INCLUDING the sender
+                // This ensures the sender gets the comment back and updates their UI
+                io.to(sessionRoom).emit('live_comment', commentData);
+            }
+        });
+
+        // Delete a live comment (owner or staff can delete)
+        socket.on('delete_live_comment', (data) => {
+            const { sessionId, commentId, commentSenderId } = data;
+            if (!sessionId || !commentId) return;
+
+            const isOwner = commentSenderId === socket.user._id.toString();
+            const isStaff = [ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(socket.user.role);
+
+            if (isOwner || isStaff) {
+                const sessionRoom = `live_session_${sessionId}`;
+                io.to(sessionRoom).emit('live_comment_deleted', { commentId, sessionId });
+            }
+        });
+
+        // Edit a live comment (only owner can edit)
+        socket.on('edit_live_comment', (data) => {
+            const { sessionId, commentId, commentSenderId, newContent } = data;
+            if (!sessionId || !commentId || !newContent?.trim()) return;
+
+            const isOwner = commentSenderId === socket.user._id.toString();
+            if (isOwner) {
+                const sessionRoom = `live_session_${sessionId}`;
+                io.to(sessionRoom).emit('live_comment_edited', {
+                    commentId,
+                    sessionId,
+                    newContent: newContent.trim()
+                });
             }
         });
 
@@ -214,10 +440,31 @@ const initializeSocket = (server) => {
             }
         });
 
-        socket.on('disconnect', () => {
-            console.log(`User disconnected: ${socket.user.username}`);
-            socket.broadcast.emit('user_offline', { userId: socket.user._id });
+        socket.on('disconnecting', () => {
+            // Check if user was a host in any active sessions
+            for (const [sessionId, sessionData] of activeSessions.entries()) {
+                if (sessionData.hostSocketIds.has(socket.id)) {
+                    handleHostLeave(sessionId);
+                }
+            }
         });
+
+        socket.on('disconnect', () => {
+            if (socket.user) {
+                console.log(`User disconnected: ${socket.user.username}`);
+                socket.broadcast.emit('user_offline', { userId: socket.user._id });
+            }
+        });
+
+        // Error boundary for individual socket
+        socket.on('error', (err) => {
+            console.error(`Socket error for user ${userId}:`, err);
+        });
+    });
+
+    // Global io error handler
+    io.on('error', (err) => {
+        console.error('Socket.io global error:', err);
     });
 };
 

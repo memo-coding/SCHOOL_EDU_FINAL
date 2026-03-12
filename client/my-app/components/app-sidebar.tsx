@@ -30,7 +30,8 @@ import {
     ClipboardList,
     Award,
     Video,
-    AlertCircle
+    AlertCircle,
+    ShoppingBag
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -180,6 +181,18 @@ const sidebarItems = [
         allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
     {
+        title: "store",
+        href: "/dashboard/store",
+        icon: ShoppingBag,
+        allowedRoles: ["student"],
+    },
+    {
+        title: "library",
+        href: "/dashboard/library",
+        icon: Library,
+        allowedRoles: ["student"],
+    },
+    {
         title: "settings",
         href: "/dashboard/settings",
         icon: Settings,
@@ -260,7 +273,6 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                 <div className="px-3 py-1">
                     <div className="flex items-center justify-between mb-2 px-4">
                         <h2 className="text-xl font-bold tracking-tight flex items-center gap-2">
-                            <School className="h-6 w-6 text-primary" />
                             SchoolManager
                         </h2>
                         <Button

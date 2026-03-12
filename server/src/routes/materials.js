@@ -2,16 +2,24 @@ const express = require('express');
 const router = express.Router();
 const { protect, authorize } = require('../middleware/auth');
 const { ROLES } = require('../config/constants');
-const { uploadMaterial, getMaterials, deleteMaterial } = require('../controllers/materialController');
+const { uploadMaterial, getMaterials, deleteMaterial, updateMaterial } = require('../controllers/materialController');
 const upload = require('../middleware/upload');
 
 router.use(protect);
 
 router.route('/')
     .get(getMaterials)
-    .post(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.single('file'), uploadMaterial);
+    .post(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.fields([
+        { name: 'file', maxCount: 1 },
+        { name: 'thumbnail', maxCount: 1 }
+    ]), uploadMaterial);
 
 router.route('/:id')
-    .delete(authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), deleteMaterial);
+    .put(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), upload.fields([
+        { name: 'file', maxCount: 1 },
+        { name: 'thumbnail', maxCount: 1 }
+    ]), updateMaterial)
+    .delete(authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), deleteMaterial);
 
 module.exports = router;
+

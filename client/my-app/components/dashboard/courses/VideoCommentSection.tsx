@@ -5,7 +5,7 @@ import { useAppSelector } from "@/store/hooks"
 import api from "@/lib/axios"
 import {
     MessageSquare, Send, Reply, Trash2, Pin, CheckCircle, XCircle,
-    MoreHorizontal, User, CornerDownRight, Clock, AlertCircle
+    MoreHorizontal, User, CornerDownRight, Clock, AlertCircle, Edit2
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -47,6 +47,8 @@ export function VideoCommentSection({ courseId, materialId }: VideoCommentSectio
     const [newComment, setNewComment] = useState("")
     const [replyingTo, setReplyingTo] = useState<string | null>(null)
     const [replyContent, setReplyContent] = useState("")
+    const [editingId, setEditingId] = useState<string | null>(null)
+    const [editContent, setEditContent] = useState("")
     const [isLoading, setIsLoading] = useState(true)
     const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -110,6 +112,35 @@ export function VideoCommentSection({ courseId, materialId }: VideoCommentSectio
         }
     }
 
+    const handleEditStart = (commentId: string, content: string) => {
+        setEditingId(commentId)
+        setEditContent(content)
+        setReplyingTo(null)
+    }
+
+    const handleEditSubmit = async (e: React.FormEvent, commentId: string) => {
+        e.preventDefault()
+        if (!editContent.trim()) return
+
+        try {
+            setIsSubmitting(true)
+            const res = await api.put(`/comments/${commentId}`, {
+                content: editContent
+            })
+
+            if (res.data.success) {
+                toast.success("Comment updated")
+                setEditingId(null)
+                setEditContent("")
+                fetchComments()
+            }
+        } catch (error) {
+            toast.error("Failed to update comment")
+        } finally {
+            setIsSubmitting(false)
+        }
+    }
+
     const handleModerate = async (commentId: string, status: 'approved' | 'rejected') => {
         try {
             await api.put(`/comments/${commentId}/moderate`, { status })
@@ -133,7 +164,7 @@ export function VideoCommentSection({ courseId, materialId }: VideoCommentSectio
         <div className={`flex gap-4 p-4 rounded-xl transition-all ${comment.is_pinned ? 'bg-primary/5 border border-primary/10' : 'hover:bg-muted/30'
             }`}>
             <Avatar className="w-10 h-10 shrink-0 shadow-sm">
-                <AvatarFallback className={comment.author.role === 'teacher' ? 'bg-primary/10 text-primary' : ''}>
+                <AvatarFallback className={['teacher', 'admin', 'super_admin'].includes(comment.author.role) ? 'bg-primary/10 text-primary' : ''}>
                     {comment.author.personal_info.first_name[0]}{comment.author.personal_info.last_name[0]}
                 </AvatarFallback>
             </Avatar>
@@ -143,9 +174,9 @@ export function VideoCommentSection({ courseId, materialId }: VideoCommentSectio
                         <span className="font-semibold text-sm">
                             {comment.author.personal_info.first_name} {comment.author.personal_info.last_name}
                         </span>
-                        {comment.author.role === 'teacher' && (
-                            <Badge variant="outline" className="text-[10px] py-0 h-4 bg-primary/5 text-primary border-primary/20">
-                                Teacher
+                        {['teacher', 'admin', 'super_admin'].includes(comment.author.role) && (
+                            <Badge variant="outline" className="text-[10px] py-0 h-4 bg-primary/5 text-primary border-primary/20 capitalize">
+                                {comment.author.role.replace('_', ' ')}
                             </Badge>
                         )}
                         <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -189,20 +220,48 @@ export function VideoCommentSection({ courseId, materialId }: VideoCommentSectio
                                     </DropdownMenuItem>
                                 </>
                             )}
-                            <DropdownMenuItem
-                                className="text-red-500 focus:text-red-500"
-                                onClick={() => handleDelete(comment._id)}
-                            >
-                                <Trash2 className="w-4 h-4 mr-2" />
-                                Delete
-                            </DropdownMenuItem>
+                            {user?._id === comment.author._id && (
+                                <DropdownMenuItem onClick={() => handleEditStart(comment._id, comment.content)}>
+                                    <Edit2 className="w-4 h-4 mr-2" />
+                                    Edit
+                                </DropdownMenuItem>
+                            )}
+                            {(isTeacher || user?._id === comment.author._id) && (
+                                <DropdownMenuItem
+                                    className="text-red-500 focus:text-red-500"
+                                    onClick={() => handleDelete(comment._id)}
+                                >
+                                    <Trash2 className="w-4 h-4 mr-2" />
+                                    Delete
+                                </DropdownMenuItem>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>
 
-                <p className="text-sm text-foreground/90 whitespace-pre-wrap leading-relaxed">
-                    {comment.content}
-                </p>
+                {editingId === comment._id ? (
+                    <form onSubmit={(e) => handleEditSubmit(e, comment._id)} className="space-y-3 pt-2">
+                        <Textarea
+                            placeholder="Edit your comment..."
+                            value={editContent}
+                            onChange={(e) => setEditContent(e.target.value)}
+                            className="min-h-[80px] text-sm bg-muted/20 focus-visible:ring-primary/30"
+                        />
+                        <div className="flex gap-2 justify-end">
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                                Cancel
+                            </Button>
+                            <Button type="submit" size="sm" disabled={isSubmitting || !editContent.trim()} className="gap-1.5">
+                                <Send className="w-3.5 h-3.5" />
+                                Save
+                            </Button>
+                        </div>
+                    </form>
+                ) : (
+                    <p className="text-sm text-foreground/90 whitespace-pre-wrap leading-relaxed">
+                        {comment.content}
+                    </p>
+                )}
 
                 <div className="flex items-center gap-4 pt-1">
                     {!isReply && (

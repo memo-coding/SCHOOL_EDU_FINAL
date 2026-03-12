@@ -32,6 +32,8 @@ export interface Message {
     attachments?: Attachment[];
     read: boolean;
     createdAt: string;
+    isEdited?: boolean;
+    isDeleted?: boolean;
 }
 
 export interface MessageGroup {

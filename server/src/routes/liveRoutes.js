@@ -18,9 +18,9 @@ router.route('/')
     .post(authorize('teacher', 'admin', 'super_admin'), createSession);
 
 router.patch('/:id/start', authorize('teacher', 'admin', 'super_admin'), startSession);
-router.patch('/:id/end', authorize('teacher', 'admin', 'super_admin'), endSession);
-router.patch('/:id/notes', authorize('teacher'), updateNotes);
+router.patch('/:id/end', endSession);
+router.patch('/:id/notes', authorize('teacher', 'admin', 'super_admin'), updateNotes);
 router.get('/:id/join', joinSession);
-router.delete('/:id', authorize('teacher', 'admin', 'super_admin'), deleteSession);
+router.delete('/:id', deleteSession);
 
 module.exports = router;

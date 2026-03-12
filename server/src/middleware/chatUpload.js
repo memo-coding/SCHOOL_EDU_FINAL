@@ -35,10 +35,28 @@ const fileFilter = (req, file, cb) => {
     }
 };
 
+// Initial multer instance
 const chatUpload = multer({
     storage: storage,
     limits: { fileSize: 20 * 1024 * 1024 }, // Reduced to 20MB for stability
     fileFilter: fileFilter
 });
 
-module.exports = chatUpload;
+// Wrapper for Express 5 compatibility
+const safeChatUpload = {
+    array: (field, max) => (req, res, next) => {
+        chatUpload.array(field, max)(req, res, (err) => {
+            if (err) return next(err);
+            next();
+        });
+    },
+    single: (field) => (req, res, next) => {
+        chatUpload.single(field)(req, res, (err) => {
+            if (err) return next(err);
+            next();
+        });
+    }
+    // Add other methods if needed
+};
+
+module.exports = safeChatUpload;

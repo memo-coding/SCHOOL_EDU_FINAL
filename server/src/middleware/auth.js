@@ -40,7 +40,6 @@ const protect = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
     const user = await getCachedUser(decoded.id);
 
     if (!user) {
@@ -60,6 +59,8 @@ const protect = async (req, res, next) => {
     }
 
     req.user = user;
+    req.org_id = user.org_id; // Attach org_id for easier access in controllers
+
     next();
   } catch (error) {
     logger.error(`[Auth] Token verification failed: ${error.message}`);

@@ -20,6 +20,7 @@ interface StatsData {
     monthlyAdjustments: {
         bonuses: number
         penalties: number
+        absentDeductions: number
         net: number
     }
     charts: {
@@ -147,6 +148,8 @@ export function StaffStats() {
                             <span className="text-emerald-600 dark:text-emerald-400">{t("bonuses")}: ${stats.monthlyAdjustments.bonuses}</span>
                             <span className="text-muted-foreground/30">|</span>
                             <span className="text-rose-600 dark:text-rose-400">{t("penalties")}: ${stats.monthlyAdjustments.penalties}</span>
+                            <span className="text-muted-foreground/30">|</span>
+                            <span className="text-rose-600 dark:text-rose-400">{t("absentDeductions")}: ${stats.monthlyAdjustments.absentDeductions}</span>
                         </div>
                     </div>
                 </CardContent>

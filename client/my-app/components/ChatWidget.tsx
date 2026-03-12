@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from '
 import { useChat } from '@/context/ChatContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAppSelector } from '@/store/hooks';
-import { MessageCircle, X, Send, ChevronLeft, MoreVertical, Smile, User as UserIcon } from 'lucide-react';
+import { MessageCircle, X, Send, ChevronLeft, MoreVertical, Smile, User as UserIcon, Paperclip, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -19,9 +19,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from '@/components/ui/badge';
 
 // Shared utilities and components
-import { getRoleColor, getInitials, formatMessageTime } from '@/lib/chat-utils';
+import { getRoleColor, getInitials, formatMessageTime, isImageFile, getAttachmentUrl } from '@/lib/chat-utils';
 import { ChatAvatar, ChatSearchInput } from '@/components/chat';
-import type { User, Message } from '@/lib/types/chat';
+import type { User, Message, Attachment } from '@/lib/types/chat';
 
 const ChatWidget: React.FC = memo(() => {
     const { token, user: currentUser } = useAppSelector((state) => state.auth);
@@ -31,6 +31,8 @@ const ChatWidget: React.FC = memo(() => {
         activeChat,
         setActiveChat,
         sendMessage,
+        editMessage,
+        deleteMessage,
         onlineUsers,
         isContactsLoading,
     } = useChat();
@@ -41,6 +43,7 @@ const ChatWidget: React.FC = memo(() => {
     const [searchQuery, setSearchQuery] = useState('');
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [showProfile, setShowProfile] = useState(false);
+    const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
     // Memoized scroll to bottom
@@ -54,11 +57,19 @@ const ChatWidget: React.FC = memo(() => {
 
     // Memoized handlers
     const handleSend = useCallback(() => {
-        if (messageInput.trim() && activeChat) {
+        if (!activeChat) return;
+
+        if (editingMessageId) {
+            if (messageInput.trim()) {
+                editMessage(editingMessageId, activeChat, messageInput.trim());
+                setEditingMessageId(null);
+                setMessageInput('');
+            }
+        } else if (messageInput.trim()) {
             sendMessage(activeChat, messageInput.trim());
             setMessageInput('');
         }
-    }, [messageInput, activeChat, sendMessage]);
+    }, [messageInput, activeChat, sendMessage, editMessage, editingMessageId]);
 
     const handleKeyPress = useCallback((e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -82,6 +93,8 @@ const ChatWidget: React.FC = memo(() => {
 
     const handleBack = useCallback(() => {
         setActiveChat(null);
+        setEditingMessageId(null);
+        setMessageInput('');
     }, [setActiveChat]);
 
     const handleContactClick = useCallback((contactId: string) => {
@@ -281,6 +294,11 @@ const ChatWidget: React.FC = memo(() => {
                                                 message={msg}
                                                 isOwn={isOwnMessage}
                                                 showTime={showTime}
+                                                onEdit={(id, content) => {
+                                                    setEditingMessageId(id);
+                                                    setMessageInput(content);
+                                                }}
+                                                onDelete={(id) => deleteMessage(id, activeChat)}
                                             />
                                         );
                                     })
@@ -319,9 +337,23 @@ const ChatWidget: React.FC = memo(() => {
                                         if (showEmojiPicker) setShowEmojiPicker(false);
                                     }}
                                     onKeyDown={handleKeyPress}
-                                    placeholder="Type a message..."
-                                    className="flex-1 bg-background border-border/50 rounded-xl focus-visible:ring-1 focus-visible:ring-primary"
+                                    placeholder={editingMessageId ? "Edit message..." : "Type a message..."}
+                                    className={cn(
+                                        "flex-1 border-border/50 rounded-xl focus-visible:ring-1 focus-visible:ring-primary transition-all",
+                                        editingMessageId ? "bg-emerald-500/10" : "bg-background"
+                                    )}
                                 />
+                                {editingMessageId && (
+                                    <button
+                                        onClick={() => {
+                                            setEditingMessageId(null);
+                                            setMessageInput('');
+                                        }}
+                                        className="absolute -top-8 right-0 text-[10px] font-bold text-red-500 bg-background/80 px-2 py-1 rounded-md border border-red-500/20 shadow-sm"
+                                    >
+                                        Cancel Edit
+                                    </button>
+                                )}
                                 <Button
                                     onClick={handleSend}
                                     disabled={!messageInput.trim()}
@@ -460,11 +492,19 @@ const WidgetMessageItem = memo(function WidgetMessageItem({
     message,
     isOwn,
     showTime,
+    onEdit,
+    onDelete,
 }: {
     message: Message;
     isOwn: boolean;
     showTime: boolean;
+    onEdit: (id: string, content: string) => void;
+    onDelete: (id: string) => void;
 }) {
+    const { token } = useAppSelector((state) => state.auth);
+    const hasAttachments = message.attachments && message.attachments.length > 0 && !message.isDeleted;
+    const { Pencil, Trash2, CheckCircle2 } = require('lucide-react');
+
     return (
         <div>
             {showTime && (
@@ -476,12 +516,95 @@ const WidgetMessageItem = memo(function WidgetMessageItem({
             )}
             <div className={cn("flex", isOwn ? "justify-end" : "justify-start")}>
                 <div className={cn(
-                    "max-w-[75%] px-4 py-2.5 rounded-2xl text-sm shadow-sm",
+                    "relative max-w-[75%] rounded-2xl text-sm shadow-sm overflow-hidden group",
                     isOwn
                         ? "bg-gradient-to-r from-primary to-blue-600 text-white rounded-br-md"
-                        : "bg-accent text-foreground rounded-bl-md"
+                        : "bg-accent text-foreground rounded-bl-md",
+                    hasAttachments && !message.content ? "p-1" : "px-4 py-2.5",
+                    message.isDeleted && "opacity-60 grayscale"
                 )}>
-                    {message.content}
+                    {/* Controls */}
+                    {isOwn && !message.isDeleted && (
+                        <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-background/90 backdrop-blur-sm rounded-lg p-1 shadow-md border border-border/50 z-10">
+                            <button
+                                onClick={() => onEdit(message._id, message.content)}
+                                className="p-1 hover:bg-primary/10 rounded text-primary transition-colors"
+                            >
+                                <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                                onClick={() => {
+                                    if (window.confirm('Delete message?')) onDelete(message._id);
+                                }}
+                                className="p-1 hover:bg-red-500/10 rounded text-red-500 transition-colors"
+                            >
+                                <Trash2 className="w-3 h-3" />
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Render attachments */}
+                    {hasAttachments && !message.isDeleted && (
+                        <div className={cn("space-y-1.5", message.content ? "mb-2" : "")}>
+                            {message.attachments!.map((attachment, idx) => {
+                                const fileUrl = getAttachmentUrl(attachment.url, token || undefined);
+                                if (isImageFile(attachment.file_type, attachment.name)) {
+                                    return (
+                                        <a
+                                            key={idx}
+                                            href={fileUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="block"
+                                        >
+                                            <img
+                                                src={fileUrl}
+                                                alt={attachment.name}
+                                                className="max-w-full rounded-xl object-cover cursor-pointer hover:opacity-90 transition-opacity"
+                                                style={{ maxHeight: '200px' }}
+                                                loading="lazy"
+                                            />
+                                        </a>
+                                    );
+                                }
+                                return (
+                                    <a
+                                        key={idx}
+                                        href={fileUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                            "flex items-center gap-2 p-2 rounded-lg transition-colors text-xs",
+                                            isOwn
+                                                ? "bg-white/10 hover:bg-white/20 text-white"
+                                                : "bg-background/50 hover:bg-background/80 text-foreground"
+                                        )}
+                                    >
+                                        <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                                        <span className="truncate flex-1">{attachment.name}</span>
+                                        <Download className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                                    </a>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {/* Render text content */}
+                    <div className="relative">
+                        {message.isDeleted ? (
+                            <span className="italic text-xs opacity-70 flex items-center gap-1">
+                                🚫 Message deleted
+                            </span>
+                        ) : (
+                            <>
+                                {message.content && (
+                                    <span className={hasAttachments ? "block px-3 pb-2" : ""}>{message.content}</span>
+                                )}
+                                {message.isEdited && (
+                                    <span className="text-[10px] opacity-50 ml-1">(edited)</span>
+                                )}
+                            </>
+                        )}
+                    </div>
                 </div>
             </div>
         </div>

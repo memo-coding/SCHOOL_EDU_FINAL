@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
-const { Absence, Student, ClassSubject } = require('../models');
+const { Absence, Student, ClassSubject, Teacher, Class } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { PAGINATION } = require('../config/constants');
+const { PAGINATION, ROLES } = require('../config/constants');
 const { sendAbsenceAlert } = require('../utils/whatsapp');
 
 const getAbsences = asyncHandler(async (req, res) => {
@@ -9,7 +9,39 @@ const getAbsences = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
+  const filter = { org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (teacher) {
+      const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+        ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('_id class_id'),
+        Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+        ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('_id class_id')
+      ]);
+
+      const teacherClassSubjectIds = [...new Set([
+        ...classSubjects.map(cs => cs._id.toString()),
+        ...subjectClasses.map(cs => cs._id.toString())
+      ])].map(id => new mongoose.Types.ObjectId(id));
+
+      const teacherClassIds = [...new Set([
+        ...classSubjects.map(cs => cs.class_id.toString()),
+        ...ledClasses.map(c => c._id.toString()),
+        ...subjectClasses.map(cs => cs.class_id.toString())
+      ])];
+
+      const studentsInAuthorizedClasses = await Student.find({ class_id: { $in: teacherClassIds }, org_id: req.org_id }).select('_id');
+      const studentIds = studentsInAuthorizedClasses.map(s => s._id);
+
+      filter.$or = [
+        { class_subject_id: { $in: teacherClassSubjectIds } },
+        { student_id: { $in: studentIds } }
+      ];
+    } else {
+      filter._id = { $in: [] };
+    }
+  }
 
   if (req.query.student_id) {
     filter.student_id = req.query.student_id;
@@ -143,7 +175,45 @@ const getAbsences = asyncHandler(async (req, res) => {
 });
 
 const getAbsence = asyncHandler(async (req, res) => {
-  const absence = await Absence.findById(req.params.id)
+  const query = { _id: req.params.id, org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (teacher) {
+      const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+        ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('_id'),
+        Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+        ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('_id')
+      ]);
+
+      const teacherClassSubjectIds = [...new Set([
+        ...classSubjects.map(cs => cs._id.toString()),
+        ...subjectClasses.map(cs => cs._id.toString())
+      ])];
+
+      const teacherClassIds = [...new Set([
+        ...classSubjects.map(cs => cs.class_id?.toString() || ''),
+        ...ledClasses.map(c => c._id.toString()),
+        ...subjectClasses.map(cs => cs.class_id?.toString() || '')
+      ])].filter(Boolean);
+
+      const studentsInAuthorizedClasses = await Student.find({ class_id: { $in: teacherClassIds }, org_id: req.org_id }).select('_id');
+      const studentIds = studentsInAuthorizedClasses.map(s => s._id.toString());
+
+      query.$or = [
+        { class_subject_id: { $in: teacherClassSubjectIds } },
+        { student_id: { $in: studentIds } }
+      ];
+    } else {
+      return res.status(404).json({
+        success: false,
+        message: 'Absence not found',
+        errors: ['No absence record found within your authorized scope']
+      });
+    }
+  }
+
+  const absence = await Absence.findOne(query)
     .populate({
       path: 'student_id',
       populate: [
@@ -189,8 +259,8 @@ const createAbsence = asyncHandler(async (req, res) => {
   } = req.body;
 
   const [student, classSubject] = await Promise.all([
-    Student.findById(student_id),
-    ClassSubject.findById(class_subject_id)
+    Student.findOne({ _id: student_id, org_id: req.org_id }),
+    ClassSubject.findOne({ _id: class_subject_id, org_id: req.org_id })
   ]);
 
   if (!student) {
@@ -220,6 +290,7 @@ const createAbsence = asyncHandler(async (req, res) => {
   const existingAbsence = await Absence.findOne({
     student_id,
     class_subject_id,
+    org_id: req.org_id,
     date: new Date(date),
     session: session || 'morning',
     period: period || 'full_day'
@@ -236,6 +307,7 @@ const createAbsence = asyncHandler(async (req, res) => {
   const absence = await Absence.create({
     student_id,
     class_subject_id,
+    org_id: req.org_id,
     date,
     session: session || 'morning',
     period: period || 'full_day',
@@ -245,7 +317,7 @@ const createAbsence = asyncHandler(async (req, res) => {
     notes
   });
 
-  const populatedAbsence = await Absence.findById(absence._id)
+  const populatedAbsence = await Absence.findOne({ _id: absence._id, org_id: req.org_id })
     .populate({
       path: 'student_id',
       populate: {
@@ -282,7 +354,7 @@ const createAbsence = asyncHandler(async (req, res) => {
 const updateAbsence = asyncHandler(async (req, res) => {
   const { status, reason, reason_details, notes } = req.body;
 
-  const absence = await Absence.findById(req.params.id);
+  const absence = await Absence.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!absence) {
     return res.status(404).json({
       success: false,
@@ -302,7 +374,7 @@ const updateAbsence = asyncHandler(async (req, res) => {
 
   await absence.save();
 
-  const updatedAbsence = await Absence.findById(absence._id)
+  const updatedAbsence = await Absence.findOne({ _id: absence._id, org_id: req.org_id })
     .populate({
       path: 'student_id',
       populate: {
@@ -328,7 +400,7 @@ const updateAbsence = asyncHandler(async (req, res) => {
 });
 
 const deleteAbsence = asyncHandler(async (req, res) => {
-  const absence = await Absence.findById(req.params.id);
+  const absence = await Absence.findOne({ _id: req.params.id, org_id: req.org_id });
 
   if (!absence) {
     return res.status(404).json({
@@ -338,7 +410,7 @@ const deleteAbsence = asyncHandler(async (req, res) => {
     });
   }
 
-  await Absence.findByIdAndDelete(req.params.id);
+  await Absence.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
   res.status(200).json({
     success: true,
@@ -350,8 +422,32 @@ const deleteAbsence = asyncHandler(async (req, res) => {
 const getStudentAbsenceReport = asyncHandler(async (req, res) => {
   const { student_id } = req.params;
   const { from_date, to_date } = req.query;
+  const studentQuery = { _id: student_id, org_id: req.org_id };
 
-  const student = await Student.findById(student_id)
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (!teacher) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found',
+        errors: ['No student found within your authorized scope']
+      });
+    }
+
+    const [classSubjects, ledClasses] = await Promise.all([
+      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id')
+    ]);
+
+    const teacherClassIds = [...new Set([
+      ...classSubjects.map(cs => cs.class_id.toString()),
+      ...ledClasses.map(c => c._id.toString())
+    ])];
+
+    studentQuery.class_id = { $in: teacherClassIds };
+  }
+
+  const student = await Student.findOne(studentQuery)
     .populate('user_id', 'personal_info email')
     .populate('class_id', 'class_name grade section academic_year');
 
@@ -369,6 +465,7 @@ const getStudentAbsenceReport = asyncHandler(async (req, res) => {
 
   const absenceQuery = {
     student_id: new mongoose.Types.ObjectId(student_id),
+    org_id: new mongoose.Types.ObjectId(req.org_id),
     status: 'approved'
   };
   if (Object.keys(dateFilter).length > 0) {

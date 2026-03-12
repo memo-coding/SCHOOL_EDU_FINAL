@@ -26,6 +26,10 @@ export interface Course {
             };
         };
     };
+    is_free: boolean;
+    price: number;
+    has_access?: boolean;
+    thumbnail?: string;
 }
 
 interface CourseState {

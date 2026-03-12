@@ -4,7 +4,8 @@ const {
     createComment,
     deleteComment,
     moderateComment,
-    pinComment
+    pinComment,
+    updateComment
 } = require('../controllers/videoCommentController');
 const { protect, authorize } = require('../middleware/auth');
 const { ROLES } = require('../config/constants');
@@ -22,6 +23,7 @@ const standaloneRouter = express.Router();
 standaloneRouter.use(protect);
 
 standaloneRouter.route('/:id')
+    .put(updateComment)
     .delete(deleteComment);
 
 standaloneRouter.route('/:id/moderate')

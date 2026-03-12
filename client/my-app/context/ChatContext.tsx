@@ -41,6 +41,8 @@ interface ChatContextType {
     activeChat: string | null;
     setActiveChat: (userId: string | null) => void;
     sendMessage: (recipientId: string, content: string, attachments?: any[]) => void;
+    editMessage: (messageId: string, recipientId: string, newContent: string) => void;
+    deleteMessage: (messageId: string, recipientId: string) => void;
     markRead: (senderId: string) => void;
     isContactsLoading: boolean;
     loadChatHistory: (userId: string) => Promise<void>;
@@ -140,6 +142,24 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
             });
 
+            newSocket.on('message_edited', (data: { messageId: string, newContent: string, recipientId: string, senderId: string }) => {
+                const partnerId = data.senderId === user?._id?.toString() ? data.recipientId : data.senderId;
+                setMessages((prev) => {
+                    const list = prev[partnerId] || [];
+                    const updatedList = list.map(m => m._id === data.messageId ? { ...m, content: data.newContent, isEdited: true } : m);
+                    return { ...prev, [partnerId]: updatedList };
+                });
+            });
+
+            newSocket.on('message_deleted', (data: { messageId: string, recipientId: string, senderId: string }) => {
+                const partnerId = data.senderId === user?._id?.toString() ? data.recipientId : data.senderId;
+                setMessages((prev) => {
+                    const list = prev[partnerId] || [];
+                    const updatedList = list.map(m => m._id === data.messageId ? { ...m, isDeleted: true, content: '', attachments: [] } : m);
+                    return { ...prev, [partnerId]: updatedList };
+                });
+            });
+
             return () => {
                 newSocket.disconnect();
             };
@@ -211,6 +231,40 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     };
 
+    const editMessage = (messageId: string, recipientId: string, newContent: string) => {
+        if (socket) {
+            // Optimistic update
+            setMessages((prev) => {
+                const list = prev[recipientId] || [];
+                const updatedList = list.map(m => m._id === messageId ? { ...m, content: newContent, isEdited: true } : m);
+                return { ...prev, [recipientId]: updatedList };
+            });
+
+            socket.emit('edit_message', { messageId, newContent }, (response: any) => {
+                if (!response?.success) {
+                    console.error('Failed to edit message:', response?.error);
+                }
+            });
+        }
+    };
+
+    const deleteMessage = (messageId: string, recipientId: string) => {
+        if (socket) {
+            // Optimistic update
+            setMessages((prev) => {
+                const list = prev[recipientId] || [];
+                const updatedList = list.map(m => m._id === messageId ? { ...m, isDeleted: true, content: '', attachments: [] } : m);
+                return { ...prev, [recipientId]: updatedList };
+            });
+
+            socket.emit('delete_message', { messageId }, (response: any) => {
+                if (!response?.success) {
+                    console.error('Failed to delete message:', response?.error);
+                }
+            });
+        }
+    };
+
     const markRead = (senderId: string) => {
         if (socket) {
             socket.emit('mark_read', { senderId });
@@ -259,6 +313,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeChat,
         setActiveChat,
         sendMessage,
+        editMessage,
+        deleteMessage,
         markRead,
         isContactsLoading,
         loadChatHistory
@@ -270,6 +326,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeChat,
         setActiveChat,
         sendMessage,
+        editMessage,
+        deleteMessage,
         markRead,
         isContactsLoading,
         loadChatHistory

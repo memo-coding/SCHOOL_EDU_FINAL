@@ -50,7 +50,7 @@ interface Homework {
 }
 
 export default function HomeworkPage() {
-    const { user } = useAppSelector((state) => state.auth)
+    const { user, teacher } = useAppSelector((state) => state.auth)
     const [homework, setHomework] = useState<Homework[]>([])
     const [classes, setClasses] = useState<any[]>([])
     const [subjects, setSubjects] = useState<any[]>([])
@@ -97,17 +97,33 @@ export default function HomeworkPage() {
 
     const fetchFilters = useCallback(async () => {
         try {
-            const [classRes, subjectRes] = await Promise.all([
-                api.get('/classes'),
-                api.get('/subjects')
-            ])
-            if (classRes.data.success) {
-                const classesData = classRes.data.data?.classes || []
-                setClasses(Array.isArray(classesData) ? classesData : [])
-            }
-            if (subjectRes.data.success) {
-                const subjectsData = subjectRes.data.data?.subjects || []
-                setSubjects(Array.isArray(subjectsData) ? subjectsData : [])
+            if (isTeacher) {
+                const teacherId = teacher?._id || user?._id;
+                const res = await api.get(`/class-subjects?teacher_id=${teacherId}`);
+                if (res.data.success) {
+                    const data = res.data.data.classSubjects || [];
+
+                    // Extract unique classes
+                    const uniqueClasses = Array.from(new Map(data.map((item: any) => [item.class_id._id, item.class_id])).values());
+                    setClasses(uniqueClasses);
+
+                    // Extract unique subjects
+                    const uniqueSubjects = Array.from(new Map(data.map((item: any) => [item.subject_id._id, item.subject_id])).values());
+                    setSubjects(uniqueSubjects);
+                }
+            } else {
+                const [classRes, subjectRes] = await Promise.all([
+                    api.get('/classes'),
+                    api.get('/subjects')
+                ])
+                if (classRes.data.success) {
+                    const classesData = classRes.data.data?.classes || []
+                    setClasses(Array.isArray(classesData) ? classesData : [])
+                }
+                if (subjectRes.data.success) {
+                    const subjectsData = subjectRes.data.data?.subjects || []
+                    setSubjects(Array.isArray(subjectsData) ? subjectsData : [])
+                }
             }
 
             // Fetch teachers for admins

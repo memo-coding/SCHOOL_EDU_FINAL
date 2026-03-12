@@ -7,8 +7,8 @@ const getTeachers = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
-  
+  const filter = { org_id: req.org_id };
+
   if (req.query.status) {
     filter.status = req.query.status;
   }
@@ -42,7 +42,7 @@ const getTeachers = asyncHandler(async (req, res) => {
 });
 
 const getTeacher = asyncHandler(async (req, res) => {
-  const teacher = await Teacher.findById(req.params.id)
+  const teacher = await Teacher.findOne({ _id: req.params.id, org_id: req.org_id })
     .populate('user_id', 'username email personal_info is_active')
     .populate('subjects', 'subject_name subject_code credits');
 
@@ -56,6 +56,7 @@ const getTeacher = asyncHandler(async (req, res) => {
 
   const classSubjects = await ClassSubject.find({
     'teachers.teacher_id': teacher._id,
+    org_id: req.org_id,
     status: 'active'
   })
     .populate('class_id', 'class_name grade section academic_year')
@@ -64,7 +65,7 @@ const getTeacher = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: 'Teacher retrieved successfully',
-    data: { 
+    data: {
       teacher,
       assigned_classes: classSubjects
     }
@@ -74,7 +75,7 @@ const getTeacher = asyncHandler(async (req, res) => {
 const createTeacher = asyncHandler(async (req, res) => {
   const { user_id, teacher_code, subjects, specialization, employment_date, qualifications } = req.body;
 
-  const user = await User.findById(user_id);
+  const user = await User.findOne({ _id: user_id, org_id: req.org_id });
   if (!user) {
     return res.status(404).json({
       success: false,
@@ -88,7 +89,7 @@ const createTeacher = asyncHandler(async (req, res) => {
     await user.save({ validateBeforeSave: false });
   }
 
-  const existingTeacher = await Teacher.findOne({ user_id });
+  const existingTeacher = await Teacher.findOne({ user_id, org_id: req.org_id });
   if (existingTeacher) {
     return res.status(400).json({
       success: false,
@@ -98,7 +99,7 @@ const createTeacher = asyncHandler(async (req, res) => {
   }
 
   if (subjects && subjects.length > 0) {
-    const validSubjects = await Subject.find({ _id: { $in: subjects } });
+    const validSubjects = await Subject.find({ _id: { $in: subjects }, org_id: req.org_id });
     if (validSubjects.length !== subjects.length) {
       return res.status(400).json({
         success: false,
@@ -112,6 +113,7 @@ const createTeacher = asyncHandler(async (req, res) => {
 
   const teacher = await Teacher.create({
     user_id,
+    org_id: req.org_id,
     teacher_code: generatedCode,
     subjects: subjects || [],
     specialization,
@@ -119,7 +121,7 @@ const createTeacher = asyncHandler(async (req, res) => {
     qualifications
   });
 
-  const populatedTeacher = await Teacher.findById(teacher._id)
+  const populatedTeacher = await Teacher.findOne({ _id: teacher._id, org_id: req.org_id })
     .populate('user_id', 'username email personal_info')
     .populate('subjects', 'subject_name subject_code');
 
@@ -133,7 +135,7 @@ const createTeacher = asyncHandler(async (req, res) => {
 const updateTeacher = asyncHandler(async (req, res) => {
   const { subjects, specialization, status, qualifications } = req.body;
 
-  const teacher = await Teacher.findById(req.params.id);
+  const teacher = await Teacher.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!teacher) {
     return res.status(404).json({
       success: false,
@@ -143,7 +145,7 @@ const updateTeacher = asyncHandler(async (req, res) => {
   }
 
   if (subjects) {
-    const validSubjects = await Subject.find({ _id: { $in: subjects } });
+    const validSubjects = await Subject.find({ _id: { $in: subjects }, org_id: req.org_id });
     if (validSubjects.length !== subjects.length) {
       return res.status(400).json({
         success: false,
@@ -159,7 +161,7 @@ const updateTeacher = asyncHandler(async (req, res) => {
 
   await teacher.save();
 
-  const updatedTeacher = await Teacher.findById(teacher._id)
+  const updatedTeacher = await Teacher.findOne({ _id: teacher._id, org_id: req.org_id })
     .populate('user_id', 'username email personal_info')
     .populate('subjects', 'subject_name subject_code');
 
@@ -171,8 +173,8 @@ const updateTeacher = asyncHandler(async (req, res) => {
 });
 
 const deleteTeacher = asyncHandler(async (req, res) => {
-  const teacher = await Teacher.findById(req.params.id);
-  
+  const teacher = await Teacher.findOne({ _id: req.params.id, org_id: req.org_id });
+
   if (!teacher) {
     return res.status(404).json({
       success: false,
@@ -183,6 +185,7 @@ const deleteTeacher = asyncHandler(async (req, res) => {
 
   const assignedClasses = await ClassSubject.countDocuments({
     'teachers.teacher_id': teacher._id,
+    org_id: req.org_id,
     status: 'active'
   });
 
@@ -194,7 +197,7 @@ const deleteTeacher = asyncHandler(async (req, res) => {
     });
   }
 
-  await Teacher.findByIdAndDelete(req.params.id);
+  await Teacher.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
   res.status(200).json({
     success: true,

@@ -47,6 +47,7 @@ const fileFilter = (req, file, cb) => {
     }
 };
 
+// Initial multer instance
 const upload = multer({
     storage: storage,
     limits: {
@@ -56,4 +57,32 @@ const upload = multer({
     fileFilter: fileFilter
 });
 
-module.exports = upload;
+// Wrapper for Express 5 compatibility to ensure 'next' is always a function
+const safeUpload = {
+    array: (field, max) => (req, res, next) => {
+        upload.array(field, max)(req, res, (err) => {
+            if (err) return next(err);
+            next();
+        });
+    },
+    single: (field) => (req, res, next) => {
+        upload.single(field)(req, res, (err) => {
+            if (err) return next(err);
+            next();
+        });
+    },
+    fields: (fields) => (req, res, next) => {
+        upload.fields(fields)(req, res, (err) => {
+            if (err) return next(err);
+            next();
+        });
+    },
+    any: () => (req, res, next) => {
+        upload.any()(req, res, (err) => {
+            if (err) return next(err);
+            next();
+        });
+    }
+};
+
+module.exports = safeUpload;

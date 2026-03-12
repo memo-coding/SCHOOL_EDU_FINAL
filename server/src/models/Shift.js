@@ -6,6 +6,11 @@ const ShiftSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        index: true
+    },
     start_time: {
         type: Date,
         required: true
@@ -21,6 +26,14 @@ const ShiftSchema = new mongoose.Schema({
         type: Number,
         default: 0
     },
+    bank_transfer_collected: {
+        type: Number,
+        default: 0
+    },
+    mobile_wallet_collected: {
+        type: Number,
+        default: 0
+    },
     expenses: [{
         description: { type: String, required: true },
         amount: { type: Number, required: true },
@@ -28,6 +41,21 @@ const ShiftSchema = new mongoose.Schema({
         time: { type: Date, default: Date.now },
         approved_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
     }],
+    sales: [{
+        product_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+        product_name: { type: String, required: true },
+        quantity: { type: Number, required: true, default: 1 },
+        unit_price: { type: Number, required: true },
+        total_price: { type: Number, required: true },
+        payment_method: { type: String, enum: ['cash', 'bank_transfer', 'mobile_wallet'], default: 'cash' },
+        time: { type: Date, default: Date.now },
+        sold_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        notes: { type: String }
+    }],
+    total_sales: {
+        type: Number,
+        default: 0
+    },
     expected_cash: {
         type: Number
     },

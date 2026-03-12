@@ -6,6 +6,16 @@ const subjectSchema = new mongoose.Schema({
     required: [true, 'Subject name is required'],
     trim: true
   },
+  subject_name_ar: {
+    type: String,
+    trim: true
+  },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
+  },
   subject_code: {
     type: String,
     required: [true, 'Subject code is required'],
@@ -47,7 +57,7 @@ subjectSchema.virtual('class_subjects', {
   foreignField: 'subject_id'
 });
 
-subjectSchema.statics.generateSubjectCode = async function(name) {
+subjectSchema.statics.generateSubjectCode = async function (name) {
   const prefix = name.substring(0, 3).toUpperCase();
   const count = await this.countDocuments() + 1;
   return `${prefix}${count.toString().padStart(3, '0')}`;

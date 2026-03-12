@@ -37,6 +37,8 @@ export function SignupForm({
       email: "",
       password: "",
       confirmPassword: "",
+      role: (props as any).role || "student",
+      orgName: (props as any).orgName || "",
     },
   })
 
@@ -47,6 +49,9 @@ export function SignupForm({
       username: data.username,
       email: data.email,
       password: data.password,
+      role: data.role,
+      org_name: data.orgName,
+      org_id: (props as any).orgId,
       personal_info: {
         first_name: data.firstName,
         last_name: data.lastName,
@@ -112,6 +117,46 @@ export function SignupForm({
           <div className="grid gap-6 md:grid-cols-2">
             <FormField
               control={form.control}
+              name="role"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>I am a...</FormLabel>
+                  <FormControl>
+                    <select
+                      {...field}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={!!(props as any).role}
+                    >
+                      <option value="student">Student</option>
+                      <option value="teacher">Teacher / Solo Educator</option>
+                      <option value="admin">Educational Center / School</option>
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {form.watch("role") !== "student" && (
+              <FormField
+                control={form.control}
+                name="orgName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Center/School Name</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Al-Amal School" {...field} />
+                    </FormControl>
+                    <FormDescription>Your professional URL will be based on this.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <FormField
+              control={form.control}
               name="firstName"
               render={({ field }) => (
                 <FormItem>
@@ -156,7 +201,7 @@ export function SignupForm({
               name="firstPhoneNumber"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Student Phone Number</FormLabel>
+                  <FormLabel>{form.watch("role") === "student" ? "Student Phone Number" : "Mobile Number"}</FormLabel>
                   <FormControl>
                     <Input placeholder="+20100 941 8973" {...field} />
                   </FormControl>
@@ -169,12 +214,12 @@ export function SignupForm({
               name="parentPhoneNumber"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Parent WhatsApp Number</FormLabel>
+                  <FormLabel>WhatsApp Number for Notifications</FormLabel>
                   <FormControl>
                     <Input placeholder="+20120 347 8940" {...field} />
                   </FormControl>
                   <FormDescription>
-                    Used for official WhatsApp notifications
+                    Important for receiving updates
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -238,7 +283,7 @@ export function SignupForm({
             )}
           />
           <Button type="submit" className="w-full">
-            Create Account
+            {form.watch("role") === "student" ? "Create Student Account" : "Register Organization"}
           </Button>
           <div className="relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border">
             <span className="relative z-10 bg-background px-2 text-muted-foreground">

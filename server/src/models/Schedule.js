@@ -6,6 +6,12 @@ const scheduleSchema = new mongoose.Schema({
         ref: 'Class',
         required: [true, 'Class is required']
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     subject_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Subject',

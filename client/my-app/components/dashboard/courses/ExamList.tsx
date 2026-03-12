@@ -24,11 +24,22 @@ interface Exam {
     subject_id?: any
     createdAt: string
     isCompleted?: boolean
+    score?: number
+    totalPoints?: number
+}
+
+interface CourseInfo {
+    classId?: string
+    subjectId?: string
+    grade?: number
+    className?: string
+    subjectName?: string
 }
 
 interface ExamListProps {
     courseId?: string
     materials?: any[]
+    courseInfo?: CourseInfo
 }
 
 const ExamCard = memo(({
@@ -36,12 +47,14 @@ const ExamCard = memo(({
     isTeacher,
     courseId,
     materials,
+    courseInfo,
     onSuccess
 }: {
     exam: Exam,
     isTeacher: boolean,
     courseId?: string,
     materials: any[],
+    courseInfo?: CourseInfo,
     onSuccess: () => void
 }) => {
     return (
@@ -59,9 +72,11 @@ const ExamCard = memo(({
                             </Badge>
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mt-2">
-                            <span className="flex items-center gap-1.5 bg-secondary/30 px-2 py-0.5 rounded-md">
-                                <Clock className="w-3.5 h-3.5 text-orange-500" /> {exam.duration}m
-                            </span>
+                            {exam.type !== 'homework' && (
+                                <span className="flex items-center gap-1.5 bg-secondary/30 px-2 py-0.5 rounded-md">
+                                    <Clock className="w-3.5 h-3.5 text-orange-500" /> {exam.duration}m
+                                </span>
+                            )}
                             <span className="flex items-center gap-1.5 bg-secondary/30 px-2 py-0.5 rounded-md">
                                 <Award className="w-3.5 h-3.5 text-yellow-500" /> {exam.passingScore}%
                             </span>
@@ -86,14 +101,16 @@ const ExamCard = memo(({
                 {isTeacher ? (
                     <div className="flex gap-2">
                         <TeacherExamResults examId={exam._id} examTitle={exam.title} />
-                        <EditExamDialog exam={exam} courseId={courseId || ""} materials={materials} onSuccess={onSuccess} />
+                        <EditExamDialog exam={exam} courseId={courseId || ""} materials={materials} courseInfo={courseInfo} onSuccess={onSuccess} />
                     </div>
                 ) : exam.isCompleted ? (
-                    <div className="flex flex-col items-end gap-2 text-right">
-                        <Badge variant="outline" className="text-green-600 bg-green-50 border-green-200 gap-1.5 px-3 py-1 font-bold uppercase tracking-wider">
-                            <CheckCircle className="w-3.5 h-3.5" /> Completed
-                        </Badge>
-                        <p className="text-[10px] text-muted-foreground uppercase font-bold pr-1">See results in reports</p>
+                    <div className="flex items-center">
+                        <div className="px-5 py-2 rounded-xl bg-green-500/10 border border-green-500/30 text-green-600 font-bold text-lg shadow-inner flex items-center gap-2">
+                            <CheckCircle className="w-5 h-5 flex-shrink-0" />
+                            <span className="whitespace-nowrap">
+                                Score: {exam.score !== undefined ? exam.score : '?'}/{exam.totalPoints !== undefined ? exam.totalPoints : '?'}
+                            </span>
+                        </div>
                     </div>
                 ) : (
                     <TakeExamDialog
@@ -110,7 +127,7 @@ const ExamCard = memo(({
 
 ExamCard.displayName = "ExamCard"
 
-export function ExamList({ courseId, materials = [] }: ExamListProps) {
+export function ExamList({ courseId, materials = [], courseInfo }: ExamListProps) {
     const { user } = useAppSelector((state) => state.auth)
     const [exams, setExams] = useState<Exam[]>([])
     const [isLoading, setIsLoading] = useState(true)
@@ -185,7 +202,7 @@ export function ExamList({ courseId, materials = [] }: ExamListProps) {
                         className="w-full md:w-[120px]"
                     />
                     {isTeacher && (
-                        <CreateExamDialog courseId={courseId || ""} materials={materials} onSuccess={fetchExams}>
+                        <CreateExamDialog courseId={courseId || ""} materials={materials} courseInfo={courseInfo} onSuccess={fetchExams}>
                             <Button className="gap-2 w-full md:w-auto">
                                 <Plus className="w-4 h-4" /> Create
                             </Button>
@@ -213,6 +230,7 @@ export function ExamList({ courseId, materials = [] }: ExamListProps) {
                             isTeacher={isTeacher}
                             courseId={courseId}
                             materials={materials}
+                            courseInfo={courseInfo}
                             onSuccess={fetchExams}
                         />
                     ))}

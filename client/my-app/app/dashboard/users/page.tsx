@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
 import { toast } from "sonner"
-
 import { Pencil, Trash, Check, Users, GraduationCap, School, ShieldAlert, Plus, ChevronDown } from "lucide-react"
-
+import api from "@/lib/axios"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 import { Button } from "@/components/ui/button"
@@ -60,9 +59,10 @@ const userSchema = z.object({
     personal_info: z.object({
         first_name: z.string().min(1, "First name is required"),
         last_name: z.string().min(1, "Last name is required"),
-        phones: z.array(z.object({ number: z.string(), type: z.string() })).optional().default([]),
-        addresses: z.array(z.object({ address_line: z.string(), type: z.string() })).optional().default([]),
-    })
+        phones: z.array(z.object({ number: z.string(), type: z.string() })),
+        addresses: z.array(z.object({ address_line: z.string(), type: z.string() })),
+    }),
+    subjects: z.array(z.string()).optional()
 })
 
 type UserFormValues = z.infer<typeof userSchema>
@@ -76,6 +76,7 @@ export default function UsersPage() {
     const [editingUser, setEditingUser] = useState<User | null>(null)
     const [deletingUserId, setDeletingUserId] = useState<string | null>(null)
     const [isCreating, setIsCreating] = useState(false)
+    const [availableSubjects, setAvailableSubjects] = useState<any[]>([])
 
     const form = useForm<UserFormValues>({
         resolver: zodResolver(userSchema),
@@ -89,7 +90,8 @@ export default function UsersPage() {
                 last_name: "",
                 phones: [],
                 addresses: []
-            }
+            },
+            subjects: []
         }
     })
 
@@ -115,6 +117,22 @@ export default function UsersPage() {
 
     useEffect(() => {
         dispatch(fetchUsers())
+        // Fetch all subjects for teacher assignment
+        const loadSubjects = async () => {
+            try {
+                const res = await api.get('/subjects', { params: { limit: 100 } })
+                console.log('[DEBUG] Subjects API response:', JSON.stringify(res.data, null, 2))
+                if (res.data.success) {
+                    // API returns { data: { subjects: [...], pagination: {} } }
+                    const subjectsData = res.data.data?.subjects || res.data.data || []
+                    console.log('[DEBUG] Parsed subjectsData:', subjectsData, 'isArray:', Array.isArray(subjectsData), 'length:', subjectsData?.length)
+                    setAvailableSubjects(Array.isArray(subjectsData) ? subjectsData : [])
+                }
+            } catch (err) {
+                console.error("Failed to load subjects", err)
+            }
+        }
+        loadSubjects()
     }, [dispatch])
 
     // Extract all unique values for each filter category
@@ -183,7 +201,8 @@ export default function UsersPage() {
                 last_name: "",
                 phones: [],
                 addresses: []
-            }
+            },
+            subjects: []
         })
     }, [form])
 
@@ -198,7 +217,8 @@ export default function UsersPage() {
                 last_name: user.personal_info?.last_name || "",
                 phones: user.personal_info?.phones || [],
                 addresses: user.personal_info?.addresses || []
-            }
+            },
+            subjects: user.teacher_profile?.subjects?.map((s: any) => typeof s === 'string' ? s : s._id) || []
         })
     }, [form])
 
@@ -380,7 +400,7 @@ export default function UsersPage() {
 
             {/* Create User Dialog */}
             <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent className="sm:max-w-[425px]">
+                <DialogContent className="sm:max-w-[425px] max-h-[85vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>Create New User</DialogTitle>
                         <DialogDescription>
@@ -472,6 +492,31 @@ export default function UsersPage() {
                                     )}
                                 />
                             </div>
+                            {form.watch("role") === "teacher" && availableSubjects.length > 0 && (
+                                <div className="space-y-2">
+                                    <FormLabel>Assign Subjects</FormLabel>
+                                    <div className="grid grid-cols-2 gap-2 border border-border/50 p-3 rounded-md max-h-40 overflow-y-auto bg-background/50">
+                                        {availableSubjects.map((subject: any) => (
+                                            <label key={subject._id} className="flex items-center space-x-2 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    className="rounded border-input text-primary focus:ring-primary h-4 w-4"
+                                                    checked={form.watch("subjects")?.includes(subject._id)}
+                                                    onChange={(e) => {
+                                                        const current = form.getValues("subjects") || []
+                                                        if (e.target.checked) {
+                                                            form.setValue("subjects", [...current, subject._id], { shouldDirty: true })
+                                                        } else {
+                                                            form.setValue("subjects", current.filter((id: string) => id !== subject._id), { shouldDirty: true })
+                                                        }
+                                                    }}
+                                                />
+                                                <span className="text-sm">{subject.subject_name} ({subject.subject_code})</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
                             <DialogFooter className="pt-4">
                                 <Button type="button" variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
                                 <Button type="submit">Create User</Button>
@@ -483,7 +528,7 @@ export default function UsersPage() {
 
             {/* Edit User Dialog */}
             <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
-                <DialogContent className="sm:max-w-[425px]">
+                <DialogContent className="sm:max-w-[425px] max-h-[85vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>Edit User</DialogTitle>
                         <DialogDescription>
@@ -562,6 +607,31 @@ export default function UsersPage() {
                                     )}
                                 />
                             </div>
+                            {form.watch("role") === "teacher" && availableSubjects.length > 0 && (
+                                <div className="space-y-2">
+                                    <FormLabel>Assign Subjects</FormLabel>
+                                    <div className="grid grid-cols-2 gap-2 border border-border/50 p-3 rounded-md max-h-40 overflow-y-auto bg-background/50">
+                                        {availableSubjects.map((subject: any) => (
+                                            <label key={subject._id} className="flex items-center space-x-2 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    className="rounded border-input text-primary focus:ring-primary h-4 w-4"
+                                                    checked={form.watch("subjects")?.includes(subject._id)}
+                                                    onChange={(e) => {
+                                                        const current = form.getValues("subjects") || []
+                                                        if (e.target.checked) {
+                                                            form.setValue("subjects", [...current, subject._id], { shouldDirty: true })
+                                                        } else {
+                                                            form.setValue("subjects", current.filter((id: string) => id !== subject._id), { shouldDirty: true })
+                                                        }
+                                                    }}
+                                                />
+                                                <span className="text-sm">{subject.subject_name} ({subject.subject_code})</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
                             <DialogFooter className="pt-4">
                                 <Button type="button" variant="outline" onClick={() => setEditingUser(null)}>Cancel</Button>
                                 <Button type="submit">Save Changes</Button>

@@ -12,6 +12,9 @@ export interface User {
         phones: { number: string; type: string }[];
         addresses: { address_line: string; type: string }[];
     };
+    teacher_profile?: {
+        subjects: string[];
+    };
     createdAt?: string;
 }
 

@@ -58,10 +58,14 @@ export const StudentSubjectCell = memo(({
                         </DropdownMenuItem>
                     ))
                 )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={(e) => { e.preventDefault(); onManageSubjects(student); }}>
-                    <Settings className="mr-2 h-4 w-4" /> Manage Subjects
-                </DropdownMenuItem>
+                {onManageSubjects && (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={(e) => { e.preventDefault(); onManageSubjects(student); }}>
+                            <Settings className="mr-2 h-4 w-4" /> Manage Subjects
+                        </DropdownMenuItem>
+                    </>
+                )}
             </DropdownMenuContent>
         </DropdownMenu>
     );

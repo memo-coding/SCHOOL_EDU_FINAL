@@ -31,6 +31,8 @@ interface Shift {
     end_time: string;
     initial_cash: number;
     cash_collected: number;
+    bank_transfer_collected: number;
+    mobile_wallet_collected: number;
     actual_cash: number;
     expected_cash: number;
     difference: number;
@@ -130,8 +132,48 @@ export default function ShiftHistoryPage() {
                                                 </div>
                                             </div>
                                         </TableCell>
-                                        <TableCell className="font-bold text-green-600">
-                                            {shift.cash_collected.toLocaleString()} EGP
+                                        <TableCell>
+                                            <Popover>
+                                                <PopoverTrigger asChild>
+                                                    <Button variant="ghost" className="h-auto p-1 hover:bg-muted/50 rounded-lg group transition-all">
+                                                        <div className="flex items-center gap-1 text-green-600 font-bold">
+                                                            <Wallet className="h-3 w-3 group-hover:scale-110 transition-transform" />
+                                                            {((shift.cash_collected || 0) + (shift.bank_transfer_collected || 0) + (shift.mobile_wallet_collected || 0)).toLocaleString()} EGP
+                                                            <Info className="h-3 w-3 text-muted-foreground/50 group-hover:text-primary transition-colors ml-1" />
+                                                        </div>
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-80 p-4" align="center">
+                                                    <div className="space-y-3">
+                                                        <div className="flex items-center justify-between border-b pb-2">
+                                                            <h4 className="font-bold text-sm flex items-center gap-2">
+                                                                <Wallet className="h-4 w-4 text-green-600" />
+                                                                {t("collectedBreakdown") || "Collected Breakdown"}
+                                                            </h4>
+                                                        </div>
+                                                        <div className="space-y-2">
+                                                            <div className="flex justify-between items-center text-xs">
+                                                                <span className="text-muted-foreground">{t("cash") || "Cash"}</span>
+                                                                <span className="font-bold">{(shift.cash_collected || 0).toLocaleString()} EGP</span>
+                                                            </div>
+                                                            <div className="flex justify-between items-center text-xs">
+                                                                <span className="text-muted-foreground">{t("bankTransfer") || "Bank Transfer"}</span>
+                                                                <span className="font-bold">{(shift.bank_transfer_collected || 0).toLocaleString()} EGP</span>
+                                                            </div>
+                                                            <div className="flex justify-between items-center text-xs">
+                                                                <span className="text-muted-foreground">{t("mobileWallet") || "Mobile Wallet"}</span>
+                                                                <span className="font-bold">{(shift.mobile_wallet_collected || 0).toLocaleString()} EGP</span>
+                                                            </div>
+                                                            <div className="border-t pt-2 mt-2 flex justify-between items-center">
+                                                                <span className="text-xs font-bold">{t("total") || "Total"}</span>
+                                                                <span className="text-sm font-black text-green-600">
+                                                                    {((shift.cash_collected || 0) + (shift.bank_transfer_collected || 0) + (shift.mobile_wallet_collected || 0)).toLocaleString()} EGP
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </PopoverContent>
+                                            </Popover>
                                         </TableCell>
                                         <TableCell>
                                             <Popover>
@@ -187,8 +229,8 @@ export default function ShiftHistoryPage() {
                                                 </PopoverContent>
                                             </Popover>
                                         </TableCell>
-                                        <TableCell className="font-bold">{shift.expected_cash.toLocaleString()}</TableCell>
-                                        <TableCell className="font-bold text-primary">{shift.actual_cash.toLocaleString()}</TableCell>
+                                        <TableCell className="font-bold">{(shift.expected_cash || 0).toLocaleString()}</TableCell>
+                                        <TableCell className="font-bold text-primary">{(shift.actual_cash || 0).toLocaleString()}</TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-2">
                                                 <Badge variant={(shift.difference || 0) === 0 ? "outline" : (shift.difference || 0) > 0 ? "success" : "destructive" as any} className="font-black">

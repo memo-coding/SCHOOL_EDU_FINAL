@@ -6,6 +6,7 @@ const getStudentSubjects = asyncHandler(async (req, res) => {
 
     const studentSubjects = await StudentSubject.find({
         student_id: studentId,
+        org_id: req.org_id,
         status: 'enrolled'
     })
         .populate({
@@ -44,7 +45,7 @@ const enrollStudent = asyncHandler(async (req, res) => {
     const { studentId } = req.params;
     let { class_subject_id, subject_id } = req.body;
 
-    const student = await Student.findById(studentId);
+    const student = await Student.findOne({ _id: studentId, org_id: req.org_id });
     if (!student) {
         return res.status(404).json({ success: false, message: 'Student not found' });
     }
@@ -54,17 +55,19 @@ const enrollStudent = asyncHandler(async (req, res) => {
         // Check if class-subject link already exists
         let classSubject = await ClassSubject.findOne({
             class_id: student.class_id,
-            subject_id: subject_id
+            subject_id: subject_id,
+            org_id: req.org_id
         });
 
         if (!classSubject) {
             // Get class to find academic year
-            const classDoc = await Student.findOne({ _id: studentId }).populate('class_id');
+            const classDoc = await Student.findOne({ _id: studentId, org_id: req.org_id }).populate('class_id');
             const academicYear = classDoc.class_id.academic_year;
 
             // Create new ClassSubject
             classSubject = await ClassSubject.create({
                 class_id: student.class_id,
+                org_id: req.org_id,
                 subject_id: subject_id,
                 academic_year: academicYear,
                 status: 'active'
@@ -77,7 +80,7 @@ const enrollStudent = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: 'Either class_subject_id or subject_id is required' });
     }
 
-    const classSubject = await ClassSubject.findById(class_subject_id);
+    const classSubject = await ClassSubject.findOne({ _id: class_subject_id, org_id: req.org_id });
     if (!classSubject) {
         return res.status(404).json({ success: false, message: 'Class Subject not found' });
     }
@@ -92,7 +95,8 @@ const enrollStudent = asyncHandler(async (req, res) => {
 
     const existingEnrollment = await StudentSubject.findOne({
         student_id: studentId,
-        class_subject_id
+        class_subject_id,
+        org_id: req.org_id
     });
 
     if (existingEnrollment) {
@@ -106,6 +110,7 @@ const enrollStudent = asyncHandler(async (req, res) => {
 
     const enrollment = await StudentSubject.create({
         student_id: studentId,
+        org_id: req.org_id,
         class_subject_id
     });
 
@@ -119,15 +124,38 @@ const enrollStudent = asyncHandler(async (req, res) => {
 const unenrollStudent = asyncHandler(async (req, res) => {
     const { studentId, classSubjectId } = req.params;
 
-    // We find by student_id + class_subject_id to be safe
-    const enrollment = await StudentSubject.findOneAndDelete({
+    // Check if classSubjectId is a direct match
+    let enrollment = await StudentSubject.findOne({
         student_id: studentId,
-        class_subject_id: classSubjectId
+        class_subject_id: classSubjectId,
+        org_id: req.org_id
     });
+
+    // If not found, check if it's a general subject_id instead of class_subject_id
+    if (!enrollment) {
+        const student = await Student.findOne({ _id: studentId, org_id: req.org_id });
+        if (student && student.class_id) {
+            const classSubject = await ClassSubject.findOne({
+                class_id: student.class_id,
+                subject_id: classSubjectId,
+                org_id: req.org_id
+            });
+
+            if (classSubject) {
+                enrollment = await StudentSubject.findOne({
+                    student_id: studentId,
+                    class_subject_id: classSubject._id,
+                    org_id: req.org_id
+                });
+            }
+        }
+    }
 
     if (!enrollment) {
         return res.status(404).json({ success: false, message: 'Enrollment not found' });
     }
+
+    await StudentSubject.findByIdAndDelete(enrollment._id);
 
     res.status(200).json({
         success: true,

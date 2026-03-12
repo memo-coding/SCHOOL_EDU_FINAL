@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject, Setting, ExamResult, Notification } = require('../models');
+const { User, Student, Class, Absence, Fee, ClassSubject, StudentSubject, Setting, ExamResult, Notification, Teacher } = require('../models');
 const { getIO } = require('../socket');
 const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../middleware/errorHandler');
@@ -10,11 +10,43 @@ const getStudents = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const mongoFilter = {};
+  const mongoFilter = { org_id: req.org_id };
+
+  // Teacher Restricted Access
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (!teacher) {
+      return res.status(200).json({
+        success: true,
+        data: { students: [], stats: null, pagination: { current_page: page, total_pages: 0, total_records: 0, per_page: limit } }
+      });
+    }
+
+    const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+      ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
+    ]);
+
+    const teacherClassIds = [...new Set([
+      ...classSubjects.map(cs => cs.class_id.toString()),
+      ...ledClasses.map(c => c._id.toString()),
+      ...subjectClasses.map(cs => cs.class_id.toString())
+    ])];
+
+    if (teacherClassIds.length === 0) {
+      return res.status(200).json({
+        success: true,
+        data: { students: [], stats: null, pagination: { current_page: page, total_pages: 0, total_records: 0, per_page: limit } }
+      });
+    }
+
+    mongoFilter.class_id = { $in: teacherClassIds.map(id => new mongoose.Types.ObjectId(id)) };
+  }
 
   try {
-    const studentUsers = await User.find({ role: ROLES.STUDENT }).select('_id personal_info');
-    const existingProfiles = await Student.find({}).select('user_id');
+    const studentUsers = await User.find({ role: ROLES.STUDENT, org_id: req.org_id }).select('_id personal_info');
+    const existingProfiles = await Student.find({ org_id: req.org_id }).select('user_id');
     const existingUserIds = new Set(existingProfiles.map(p => p.user_id.toString()));
 
     const missingProfiles = studentUsers.filter(u => !existingUserIds.has(u._id.toString()));
@@ -26,6 +58,7 @@ const getStudents = asyncHandler(async (req, res) => {
           const studentCode = await Student.generateStudentCode();
           await Student.create({
             user_id: user._id,
+            org_id: req.org_id,
             student_code: studentCode,
             whatsapp_notification_phone: user.personal_info?.phones?.[0]?.number || '0000000000',
             class_id: null,
@@ -62,6 +95,7 @@ const getStudents = asyncHandler(async (req, res) => {
   if (req.query.search) {
     const searchRegex = new RegExp(req.query.search, 'i');
     const matchingUsers = await User.find({
+      org_id: req.org_id,
       $or: [
         { email: searchRegex },
         { 'personal_info.first_name': searchRegex },
@@ -156,6 +190,7 @@ const getStudents = asyncHandler(async (req, res) => {
     Student.countDocuments(mongoFilter),
     req.query.include_stats === 'true' ?
       Student.aggregate([
+        { $match: { org_id: req.org_id } },
         { $match: mongoFilter },
         {
           $group: {
@@ -230,7 +265,34 @@ const getStudents = asyncHandler(async (req, res) => {
 });
 
 const getStudent = asyncHandler(async (req, res) => {
-  const student = await Student.findById(req.params.id)
+  const query = { _id: req.params.id, org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (!teacher) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found',
+        errors: ['No student found within your authorized scope']
+      });
+    }
+
+    const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+      ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
+    ]);
+
+    const teacherClassIds = [...new Set([
+      ...classSubjects.map(cs => cs.class_id.toString()),
+      ...ledClasses.map(c => c._id.toString()),
+      ...subjectClasses.map(cs => cs.class_id.toString())
+    ])];
+
+    query.class_id = { $in: teacherClassIds };
+  }
+
+  const student = await Student.findOne(query)
     .populate('user_id', 'username email personal_info is_active')
     .populate('class_id', 'class_name grade section academic_year')
     .lean();
@@ -252,14 +314,41 @@ const getStudent = asyncHandler(async (req, res) => {
 
 const getStudentDetails = asyncHandler(async (req, res) => {
   const studentId = new mongoose.Types.ObjectId(req.params.id);
+  const studentQuery = { _id: studentId, org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (!teacher) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found',
+        errors: ['No student found within your authorized scope']
+      });
+    }
+
+    const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+      ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
+    ]);
+
+    const teacherClassIds = [...new Set([
+      ...classSubjects.map(cs => cs.class_id.toString()),
+      ...ledClasses.map(c => c._id.toString()),
+      ...subjectClasses.map(cs => cs.class_id.toString())
+    ])];
+
+    studentQuery.class_id = { $in: teacherClassIds };
+  }
 
   const [student, absenceCount, absenceBySubject, feeSummary, recentFees] = await Promise.all([
-    Student.findById(studentId)
+    Student.findOne(studentQuery)
       .populate('user_id', 'username email personal_info is_active')
       .populate('class_id', 'class_name grade section academic_year')
       .lean(),
     Absence.countDocuments({
       student_id: studentId,
+      org_id: req.org_id,
       status: 'approved'
     }).lean(),
     Absence.getAbsenceBySubject(studentId),
@@ -274,14 +363,14 @@ const getStudentDetails = asyncHandler(async (req, res) => {
     return res.status(404).json({
       success: false,
       message: 'Student not found',
-      errors: ['No student found with this ID']
+      errors: ['No student found with this ID or outside your authorized scope']
     });
   }
 
   const classId = student.class_id?._id || student.class_id;
 
   const [studentSubjects, classSubjects] = await Promise.all([
-    StudentSubject.find({ student_id: studentId, status: 'enrolled' })
+    StudentSubject.find({ student_id: studentId, org_id: req.org_id, status: 'enrolled' })
       .populate({
         path: 'class_subject_id',
         populate: [
@@ -299,7 +388,7 @@ const getStudentDetails = asyncHandler(async (req, res) => {
           }
         ]
       }).lean(),
-    ClassSubject.find({ class_id: classId, status: 'active' })
+    ClassSubject.find({ class_id: classId, org_id: req.org_id, status: 'active' })
       .populate('subject_id', 'subject_name subject_code credits')
       .populate('class_id', 'class_name grade section')
       .populate('teachers.teacher_id', 'teacher_code')
@@ -326,9 +415,9 @@ const getStudentDetails = asyncHandler(async (req, res) => {
 });
 
 const createStudent = asyncHandler(async (req, res) => {
-  const { user_id, class_id, student_code, parent_info, enrollment_date, subject_ids, whatsapp_notification_phone } = req.body;
+  const { user_id, class_id, student_code, parent_info, enrollment_date, subject_ids, whatsapp_notification_phone, payment_method } = req.body;
 
-  const user = await User.findById(user_id);
+  const user = await User.findOne({ _id: user_id, org_id: req.org_id });
   if (!user) {
     return res.status(404).json({
       success: false,
@@ -351,7 +440,7 @@ const createStudent = asyncHandler(async (req, res) => {
     });
   }
 
-  const existingStudent = await Student.findOne({ user_id });
+  const existingStudent = await Student.findOne({ user_id, org_id: req.org_id });
   if (existingStudent) {
     return res.status(400).json({
       success: false,
@@ -364,17 +453,20 @@ const createStudent = asyncHandler(async (req, res) => {
 
   const student = await Student.create({
     user_id,
+    org_id: req.org_id,
     class_id,
     student_code: generatedCode,
     parent_info,
     enrollment_date,
-    whatsapp_notification_phone
+    whatsapp_notification_phone,
+    payment_method: payment_method || 'monthly'
   });
 
   // Handle initial subject enrollment
   if (Array.isArray(subject_ids) && subject_ids.length > 0) {
     const studentSubjects = subject_ids.map(classSubjectId => ({
       student_id: student._id,
+      org_id: req.org_id,
       class_subject_id: classSubjectId,
       status: 'enrolled'
     }));
@@ -383,7 +475,7 @@ const createStudent = asyncHandler(async (req, res) => {
 
   await classExists.updateStudentCount();
 
-  const populatedStudent = await Student.findById(student._id)
+  const populatedStudent = await Student.findOne({ _id: student._id, org_id: req.org_id })
     .populate('user_id', 'username email personal_info')
     .populate('class_id', 'class_name grade section');
 
@@ -408,10 +500,11 @@ const updateStudent = asyncHandler(async (req, res) => {
     first_name,
     last_name,
     email,
-    phone
+    phone,
+    payment_method
   } = req.body;
 
-  const student = await Student.findById(req.params.id);
+  const student = await Student.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!student) {
     return res.status(404).json({
       success: false,
@@ -422,10 +515,10 @@ const updateStudent = asyncHandler(async (req, res) => {
 
   // Update associated user if personal info is provided
   if (first_name || last_name || email || phone) {
-    const user = await User.findById(student.user_id);
+    const user = await User.findOne({ _id: student.user_id, org_id: req.org_id });
     if (user) {
       if (email && email !== user.email) {
-        const existingUser = await User.findOne({ email });
+        const existingUser = await User.findOne({ email, org_id: req.org_id });
         if (existingUser) {
           return res.status(400).json({
             success: false,
@@ -453,9 +546,10 @@ const updateStudent = asyncHandler(async (req, res) => {
   }
 
   const oldClassId = student.class_id;
+  const oldAcademicStatus = student.academic_status;
 
   if (class_id) {
-    const classExists = await Class.findById(class_id);
+    const classExists = await Class.findOne({ _id: class_id, org_id: req.org_id });
     if (!classExists) {
       return res.status(404).json({
         success: false,
@@ -478,19 +572,27 @@ const updateStudent = asyncHandler(async (req, res) => {
   if (whatsapp_notification_phone) {
     student.whatsapp_notification_phone = whatsapp_notification_phone;
   }
+  if (payment_method) {
+    student.payment_method = payment_method;
+  }
 
   await student.save();
 
-  if (class_id && (!oldClassId || class_id.toString() !== oldClassId.toString())) {
-    const [oldClass, newClass] = await Promise.all([
-      Class.findById(oldClassId),
-      Class.findById(class_id)
-    ]);
-    if (oldClass) await oldClass.updateStudentCount();
-    if (newClass) await newClass.updateStudentCount();
+  const classChanged = class_id && (!oldClassId || class_id.toString() !== oldClassId.toString());
+  const statusChanged = academic_status && academic_status !== oldAcademicStatus;
+
+  if (classChanged || statusChanged) {
+    const classIdsToUpdate = new Set();
+    if (oldClassId) classIdsToUpdate.add(oldClassId.toString());
+    if (student.class_id) classIdsToUpdate.add(student.class_id.toString());
+
+    for (const cid of classIdsToUpdate) {
+      const classDoc = await Class.findOne({ _id: cid, org_id: req.org_id });
+      if (classDoc) await classDoc.updateStudentCount();
+    }
   }
 
-  const updatedStudent = await Student.findById(student._id)
+  const updatedStudent = await Student.findOne({ _id: student._id, org_id: req.org_id })
     .populate('user_id', 'username email personal_info')
     .populate('class_id', 'class_name grade section');
 
@@ -506,7 +608,7 @@ const updateStudent = asyncHandler(async (req, res) => {
 });
 
 const deleteStudent = asyncHandler(async (req, res) => {
-  const student = await Student.findById(req.params.id);
+  const student = await Student.findOne({ _id: req.params.id, org_id: req.org_id });
 
   if (!student) {
     return res.status(404).json({
@@ -518,9 +620,9 @@ const deleteStudent = asyncHandler(async (req, res) => {
 
   const classId = student.class_id;
 
-  await Student.findByIdAndDelete(req.params.id);
+  await Student.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
-  const classDoc = await Class.findById(classId);
+  const classDoc = await Class.findOne({ _id: classId, org_id: req.org_id });
   if (classDoc) {
     await classDoc.updateStudentCount();
   }
@@ -539,6 +641,7 @@ const getHonorRoll = asyncHandler(async (req, res) => {
 
   if (type === 'grades') {
     const pipeline = [
+      { $match: { org_id: req.org_id } },
       {
         $lookup: {
           from: 'exams',
@@ -600,7 +703,7 @@ const getHonorRoll = asyncHandler(async (req, res) => {
 
     results = await ExamResult.aggregate(pipeline);
   } else if (type === 'attendance') {
-    const studentMatch = {};
+    const studentMatch = { org_id: req.org_id };
     if (class_id) {
       studentMatch.class_id = new mongoose.Types.ObjectId(class_id);
     }
@@ -612,7 +715,7 @@ const getHonorRoll = asyncHandler(async (req, res) => {
           from: 'absences',
           let: { studentId: '$_id' },
           pipeline: [
-            { $match: { $expr: { $and: [{ $eq: ['$student_id', '$$studentId'] }, { $eq: ['$status', 'approved'] }] } } }
+            { $match: { $expr: { $and: [{ $eq: ['$student_id', '$$studentId'] }, { $eq: ['$status', 'approved'] }] }, org_id: req.org_id } }
           ],
           as: 'absences'
         }
@@ -654,7 +757,7 @@ const requestStudentDeletion = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Reason is required for deletion request' });
   }
 
-  const student = await Student.findById(req.params.id);
+  const student = await Student.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!student) {
     return res.status(404).json({ success: false, message: 'Student not found' });
   }
@@ -670,7 +773,7 @@ const requestStudentDeletion = asyncHandler(async (req, res) => {
 
   // Notify all super_admins
   try {
-    const superAdmins = await User.find({ role: ROLES.SUPER_ADMIN }).select('_id');
+    const superAdmins = await User.find({ role: ROLES.SUPER_ADMIN, org_id: req.org_id }).select('_id');
     const io = getIO();
 
     for (const admin of superAdmins) {
@@ -714,7 +817,7 @@ const handleStudentDeletionRequest = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid action. Must be approved or rejected' });
   }
 
-  const student = await Student.findById(req.params.id);
+  const student = await Student.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!student) {
     return res.status(404).json({ success: false, message: 'Student not found' });
   }
@@ -766,7 +869,7 @@ const handleStudentDeletionRequest = asyncHandler(async (req, res) => {
   const requestedBy = student.deletion_request.requested_by;
   const studentCode = student.student_code;
 
-  await Student.findByIdAndDelete(req.params.id);
+  await Student.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
   // Notify the requester of approval
   try {

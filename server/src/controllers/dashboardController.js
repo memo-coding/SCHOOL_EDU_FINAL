@@ -1,7 +1,8 @@
-const { PAGINATION } = require('../config/constants');
-const { Student, Teacher, Class, User, Absence, Fee, ActivityLog, Shift, Notification, ClassSubject } = require('../models');
+const { PAGINATION, ROLES } = require('../config/constants');
+const { Student, Teacher, Class, User, Absence, Fee, ActivityLog, Shift, Notification, ClassSubject, Product, Attendance } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { getCache, setCache } = require('../utils/cache');
+const mongoose = require('mongoose');
 const logger = require('../utils/logger');
 
 const getDashboardStats = asyncHandler(async (req, res) => {
@@ -68,11 +69,38 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         });
     };
 
+    const orgMatch = req.user.role === ROLES.SYSTEM_OWNER ? {} : { org_id: req.org_id };
+
+    // Teacher Restricted Match
+    let teacherClassMatch = { ...orgMatch };
+    let teacherStudentMatch = { ...orgMatch };
+
+    if (req.user.role === ROLES.TEACHER) {
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+        if (teacher) {
+            const [classSubjects, ledClasses] = await Promise.all([
+                ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+                Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id')
+            ]);
+            const teacherClassIds = [...new Set([
+                ...classSubjects.map(cs => cs.class_id.toString()),
+                ...ledClasses.map(c => c._id.toString())
+            ])].map(id => new mongoose.Types.ObjectId(id));
+
+            teacherClassMatch._id = { $in: teacherClassIds };
+            teacherStudentMatch.class_id = { $in: teacherClassIds };
+        } else {
+            teacherClassMatch._id = { $in: [] };
+            teacherStudentMatch.class_id = { $in: [] };
+        }
+    }
+
     const statsPromises = [
-        wrap('teachersCount', Teacher.estimatedDocumentCount()),
-        wrap('classesCount', Class.estimatedDocumentCount()),
-        wrap('usersCount', User.estimatedDocumentCount()),
+        wrap('teachersCount', Teacher.countDocuments(orgMatch)),
+        wrap('classesCount', Class.countDocuments(teacherClassMatch)),
+        wrap('usersCount', User.countDocuments(orgMatch)),
         wrap('studentStatsAgg', Student.aggregate([
+            { $match: teacherStudentMatch },
             {
                 $group: {
                     _id: null,
@@ -95,7 +123,8 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 }
             }
         ]).then(res => res[0] || { total: 0, active: 0, paid: 0, pending: 0, overdue: 0, partial: 0 })),
-        wrap('feesAgg', Fee.aggregate([
+        wrap('feesAgg', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : Fee.aggregate([
+            { $match: orgMatch },
             {
                 $group: {
                     _id: '$status',
@@ -104,7 +133,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 }
             }
         ])),
-        wrap('shiftsAgg', Shift.aggregate([
+        wrap('shiftsAgg', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : Shift.aggregate([
             {
                 $match: {
                     createdAt: { $gte: thirtyDaysAgo }
@@ -117,34 +146,82 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 }
             }
         ])),
-        wrap('classCapacityFind', Class.find()
-            .select('class_name section capacity current_students')
-            .sort({ current_students: -1 })
-            .limit(5)
-            .lean()),
-        wrap('recentStudentsFind', Student.find()
+        wrap('classCapacityFind', (async () => {
+            // Get all matching classes
+            const classes = await Class.find(teacherClassMatch)
+                .select('class_name section capacity')
+                .lean();
+            if (classes.length === 0) return [];
+
+            // Compute actual student counts from the Student collection
+            const classIds = classes.map(c => c._id);
+            const studentCounts = await Student.aggregate([
+                { $match: { class_id: { $in: classIds }, academic_status: 'active' } },
+                { $group: { _id: '$class_id', count: { $sum: 1 } } }
+            ]);
+            const countMap = new Map(studentCounts.map(sc => [sc._id.toString(), sc.count]));
+
+            // Merge counts and sort by most populated
+            return classes
+                .map(cls => ({
+                    ...cls,
+                    current_students: countMap.get(cls._id.toString()) || 0
+                }))
+                .sort((a, b) => b.current_students - a.current_students)
+                .slice(0, 5);
+        })()),
+        wrap('recentStudentsFind', Student.find(teacherStudentMatch)
             .sort({ createdAt: -1 })
             .limit(3)
             .populate('user_id', 'personal_info.first_name personal_info.last_name')
             .select('student_code createdAt user_id')
             .lean()),
-        wrap('recentAbsencesFind', Absence.find()
-            .sort({ createdAt: -1 })
-            .limit(3)
-            .populate({
-                path: 'student_id',
-                select: 'student_code user_id',
-                populate: { path: 'user_id', select: 'personal_info' } // Only select personal_info to reduce data
-            })
-            .select('date status createdAt student_id')
-            .lean()),
+        wrap('recentAbsencesFind', Absence.aggregate([
+            { $match: teacherStudentMatch },
+            { $sort: { createdAt: -1 } },
+            { $limit: 3 },
+            {
+                $lookup: {
+                    from: 'students',
+                    localField: 'student_id',
+                    foreignField: '_id',
+                    as: 'student_id'
+                }
+            },
+            { $unwind: '$student_id' },
+            {
+                $lookup: {
+                    from: 'users',
+                    localField: 'student_id.user_id',
+                    foreignField: '_id',
+                    as: 'student_id.user_id'
+                }
+            },
+            { $unwind: '$student_id.user_id' },
+            {
+                $project: {
+                    date: 1,
+                    status: 1,
+                    createdAt: 1,
+                    'student_id.student_code': 1,
+                    'student_id.user_id.personal_info': 1
+                }
+            }
+        ])),
         wrap('notificationsCount', Notification.countDocuments({
+            ...orgMatch,
             $or: [
                 { recipient: req.user.id, is_read: false, createdAt: { $gte: thirtyDaysAgo } },
                 { recipient: null, read_by: { $ne: req.user.id }, createdAt: { $gte: thirtyDaysAgo } }
             ]
         })),
-        wrap('recentLogsFind', ActivityLog.find({ createdAt: { $gte: thirtyDaysAgo } })
+        wrap('productsCount', Product.countDocuments(orgMatch)),
+        wrap('attendanceToday', Attendance.countDocuments({
+            ...orgMatch,
+            ...(req.user.role === ROLES.TEACHER ? { student_id: { $in: teacherStudentMatch.class_id ? (await Student.find({ class_id: teacherStudentMatch.class_id }).select('_id')).map(s => s._id) : [] } } : {}),
+            createdAt: { $gte: new Date().setHours(0, 0, 0, 0) }
+        })),
+        wrap('recentLogsFind', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : ActivityLog.find({ ...orgMatch, createdAt: { $gte: thirtyDaysAgo } })
             .sort({ createdAt: -1 })
             .limit(5)
             .populate('actor', 'username personal_info.first_name personal_info.last_name')
@@ -174,6 +251,8 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         recentStudents,
         recentAbsences,
         unreadNotificationsCount,
+        totalProducts,
+        todayAttendanceCount,
         recentLogs,
         hasScheduleUpdate
     ] = results;
@@ -253,7 +332,9 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         classCapacity,
         recentActivity: activities,
         hasScheduleUpdate,
-        unreadNotificationsCount
+        unreadNotificationsCount,
+        products: { total: totalProducts },
+        attendance: { todayCount: todayAttendanceCount }
     };
 
     // Cache for 120 seconds to reduce server load
@@ -270,16 +351,51 @@ const getAttendanceStats = asyncHandler(async (req, res, next) => {
     const now = new Date();
     let stats = [];
 
+    const orgMatch = req.user.role === ROLES.SYSTEM_OWNER ? {} : { org_id: req.org_id };
+
+    // Teacher Restricted Match
+    let attendanceMatch = { ...orgMatch };
+    if (req.user.role === ROLES.TEACHER) {
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+        if (teacher) {
+            const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+                ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('_id class_id'),
+                Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+                ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('_id class_id')
+            ]);
+
+            const teacherClassSubjectIds = [...new Set([
+                ...classSubjects.map(cs => cs._id.toString()),
+                ...subjectClasses.map(cs => cs._id.toString())
+            ])].map(id => new mongoose.Types.ObjectId(id));
+
+            const teacherClassIds = [...new Set([
+                ...classSubjects.map(cs => cs.class_id.toString()),
+                ...ledClasses.map(c => c._id.toString()),
+                ...subjectClasses.map(cs => cs.class_id.toString())
+            ])];
+
+            const studentsInAuthorizedClasses = await Student.find({ class_id: { $in: teacherClassIds }, org_id: req.org_id }).select('_id');
+            const studentIds = studentsInAuthorizedClasses.map(s => s._id);
+
+            attendanceMatch.$or = [
+                { class_subject_id: { $in: teacherClassSubjectIds } },
+                { student_id: { $in: studentIds } }
+            ];
+        } else {
+            attendanceMatch._id = { $in: [] };
+        }
+    }
+
     if (range === 'daily') {
         const sevenDaysAgo = new Date(now);
-        sevenDaysAgo.setDate(now.getDate() - 6);
+        sevenDaysAgo.setDate(now.getDate() - 7);
         sevenDaysAgo.setHours(0, 0, 0, 0);
-
         const aggregation = await Absence.aggregate([
             {
                 $match: {
-                    date: { $gte: sevenDaysAgo },
-                    status: 'approved'
+                    ...attendanceMatch,
+                    date: { $gte: sevenDaysAgo }
                 }
             },
             {
@@ -323,8 +439,8 @@ const getAttendanceStats = asyncHandler(async (req, res, next) => {
         const aggregation = await Absence.aggregate([
             {
                 $match: {
-                    date: { $gte: weeks[0].start },
-                    status: 'approved'
+                    ...attendanceMatch,
+                    date: { $gte: weeks[0].start }
                 }
             },
             {
@@ -353,8 +469,8 @@ const getAttendanceStats = asyncHandler(async (req, res, next) => {
         const aggregation = await Absence.aggregate([
             {
                 $match: {
-                    date: { $gte: twelveMonthsAgo },
-                    status: 'approved'
+                    ...attendanceMatch,
+                    date: { $gte: twelveMonthsAgo }
                 }
             },
             {
@@ -387,8 +503,8 @@ const getAttendanceStats = asyncHandler(async (req, res, next) => {
         const aggregation = await Absence.aggregate([
             {
                 $match: {
-                    date: { $gte: fiveYearsAgo },
-                    status: 'approved'
+                    ...attendanceMatch,
+                    date: { $gte: fiveYearsAgo }
                 }
             },
             {
@@ -425,7 +541,8 @@ const getSystemActivities = asyncHandler(async (req, res) => {
 
     logger.debug(`[getSystemActivities] Filters:`, { type, search, startDate, endDate, model });
 
-    const filter = {};
+    const orgMatch = req.user.role === 'system_owner' ? {} : { org_id: req.org_id };
+    const filter = { ...orgMatch };
 
     // Date Filtering
     if (startDate || endDate) {

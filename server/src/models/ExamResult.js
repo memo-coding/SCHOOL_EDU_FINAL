@@ -6,6 +6,12 @@ const examResultSchema = new mongoose.Schema({
         ref: 'User', // Linking to User (student)
         required: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     exam_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Exam',

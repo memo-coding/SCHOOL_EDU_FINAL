@@ -15,6 +15,12 @@ const liveSessionSchema = new mongoose.Schema({
         ref: 'User',
         required: [true, 'Teacher reference is required']
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     class_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Class',

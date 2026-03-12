@@ -132,7 +132,7 @@ export function SubmissionForm({
                     <DialogTitle>Submit Homework</DialogTitle>
                     <DialogDescription className="space-y-2">
                         <span className="font-medium text-foreground">{homework.title}</span>
-                        <div className="flex items-center gap-3 text-sm">
+                        <span className="flex items-center gap-3 text-sm">
                             <span className="flex items-center gap-1">
                                 <Clock className="w-4 h-4" />
                                 {isPastDue ? 'Was due ' : 'Due '}
@@ -141,7 +141,7 @@ export function SubmissionForm({
                             <Badge variant={isPastDue ? "destructive" : "outline"}>
                                 {homework.max_points} points
                             </Badge>
-                        </div>
+                        </span>
                     </DialogDescription>
                 </DialogHeader>
 

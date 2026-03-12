@@ -6,6 +6,12 @@ const materialSchema = new mongoose.Schema({
         required: true,
         trim: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     type: {
         type: String,
         enum: ['video', 'file', 'link'],
@@ -26,7 +32,7 @@ const materialSchema = new mongoose.Schema({
         type: Number,
         required: [true, 'Grade is required'],
         min: 1,
-        max: 12
+        max: 15
     },
     class_id: {
         type: mongoose.Schema.Types.ObjectId,
@@ -44,6 +50,9 @@ const materialSchema = new mongoose.Schema({
     allow_download: {
         type: Boolean,
         default: true
+    },
+    thumbnail: {
+        type: String
     }
 }, {
     timestamps: true

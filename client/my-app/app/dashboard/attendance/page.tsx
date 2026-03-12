@@ -80,6 +80,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select"
+import { toast } from "sonner"
 
 import { LoadingSpinner, ErrorState, FilterMenu } from "@/components/shared"
 import api from "@/lib/axios"
@@ -138,7 +139,9 @@ interface ClassSubject {
 export default function AttendancePage() {
     const { t, language, dir } = useLanguage()
     const { theme } = useTheme()
+    const { user, teacher } = useAppSelector((state) => state.auth)
     const router = useRouter()
+    const isTeacher = user?.role === 'teacher'
 
     const [absences, setAbsences] = useState<Absence[]>([])
     const [students, setStudents] = useState<Student[]>([])
@@ -287,12 +290,22 @@ export default function AttendancePage() {
         try {
             const response = await api.get(`/students/${studentId}/details`)
             if (response.data.success && Array.isArray(response.data.data?.subjects)) {
-
-                const subjects = response.data.data.subjects.map((s: any) => ({
+                let subjects = response.data.data.subjects.map((s: any) => ({
                     _id: s._id,
                     class_id: s.class_id || response.data.data.student?.class_id,
-                    subject_id: s.subject_id
+                    subject_id: s.subject_id,
+                    teachers: s.teachers
                 }))
+
+                if (isTeacher) {
+                    const teacherId = teacher?._id || user?._id
+                    subjects = subjects.filter((s: any) =>
+                        s.teachers?.some((t: any) =>
+                            (t.teacher_id?._id || t.teacher_id) === teacherId
+                        )
+                    )
+                }
+
                 setAvailableSubjects(subjects)
             } else {
                 setAvailableSubjects([])
@@ -310,9 +323,12 @@ export default function AttendancePage() {
             const response = await api.put(`/absences/${id}`, { status })
             if (response.data.success) {
                 setAbsences(prev => prev.map(a => a._id === id ? { ...a, status } : a))
+                toast.success(`Absence ${status === 'approved' ? 'approved' : 'rejected'} successfully`)
             }
         } catch (err: any) {
-            setError(err.response?.data?.message || "Failed to update status")
+            const msg = err.response?.data?.message || "Failed to update status"
+            toast.error(msg)
+            setError(msg)
         }
     }, [])
 
@@ -323,9 +339,12 @@ export default function AttendancePage() {
             const response = await api.delete(`/absences/${id}`)
             if (response.data.success) {
                 setAbsences(prev => prev.filter(a => a._id !== id))
+                toast.success("Record deleted successfully")
             }
         } catch (err: any) {
-            setError(err.response?.data?.message || "Failed to delete record")
+            const msg = err.response?.data?.message || "Failed to delete record"
+            toast.error(msg)
+            setError(msg)
         }
     }, [])
 
@@ -333,7 +352,7 @@ export default function AttendancePage() {
         e.preventDefault()
 
         if (!formData.student_id || !formData.date) {
-            setError("Please fill in required fields")
+            toast.error("Please fill in required fields")
             return
         }
 
@@ -354,6 +373,7 @@ export default function AttendancePage() {
             if (response.data.success) {
                 setIsReportDialogOpen(false)
                 fetchInitialData()
+                toast.success("Absence report submitted successfully")
                 setFormData({
                     student_id: '',
                     class_subject_id: '',
@@ -365,7 +385,9 @@ export default function AttendancePage() {
                 })
             }
         } catch (err: any) {
-            setError(err.response?.data?.message || err.response?.data?.errors?.join(", ") || "Failed to submit report")
+            const msg = err.response?.data?.message || err.response?.data?.errors?.join(", ") || "Failed to submit report"
+            toast.error(msg)
+            setError(msg)
         } finally {
             setSubmitting(false)
         }

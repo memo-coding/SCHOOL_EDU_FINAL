@@ -75,6 +75,7 @@ interface StudentProfile {
 interface SchoolSettings {
     weekend_days: number[];
     week_start: number;
+    absent_deduction_multiplier: number;
 }
 import { AvatarSelection } from "@/components/dashboard/settings/AvatarSelection"
 
@@ -90,7 +91,7 @@ export default function SettingsPage() {
     const [message, setMessage] = useState({ type: "", text: "" })
     const [passwordData, setPasswordData] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" })
     const [isChangingPassword, setIsChangingPassword] = useState(false)
-    const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>({ weekend_days: [0, 6], week_start: 0 })
+    const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>({ weekend_days: [0, 6], week_start: 0, absent_deduction_multiplier: 1 })
     const [isLoadingSchool, setIsLoadingSchool] = useState(false)
 
     useEffect(() => {
@@ -106,9 +107,10 @@ export default function SettingsPage() {
     const fetchSchoolSettings = useCallback(async () => {
         setIsLoadingSchool(true)
         try {
-            const [weekendRes, startRes] = await Promise.all([
+            const [weekendRes, startRes, multiplierRes] = await Promise.all([
                 api.get("/dashboard/settings/weekend_days"),
-                api.get("/dashboard/settings/week_start")
+                api.get("/dashboard/settings/week_start"),
+                api.get("/dashboard/settings/absent_deduction_multiplier")
             ])
 
             const newSettings = { ...schoolSettings }
@@ -117,6 +119,9 @@ export default function SettingsPage() {
             }
             if (startRes.data.success && startRes.data.data?.value !== undefined) {
                 newSettings.week_start = startRes.data.data.value
+            }
+            if (multiplierRes.data.success && multiplierRes.data.data?.value !== undefined) {
+                newSettings.absent_deduction_multiplier = parseFloat(multiplierRes.data.data.value)
             }
             setSchoolSettings(newSettings)
         } catch (error) {
@@ -239,7 +244,8 @@ export default function SettingsPage() {
         try {
             await Promise.all([
                 api.post("/dashboard/settings", { key: "weekend_days", value: schoolSettings.weekend_days }),
-                api.post("/dashboard/settings", { key: "week_start", value: schoolSettings.week_start })
+                api.post("/dashboard/settings", { key: "week_start", value: schoolSettings.week_start }),
+                api.post("/dashboard/settings", { key: "absent_deduction_multiplier", value: schoolSettings.absent_deduction_multiplier })
             ])
             toast.success(t("successProfileUpdate"))
         } catch (error: any) {
@@ -603,6 +609,21 @@ export default function SettingsPage() {
                                             <option value={5}>{t("friday")}</option>
                                             <option value={6}>{t("saturday")}</option>
                                         </select>
+                                    </div>
+
+                                    <div className="space-y-4 max-w-sm">
+                                        <Label className="text-sm font-black uppercase tracking-widest text-muted-foreground">{t("absentDeductionMultiplier")}</Label>
+                                        <Input
+                                            type="number"
+                                            step="0.5"
+                                            min="0"
+                                            value={schoolSettings.absent_deduction_multiplier}
+                                            onChange={(e) => setSchoolSettings({ ...schoolSettings, absent_deduction_multiplier: parseFloat(e.target.value) || 0 })}
+                                            className="flex h-12 w-full rounded-md border-2 border-input bg-muted/20 px-3 py-2 text-lg font-bold outline-none focus:border-primary"
+                                        />
+                                        <p className="text-[10px] text-muted-foreground mt-1">
+                                            {language === 'ar' ? "مثال: 1 = خصم يوم واحد عن كل غياب. 2 = خصم يومين عن كل غياب." : "Example: 1 = Deduct 1 day per absence. 2 = Deduct 2 days per absence."}
+                                        </p>
                                     </div>
 
                                     <Button onClick={handleSaveSchoolSettings} disabled={isSaving || isLoadingSchool} className="w-full h-14 text-lg font-black shadow-xl rounded-2xl">

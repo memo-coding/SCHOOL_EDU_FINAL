@@ -3,14 +3,15 @@ const { Fee, Student, Class, Shift } = require('../models');
 const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION } = require('../config/constants');
+const { sendFeeCreationAlert, sendFeePaymentAlert } = require('../utils/whatsapp');
 
 
-const getFees = asyncHandler(async (req, res) => {
+const getFees = asyncHandler(async (req, res, next) => {
   const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
+  const filter = { org_id: req.org_id };
 
   if (req.query.student_id) {
     filter.student_id = req.query.student_id;
@@ -58,16 +59,39 @@ const getFees = asyncHandler(async (req, res) => {
   });
 });
 
-const getStudentFees = asyncHandler(async (req, res) => {
+const getMyFees = asyncHandler(async (req, res, next) => {
+  // Find the student profile linked to the authenticated user
+  const student = await Student.findOne({ user_id: req.user._id, org_id: req.org_id }).lean();
+  if (!student) {
+    return res.status(404).json({
+      success: false,
+      message: 'Student profile not found',
+      errors: ['No student profile linked to this account']
+    });
+  }
+
+  const fees = await Fee.find({ student_id: student._id, org_id: req.org_id })
+    .populate('created_by', 'personal_info')
+    .sort({ due_date: -1 })
+    .lean();
+
+  res.status(200).json({
+    success: true,
+    message: 'Fees retrieved successfully',
+    data: fees
+  });
+});
+
+const getStudentFees = asyncHandler(async (req, res, next) => {
   const { student_id } = req.params;
 
   // OPTIMIZED: Parallel fetch with Promise.all and lean()
   const [student, fees, summary] = await Promise.all([
-    Student.findById(student_id)
+    Student.findOne({ _id: student_id, org_id: req.org_id })
       .populate('user_id', 'personal_info email')
       .populate('class_id', 'class_name grade section')
       .lean(),
-    Fee.find({ student_id })
+    Fee.find({ student_id, org_id: req.org_id })
       .populate('created_by', 'personal_info')
       .sort({ due_date: -1 })
       .lean(),
@@ -102,7 +126,7 @@ const getStudentFees = asyncHandler(async (req, res) => {
   });
 });
 
-const createFee = asyncHandler(async (req, res) => {
+const createFee = asyncHandler(async (req, res, next) => {
   const {
     student_id,
     academic_year,
@@ -114,7 +138,7 @@ const createFee = asyncHandler(async (req, res) => {
     notes
   } = req.body;
 
-  const student = await Student.findById(student_id);
+  const student = await Student.findOne({ _id: student_id, org_id: req.org_id });
   if (!student) {
     return res.status(404).json({
       success: false,
@@ -125,6 +149,7 @@ const createFee = asyncHandler(async (req, res) => {
 
   const fee = await Fee.create({
     student_id,
+    org_id: req.org_id,
     academic_year,
     term,
     fee_type,
@@ -135,9 +160,9 @@ const createFee = asyncHandler(async (req, res) => {
     created_by: req.user._id
   });
 
-  await updateStudentFeeStatus(student_id);
+  await updateStudentFeeStatus(student_id, req.org_id);
 
-  const populatedFee = await Fee.findById(fee._id)
+  const populatedFee = await Fee.findOne({ _id: fee._id, org_id: req.org_id })
     .populate({
       path: 'student_id',
       populate: {
@@ -147,6 +172,20 @@ const createFee = asyncHandler(async (req, res) => {
     })
     .populate('created_by', 'personal_info');
 
+  // TRIGGER WHATSAPP ALERT
+  if (populatedFee.student_id?.whatsapp_notification_phone) {
+    const studentName = `${populatedFee.student_id.user_id.personal_info.first_name} ${populatedFee.student_id.user_id.personal_info.last_name}`;
+    const dueDateFormatted = new Date(populatedFee.due_date).toLocaleDateString('ar-EG');
+
+    sendFeeCreationAlert(
+      populatedFee.student_id.whatsapp_notification_phone,
+      studentName,
+      populatedFee.amount,
+      populatedFee.fee_type,
+      dueDateFormatted
+    ).catch(err => console.error('[WHATSAPP-ERROR] Failed to send fee creation alert:', err));
+  }
+
   res.status(201).json({
     success: true,
     message: 'Fee created successfully',
@@ -154,10 +193,10 @@ const createFee = asyncHandler(async (req, res) => {
   });
 });
 
-const recordPayment = asyncHandler(async (req, res) => {
+const recordPayment = asyncHandler(async (req, res, next) => {
   const { fee_id, amount, payment_method, transaction_id, notes } = req.body;
 
-  const fee = await Fee.findById(fee_id);
+  const fee = await Fee.findOne({ _id: fee_id, org_id: req.org_id });
   if (!fee) {
     return res.status(404).json({
       success: false,
@@ -183,7 +222,7 @@ const recordPayment = asyncHandler(async (req, res) => {
     });
   }
 
-  fee.addPayment({
+  await fee.addPayment({
     amount,
     payment_method,
     transaction_id,
@@ -196,11 +235,18 @@ const recordPayment = asyncHandler(async (req, res) => {
   // Update Shift if exists
   const shift = await Shift.findOne({
     employee_id: req.user._id,
+    org_id: req.org_id,
     status: 'OPEN'
   });
 
-  if (shift && payment_method === 'cash') {
-    shift.cash_collected += amount;
+  if (shift) {
+    if (payment_method === 'cash') {
+      shift.cash_collected += amount;
+    } else if (payment_method === 'bank_transfer') {
+      shift.bank_transfer_collected += amount;
+    } else if (['mobile_wallet', 'vodafone_cash', 'fawry'].includes(payment_method)) {
+      shift.mobile_wallet_collected += amount;
+    }
     await shift.save();
   }
 
@@ -208,12 +254,12 @@ const recordPayment = asyncHandler(async (req, res) => {
   await logActivity(req, 'RECORD_PAYMENT', 'Fee', fee, {
     amount,
     payment_method,
-    shift_id: (shift && payment_method === 'cash') ? shift._id : undefined
+    shift_id: shift ? shift._id : undefined
   });
 
-  await updateStudentFeeStatus(fee.student_id);
+  await updateStudentFeeStatus(fee.student_id, req.org_id);
 
-  const updatedFee = await Fee.findById(fee._id)
+  const updatedFee = await Fee.findOne({ _id: fee._id, org_id: req.org_id })
     .populate({
       path: 'student_id',
       populate: {
@@ -224,6 +270,18 @@ const recordPayment = asyncHandler(async (req, res) => {
     .populate('created_by', 'personal_info')
     .populate('payments.received_by', 'personal_info');
 
+  // TRIGGER WHATSAPP ALERT
+  if (updatedFee.student_id?.whatsapp_notification_phone) {
+    const studentName = `${updatedFee.student_id.user_id.personal_info.first_name} ${updatedFee.student_id.user_id.personal_info.last_name}`;
+
+    sendFeePaymentAlert(
+      updatedFee.student_id.whatsapp_notification_phone,
+      studentName,
+      amount,
+      updatedFee.fee_type
+    ).catch(err => console.error('[WHATSAPP-ERROR] Failed to send fee payment alert:', err));
+  }
+
   res.status(200).json({
     success: true,
     message: 'Payment recorded successfully',
@@ -231,11 +289,11 @@ const recordPayment = asyncHandler(async (req, res) => {
   });
 });
 
-const getClassFeeReport = asyncHandler(async (req, res) => {
+const getClassFeeReport = asyncHandler(async (req, res, next) => {
   const { class_id } = req.params;
   const { academic_year } = req.query;
 
-  const classDoc = await Class.findById(class_id);
+  const classDoc = await Class.findOne({ _id: class_id, org_id: req.org_id });
   if (!classDoc) {
     return res.status(404).json({
       success: false,
@@ -253,7 +311,7 @@ const getClassFeeReport = asyncHandler(async (req, res) => {
 
   // OPTIMIZED: Single aggregation instead of N+1 queries
   const studentFees = await Student.aggregate([
-    { $match: { class_id: new mongoose.Types.ObjectId(class_id) } },
+    { $match: { class_id: new mongoose.Types.ObjectId(class_id), org_id: req.org_id } },
     {
       $lookup: {
         from: 'users',
@@ -275,7 +333,8 @@ const getClassFeeReport = asyncHandler(async (req, res) => {
                   { $eq: ['$student_id', '$$studentId'] },
                   { $eq: ['$academic_year', year] }
                 ]
-              }
+              },
+              org_id: req.org_id
             }
           }
         ],
@@ -331,10 +390,10 @@ const getClassFeeReport = asyncHandler(async (req, res) => {
   });
 });
 
-const updateFee = asyncHandler(async (req, res) => {
+const updateFee = asyncHandler(async (req, res, next) => {
   const { amount, due_date, description, notes, status } = req.body;
 
-  const fee = await Fee.findById(req.params.id);
+  const fee = await Fee.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!fee) {
     return res.status(404).json({
       success: false,
@@ -359,9 +418,9 @@ const updateFee = asyncHandler(async (req, res) => {
 
   await fee.save();
 
-  await updateStudentFeeStatus(fee.student_id);
+  await updateStudentFeeStatus(fee.student_id, req.org_id);
 
-  const updatedFee = await Fee.findById(fee._id)
+  const updatedFee = await Fee.findOne({ _id: fee._id, org_id: req.org_id })
     .populate({
       path: 'student_id',
       populate: {
@@ -378,8 +437,8 @@ const updateFee = asyncHandler(async (req, res) => {
   });
 });
 
-const deleteFee = asyncHandler(async (req, res) => {
-  const fee = await Fee.findById(req.params.id);
+const deleteFee = asyncHandler(async (req, res, next) => {
+  const fee = await Fee.findOne({ _id: req.params.id, org_id: req.org_id });
 
   if (!fee) {
     return res.status(404).json({
@@ -399,9 +458,9 @@ const deleteFee = asyncHandler(async (req, res) => {
 
   const studentId = fee.student_id;
 
-  await Fee.findByIdAndDelete(req.params.id);
+  await Fee.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
-  await updateStudentFeeStatus(studentId);
+  await updateStudentFeeStatus(studentId, req.org_id);
 
   res.status(200).json({
     success: true,
@@ -410,10 +469,13 @@ const deleteFee = asyncHandler(async (req, res) => {
   });
 });
 
-async function updateStudentFeeStatus(studentId) {
+async function updateStudentFeeStatus(studentId, org_id) {
+  const now = new Date();
   const fees = await Fee.find({
     student_id: studentId,
-    status: { $ne: 'cancelled' }
+    org_id,
+    status: { $ne: 'cancelled' },
+    due_date: { $lte: now }
   });
 
   let newStatus = 'paid';
@@ -429,16 +491,19 @@ async function updateStudentFeeStatus(studentId) {
     }
   }
 
-  await Student.findByIdAndUpdate(studentId, { fee_status: newStatus });
+  await Student.findOneAndUpdate({ _id: studentId, org_id }, { fee_status: newStatus });
 }
+
 
 
 module.exports = {
   getFees,
+  getMyFees,
   getStudentFees,
   createFee,
   recordPayment,
   getClassFeeReport,
   updateFee,
-  deleteFee
+  deleteFee,
+  updateStudentFeeStatus
 };

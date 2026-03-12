@@ -11,22 +11,26 @@ const { getIO } = require('../socket');
 // @route   POST /api/courses
 // @access  Teacher
 const createCourse = asyncHandler(async (req, res) => {
-    const { class_subject_id, title, description } = req.body;
+    const { class_subject_id, title, description, is_free, price } = req.body;
     console.log('[DEBUG-COURSE] Creating Course. User:', req.user?._id, 'Role:', req.user?.role);
     console.log('[DEBUG-COURSE] Class Subject ID:', class_subject_id);
     let teacherIdToAssign;
 
     if (req.user.role === ROLES.TEACHER) {
         // Verify ownership
-        const teacherRecord = await Teacher.findOne({ user_id: req.user._id });
+        const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!teacherRecord) {
             throw new AppError('Teacher profile not found', 404);
         }
 
-        // Check if teacher is assigned to this ClassSubject
+        // Check if teacher is assigned to this ClassSubject OR teaches the subject
         const classSubject = await ClassSubject.findOne({
             _id: class_subject_id,
-            'teachers.teacher_id': teacherRecord._id
+            org_id: req.org_id,
+            $or: [
+                { 'teachers.teacher_id': teacherRecord._id },
+                { subject_id: { $in: teacherRecord.subjects || [] } }
+            ]
         });
 
         if (!classSubject) {
@@ -35,7 +39,7 @@ const createCourse = asyncHandler(async (req, res) => {
         teacherIdToAssign = teacherRecord._id;
     } else if (req.user.role === ROLES.ADMIN || req.user.role === ROLES.SUPER_ADMIN) {
         // Admin Logic: Assign to the primary teacher of the subject
-        const classSubject = await ClassSubject.findById(class_subject_id);
+        const classSubject = await ClassSubject.findOne({ _id: class_subject_id, org_id: req.org_id });
         if (!classSubject) throw new AppError('Class Subject not found', 404);
 
         if (classSubject.teachers && classSubject.teachers.length > 0) {
@@ -50,17 +54,23 @@ const createCourse = asyncHandler(async (req, res) => {
         throw new AppError('Unauthorized', 403);
     }
 
+    const thumbnail = req.file ? `/uploads/materials/${req.file.filename}` : null;
+
     const course = await Course.create({
+        org_id: req.org_id,
         class_subject_id,
         title,
         description,
-        teacher_id: teacherIdToAssign
+        teacher_id: teacherIdToAssign,
+        is_free: is_free !== undefined ? is_free : true,
+        price: (!is_free && price) ? price : 0,
+        thumbnail
     });
 
     // Notify class room
     const io = getIO();
     if (io) {
-        const classSubject = await ClassSubject.findById(class_subject_id);
+        const classSubject = await ClassSubject.findOne({ _id: class_subject_id, org_id: req.org_id });
         if (classSubject && classSubject.class_id) {
             io.to(`class_${classSubject.class_id.toString()}`).emit('new_course', {
                 title: course.title,
@@ -83,11 +93,11 @@ const getCourses = asyncHandler(async (req, res) => {
     let query = {};
 
     if (role === ROLES.TEACHER) {
-        const teacherRecord = await Teacher.findOne({ user_id: _id });
+        const teacherRecord = await Teacher.findOne({ user_id: _id, org_id: req.org_id });
         if (!teacherRecord) throw new AppError('Teacher not found', 404);
-        query = { teacher_id: teacherRecord._id };
+        query = { teacher_id: teacherRecord._id, org_id: req.org_id };
     } else if (role === ROLES.STUDENT) {
-        const studentRecord = await Student.findOne({ user_id: _id });
+        const studentRecord = await Student.findOne({ user_id: _id, org_id: req.org_id });
         if (!studentRecord) {
             // Return empty array if student profile not found
             console.log('[DEBUG-COURSE] Student profile not found for user:', _id);
@@ -95,12 +105,13 @@ const getCourses = asyncHandler(async (req, res) => {
         }
 
         // Find ClassSubjects for student's class
-        const classSubjects = await ClassSubject.find({ class_id: studentRecord.class_id });
+        const classSubjects = await ClassSubject.find({ class_id: studentRecord.class_id, org_id: req.org_id });
         const classSubjectIds = classSubjects.map(cs => cs._id);
 
-        query = { class_subject_id: { $in: classSubjectIds }, is_active: true };
+        query = { class_subject_id: { $in: classSubjectIds }, is_active: true, org_id: req.org_id };
     } else if (role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN) {
         // Admin sees all
+        query = { org_id: req.org_id };
     } else {
         throw new AppError('Unauthorized', 403);
     }
@@ -122,9 +133,33 @@ const getCourses = asyncHandler(async (req, res) => {
         })
         .sort('-createdAt');
 
+    // For students: flag whether they have access to paid courses
+    let coursesData = courses.map(c => c.toObject());
+    if (role === ROLES.STUDENT) {
+        const studentRecord = await Student.findOne({ user_id: _id, org_id: req.org_id });
+        coursesData = coursesData.map(course => {
+            if (course.is_free) {
+                course.has_access = true;
+            } else {
+                course.has_access = course.paid_students?.some(
+                    ps => ps.student_id?.toString() === studentRecord?._id?.toString()
+                ) || false;
+            }
+            // Remove paid_students list from student view
+            delete course.paid_students;
+            return course;
+        });
+    } else {
+        // Admin/teacher can see everything
+        coursesData = coursesData.map(course => {
+            course.has_access = true;
+            return course;
+        });
+    }
+
     res.status(200).json({
         success: true,
-        data: courses
+        data: coursesData
     });
 });
 
@@ -135,8 +170,10 @@ const addMaterial = asyncHandler(async (req, res) => {
     const { id } = req.params;
     const { title, type, url, description } = req.body;
 
-    // File handled by middleware, path in req.file
-    let filePath = req.file ? `/uploads/materials/${req.file.filename}` : null;
+    // Files handled by fields middleware, paths in req.files
+    const files = req.files || {};
+    let filePath = files.file ? `/uploads/materials/${files.file[0].filename}` : null;
+    let thumbnailPath = files.thumbnail ? `/uploads/materials/${files.thumbnail[0].filename}` : null;
     let finalUrl = url;
 
     // Use file path as URL if uploaded
@@ -144,12 +181,12 @@ const addMaterial = asyncHandler(async (req, res) => {
         finalUrl = filePath;
     }
 
-    const course = await Course.findById(id);
+    const course = await Course.findOne({ _id: id, org_id: req.org_id });
     if (!course) throw new AppError('Course not found', 404);
 
     // Verify ownership
     if (req.user.role === ROLES.TEACHER) {
-        const teacherRecord = await Teacher.findOne({ user_id: req.user._id });
+        const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!teacherRecord || course.teacher_id.toString() !== teacherRecord._id.toString()) {
             throw new AppError('Unauthorized', 403);
         }
@@ -164,7 +201,8 @@ const addMaterial = asyncHandler(async (req, res) => {
         type,
         url: finalUrl,
         file_path: filePath,
-        description
+        description,
+        thumbnail: thumbnailPath
     });
 
     await course.save();
@@ -172,7 +210,7 @@ const addMaterial = asyncHandler(async (req, res) => {
     // Notify class room
     const io = getIO();
     if (io) {
-        const classSubject = await ClassSubject.findById(course.class_subject_id);
+        const classSubject = await ClassSubject.findOne({ _id: course.class_subject_id, org_id: req.org_id });
         if (classSubject && classSubject.class_id) {
             io.to(`class_${classSubject.class_id.toString()}`).emit('new_material', {
                 title: title,
@@ -187,8 +225,209 @@ const addMaterial = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Update material in a course
+// @route   PUT /api/courses/:courseId/materials/:materialId
+// @access  Teacher/Admin
+const updateMaterial = asyncHandler(async (req, res) => {
+    const { courseId, materialId } = req.params;
+    const { title, type, url, description } = req.body;
+
+    const course = await Course.findOne({ _id: courseId, org_id: req.org_id });
+    if (!course) throw new AppError('Course not found', 404);
+
+    // Verify ownership
+    if (req.user.role === ROLES.TEACHER) {
+        const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+        if (!teacherRecord || course.teacher_id.toString() !== teacherRecord._id.toString()) {
+            throw new AppError('Unauthorized', 403);
+        }
+    } else if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
+        throw new AppError('Unauthorized', 403);
+    }
+
+    const material = course.materials.id(materialId);
+    if (!material) {
+        throw new AppError('Material not found', 404);
+    }
+
+    // Files handled by fields middleware, paths in req.files
+    const files = req.files || {};
+    let filePath = files.file ? `/uploads/materials/${files.file[0].filename}` : material.file_path;
+    let thumbnailPath = files.thumbnail ? `/uploads/materials/${files.thumbnail[0].filename}` : material.thumbnail;
+    let finalUrl = url || material.url;
+
+    // Use file path as URL if a new file is uploaded
+    if (type !== 'link' && files.file) {
+        finalUrl = filePath;
+    } else if (type === 'link') {
+        filePath = null; // Clear file path if changing to link
+    }
+
+    if (title) material.title = title;
+    if (type) material.type = type;
+    if (finalUrl) material.url = finalUrl;
+    if (filePath !== undefined) material.file_path = filePath;
+    if (description !== undefined) material.description = description;
+    if (thumbnailPath !== undefined) material.thumbnail = thumbnailPath;
+
+    await course.save();
+
+    res.status(200).json({
+        success: true,
+        data: course
+    });
+});
+
+// @desc    Delete material from a course
+// @route   DELETE /api/courses/:courseId/materials/:materialId
+// @access  Teacher/Admin
+const deleteMaterial = asyncHandler(async (req, res) => {
+    const { courseId, materialId } = req.params;
+
+    const course = await Course.findOne({ _id: courseId, org_id: req.org_id });
+    if (!course) throw new AppError('Course not found', 404);
+
+    // Verify ownership
+    if (req.user.role === ROLES.TEACHER) {
+        const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+        if (!teacherRecord || course.teacher_id.toString() !== teacherRecord._id.toString()) {
+            throw new AppError('Unauthorized', 403);
+        }
+    } else if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
+        throw new AppError('Unauthorized', 403);
+    }
+
+    const material = course.materials.id(materialId);
+    if (!material) {
+        throw new AppError('Material not found', 404);
+    }
+
+    // Remove the material from the array
+    course.materials.pull(materialId);
+
+    // Also delete any associated video comments
+    const VideoComment = require('../models/VideoComment');
+    await VideoComment.deleteMany({ material_id: materialId });
+
+    await course.save();
+
+    res.status(200).json({
+        success: true,
+        data: course,
+        message: 'Material deleted successfully'
+    });
+});
+
+
+// @desc    Record payment for a paid course (unlock for student)
+// @route   POST /api/courses/:id/pay
+// @access  Admin/SuperAdmin
+const recordCoursePayment = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { student_id, payment_method } = req.body;
+
+    const course = await Course.findOne({ _id: id, org_id: req.org_id });
+    if (!course) throw new AppError('Course not found', 404);
+
+    if (course.is_free) {
+        throw new AppError('This course is free, no payment needed', 400);
+    }
+
+    // Check if student already paid
+    const alreadyPaid = course.paid_students.some(
+        ps => ps.student_id?.toString() === student_id
+    );
+    if (alreadyPaid) {
+        throw new AppError('Student already has access to this course', 400);
+    }
+
+    course.paid_students.push({
+        student_id,
+        payment_method: payment_method || 'cash',
+        paid_at: new Date()
+    });
+
+    await course.save();
+
+    res.status(200).json({
+        success: true,
+        message: 'Payment recorded, student now has access',
+        data: course
+    });
+});
+
+// @desc    Update course
+// @route   PUT /api/courses/:id
+// @access  Teacher/Admin
+const updateCourse = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { title, description, is_free, price } = req.body;
+
+    let course = await Course.findOne({ _id: id, org_id: req.org_id });
+    if (!course) throw new AppError('Course not found', 404);
+
+    // Verify ownership
+    if (req.user.role === ROLES.TEACHER) {
+        const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+        if (!teacherRecord || course.teacher_id.toString() !== teacherRecord._id.toString()) {
+            throw new AppError('Unauthorized', 403);
+        }
+    } else if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
+        throw new AppError('Unauthorized', 403);
+    }
+
+    // Update fields
+    if (title) course.title = title;
+    if (description !== undefined) course.description = description;
+    if (is_free !== undefined) course.is_free = is_free === 'true' || is_free === true;
+    if (price !== undefined) course.price = course.is_free ? 0 : price;
+
+    if (req.file) {
+        course.thumbnail = `/uploads/materials/${req.file.filename}`;
+    }
+
+    await course.save();
+
+    res.status(200).json({
+        success: true,
+        data: course
+    });
+});
+
+// @desc    Delete course
+// @route   DELETE /api/courses/:id
+// @access  Teacher/Admin
+const deleteCourse = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    let course = await Course.findOne({ _id: id, org_id: req.org_id });
+    if (!course) throw new AppError('Course not found', 404);
+
+    // Verify ownership
+    if (req.user.role === ROLES.TEACHER) {
+        const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+        if (!teacherRecord || course.teacher_id.toString() !== teacherRecord._id.toString()) {
+            throw new AppError('Unauthorized', 403);
+        }
+    } else if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
+        throw new AppError('Unauthorized', 403);
+    }
+
+    await course.deleteOne();
+
+    res.status(200).json({
+        success: true,
+        message: 'Course deleted successfully'
+    });
+});
+
 module.exports = {
     createCourse,
     getCourses,
-    addMaterial
+    addMaterial,
+    updateMaterial,
+    deleteMaterial,
+    recordCoursePayment,
+    updateCourse,
+    deleteCourse
 };

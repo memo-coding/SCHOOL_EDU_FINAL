@@ -44,9 +44,13 @@ import {
     ArrowDownRight,
     Edit,
     Trash2,
+    ShoppingCart,
+    Package,
     ChevronLeft,
     ChevronRight,
-    Printer
+    Printer,
+    Landmark,
+    Smartphone
 } from "lucide-react"
 import { toast } from "sonner"
 import { format } from "date-fns"
@@ -55,6 +59,28 @@ import { cn } from "@/lib/utils"
 import Link from "next/link"
 import { useSelector } from "react-redux"
 import { RootState } from "@/store"
+
+interface Sale {
+    _id: string
+    product_id?: string
+    product_name: string
+    quantity: number
+    unit_price: number
+    total_price: number
+    payment_method: string
+    time: string
+    notes?: string
+}
+
+interface ProductItem {
+    _id: string
+    name: string
+    name_ar?: string
+    price: number
+    category: string
+    stock: number
+    is_active: boolean
+}
 
 interface Shift {
     _id: string
@@ -70,6 +96,8 @@ interface Shift {
     end_time?: string
     initial_cash: number
     cash_collected: number
+    bank_transfer_collected: number
+    mobile_wallet_collected: number
     expenses: Array<{
         _id: string
         description: string
@@ -77,6 +105,8 @@ interface Shift {
         time: string
         category?: string
     }>
+    sales: Sale[]
+    total_sales: number
     expected_cash?: number
     actual_cash?: number
     difference?: number
@@ -109,6 +139,17 @@ export default function FinancePage() {
     const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null)
     const [expenseCategory, setExpenseCategory] = useState("other")
 
+    // Sell state
+    const [isSellModalOpen, setIsSellModalOpen] = useState(false)
+    const [availableProducts, setAvailableProducts] = useState<ProductItem[]>([])
+    const [selectedProductId, setSelectedProductId] = useState("")
+    const [sellQuantity, setSellQuantity] = useState("1")
+    const [sellPaymentMethod, setSellPaymentMethod] = useState("cash")
+    const [sellNotes, setSellNotes] = useState("")
+    const [isSelling, setIsSelling] = useState(false)
+    const [salesPage, setSalesPage] = useState(1)
+    const SALES_PER_PAGE = 5
+
     const categories = ["utilities", "supplies", "maintenance", "salaries", "other"]
 
     const fetchCurrentShift = useCallback(async () => {
@@ -130,7 +171,23 @@ export default function FinancePage() {
     }, [fetchCurrentShift])
 
     const totalExpenses = currentShift?.expenses.reduce((sum, e) => sum + e.amount, 0) || 0
-    const expectedCash = (currentShift?.initial_cash || 0) + (currentShift?.cash_collected || 0) - totalExpenses
+    const totalSales = currentShift?.total_sales || 0
+    const cashSales = currentShift?.sales?.filter(s => s.payment_method === 'cash').reduce((sum, s) => sum + s.total_price, 0) || 0
+    const expectedCash = (currentShift?.initial_cash || 0) + (currentShift?.cash_collected || 0) + cashSales - totalExpenses
+
+    // Sales pagination
+    const totalSalesPages = Math.ceil((currentShift?.sales?.length || 0) / SALES_PER_PAGE)
+    const paginatedSales = (currentShift?.sales || []).slice(
+        (salesPage - 1) * SALES_PER_PAGE,
+        salesPage * SALES_PER_PAGE
+    )
+
+    const fetchProducts = useCallback(async () => {
+        try {
+            const res = await api.get('/products')
+            if (res.data.success) setAvailableProducts(res.data.data)
+        } catch { /* ignore */ }
+    }, [])
 
     // Pagination Logic
     const totalExpensePages = Math.ceil((currentShift?.expenses.length || 0) / EXPENSES_PER_PAGE)
@@ -166,7 +223,7 @@ export default function FinancePage() {
         if (!expenseDesc || !expenseAmount) return
         try {
             setIsRecording(true)
-            const res = await api.post('/finance/shifts/current/expenses', {
+            const res = await api.post('/finance/expenses', {
                 description: expenseDesc,
                 amount: parseFloat(expenseAmount),
                 category: expenseCategory
@@ -239,6 +296,38 @@ export default function FinancePage() {
         setIsExpenseModalOpen(true)
     }
 
+    const handleSellProduct = async () => {
+        if (!selectedProductId || !sellQuantity) return
+        try {
+            setIsSelling(true)
+            const res = await api.post('/finance/sales', {
+                product_id: selectedProductId,
+                quantity: parseInt(sellQuantity),
+                payment_method: sellPaymentMethod,
+                notes: sellNotes || undefined
+            })
+            if (res.data.success) {
+                toast.success(t("saleRecorded"))
+                setCurrentShift(res.data.data)
+                setIsSellModalOpen(false)
+                setSelectedProductId("")
+                setSellQuantity("1")
+                setSellPaymentMethod("cash")
+                setSellNotes("")
+                fetchProducts() // refresh stock
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || t("operationFailed"))
+        } finally {
+            setIsSelling(false)
+        }
+    }
+
+    const openSellModal = () => {
+        fetchProducts()
+        setIsSellModalOpen(true)
+    }
+
     const handleEndShift = async () => {
         try {
             setIsEnding(true)
@@ -307,6 +396,8 @@ export default function FinancePage() {
                     <table>
                         <tr><td>${t('initialCash')}</td><td>LE ${currentShift.initial_cash.toLocaleString()}</td></tr>
                         <tr><td>${t('cashCollected')}</td><td>LE ${currentShift.cash_collected.toLocaleString()}</td></tr>
+                        <tr><td>${t('bankTransferCollected')}</td><td>LE ${(currentShift.bank_transfer_collected || 0).toLocaleString()}</td></tr>
+                        <tr><td>${t('mobileWalletCollected')}</td><td>LE ${(currentShift.mobile_wallet_collected || 0).toLocaleString()}</td></tr>
                         <tr><td>${t('totalExpenses')}</td><td>LE ${totalExpenses.toLocaleString()}</td></tr>
                         <tr class="total-row"><td>${t('expectedCash')}</td><td>LE ${expectedCash.toLocaleString()}</td></tr>
                     </table>
@@ -363,6 +454,14 @@ export default function FinancePage() {
                     <p className="text-muted-foreground">{t('financeManagementDesc') || "Manage daily shifts and expenses"}</p>
                 </div>
                 <div className="flex items-center gap-2">
+                    {(user?.role === 'super_admin' || user?.role === 'teacher') && (
+                        <Link href="/dashboard/finance/products">
+                            <Button variant="outline" className="gap-2">
+                                <Package className="h-4 w-4" />
+                                {t('products')}
+                            </Button>
+                        </Link>
+                    )}
                     {user?.role === 'super_admin' && (
                         <Link href="/dashboard/finance/flagged">
                             <Button variant="outline" className="gap-2 border-destructive/50 text-destructive hover:bg-destructive/5">
@@ -391,6 +490,14 @@ export default function FinancePage() {
                     )}
                     {currentShift && (
                         <div className="flex items-center gap-2">
+                            <Button
+                                variant="default"
+                                onClick={openSellModal}
+                                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                                <ShoppingCart className="h-4 w-4" />
+                                {t("sellProduct")}
+                            </Button>
                             <Button
                                 variant="outline"
                                 onClick={() => setIsExpenseModalOpen(true)}
@@ -468,6 +575,42 @@ export default function FinancePage() {
                             </CardContent>
                         </Card>
 
+                        <Card className="border-blue-200">
+                            <CardHeader className="pb-2">
+                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
+                                    {t("bankTransferCollected")}
+                                    <Landmark className="w-4 h-4 text-blue-500" />
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-blue-600">LE {(currentShift.bank_transfer_collected || 0).toLocaleString()}</div>
+                            </CardContent>
+                        </Card>
+
+                        <Card className="border-purple-200">
+                            <CardHeader className="pb-2">
+                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
+                                    {t("mobileWalletCollected")}
+                                    <Smartphone className="w-4 h-4 text-purple-500" />
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-purple-600">LE {(currentShift.mobile_wallet_collected || 0).toLocaleString()}</div>
+                            </CardContent>
+                        </Card>
+
+                        <Card className="border-emerald-200">
+                            <CardHeader className="pb-2">
+                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
+                                    {t("sales")}
+                                    <ShoppingCart className="w-4 h-4 text-emerald-500" />
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-emerald-600">LE {totalSales.toLocaleString()}</div>
+                            </CardContent>
+                        </Card>
+
                         <Card className="border-red-200">
                             <CardHeader className="pb-2">
                                 <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
@@ -493,7 +636,7 @@ export default function FinancePage() {
                             </CardContent>
                             <CardFooter>
                                 <p className="text-xs text-muted-foreground">
-                                    {t("initialCash")} + {t("cashCollected")} - {t("expenses")}
+                                    {t("initialCash")} + {t("cashCollected")} + {t("cashSales")} - {t("expenses")}
                                 </p>
                             </CardFooter>
                         </Card>
@@ -573,6 +716,61 @@ export default function FinancePage() {
                                                         onClick={() => setExpensePage(prev => Math.min(totalExpensePages, prev + 1))}
                                                         disabled={expensePage === totalExpensePages}
                                                     >
+                                                        <ChevronRight className="h-4 w-4" />
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                        {/* Sales Section */}
+                        <Card className="lg:col-span-3">
+                            <CardHeader>
+                                <CardTitle className="text-lg flex items-center gap-2">
+                                    <ShoppingCart className="w-5 h-5 text-emerald-500" />
+                                    {t("shiftSales")}
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                                {(!currentShift.sales || currentShift.sales.length === 0) ? (
+                                    <div className="text-center py-10">
+                                        <p className="text-sm text-muted-foreground">{t("noSalesYet")}</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {paginatedSales.map((sale, idx) => (
+                                            <div key={sale._id || idx} className="flex justify-between items-center p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20">
+                                                <div className="flex-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <p className="font-medium">{sale.product_name}</p>
+                                                        <Badge variant="outline" className="text-[10px] py-0 h-4">
+                                                            x{sale.quantity}
+                                                        </Badge>
+                                                        <Badge variant="outline" className="text-[10px] py-0 h-4 bg-primary/5">
+                                                            {t(sale.payment_method as any) || sale.payment_method}
+                                                        </Badge>
+                                                    </div>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        {new Date(sale.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                        {sale.notes && ` — ${sale.notes}`}
+                                                    </p>
+                                                </div>
+                                                <span className="font-bold text-emerald-600">+ LE {sale.total_price.toLocaleString()}</span>
+                                            </div>
+                                        ))}
+
+                                        {totalSalesPages > 1 && (
+                                            <div className="flex items-center justify-between pt-4 border-t">
+                                                <p className="text-xs text-muted-foreground">
+                                                    {salesPage} / {totalSalesPages}
+                                                </p>
+                                                <div className="flex gap-2">
+                                                    <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSalesPage(p => Math.max(1, p - 1))} disabled={salesPage === 1}>
+                                                        <ChevronLeft className="h-4 w-4" />
+                                                    </Button>
+                                                    <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setSalesPage(p => Math.min(totalSalesPages, p + 1))} disabled={salesPage === totalSalesPages}>
                                                         <ChevronRight className="h-4 w-4" />
                                                     </Button>
                                                 </div>
@@ -714,6 +912,122 @@ export default function FinancePage() {
                         }} disabled={isRecording || isUpdating}>{t("cancel")}</Button>
                         <Button onClick={editingExpenseId ? handleUpdateExpense : handleRecordExpense} loading={isRecording || isUpdating} disabled={!expenseDesc || !expenseAmount}>
                             {editingExpenseId ? t("confirm") : t("record")}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Sell Product Dialog */}
+            <Dialog open={isSellModalOpen} onOpenChange={(open) => { if (!open) setIsSellModalOpen(false) }}>
+                <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-xl">
+                            <ShoppingCart className="w-5 h-5 text-emerald-500" />
+                            {t("sellProduct")}
+                        </DialogTitle>
+                        <DialogDescription>{t("sellProductDesc")}</DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4">
+                        <div className="space-y-2">
+                            <Label>{t("selectProduct")}</Label>
+                            <Select value={selectedProductId} onValueChange={setSelectedProductId}>
+                                <SelectTrigger>
+                                    <SelectValue placeholder={t("chooseProduct")} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {availableProducts.map(p => (
+                                        <SelectItem key={p._id} value={p._id}>
+                                            <span className="flex items-center justify-between gap-4 w-full">
+                                                <span>{dir === 'rtl' ? (p.name_ar || p.name) : p.name}</span>
+                                                <span className="text-xs font-bold text-primary">{p.price} {dir === 'rtl' ? 'ج.م' : 'LE'}</span>
+                                            </span>
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        {selectedProductId && (() => {
+                            const sp = availableProducts.find(p => p._id === selectedProductId)
+                            if (!sp) return null
+                            const qty = parseInt(sellQuantity) || 1
+                            return (
+                                <div className="bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl p-4 space-y-2">
+                                    <div className="flex justify-between text-sm">
+                                        <span className="text-muted-foreground">{t("unitPrice")}:</span>
+                                        <span className="font-bold">{sp.price} {dir === 'rtl' ? 'ج.م' : 'LE'}</span>
+                                    </div>
+                                    <div className="flex justify-between text-sm">
+                                        <span className="text-muted-foreground">{t("stock")}:</span>
+                                        <span className="font-medium">{sp.stock === -1 ? t("unlimited") : sp.stock}</span>
+                                    </div>
+                                    <div className="border-t my-2" />
+                                    <div className="flex justify-between text-sm">
+                                        <span className="font-semibold">{t("totalAmount")}:</span>
+                                        <span className="text-lg font-bold text-emerald-600">{(sp.price * qty).toLocaleString()} {dir === 'rtl' ? 'ج.م' : 'LE'}</span>
+                                    </div>
+                                </div>
+                            )
+                        })()}
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="sell-qty">{t("quantity")}</Label>
+                                <Input
+                                    id="sell-qty"
+                                    type="number"
+                                    value={sellQuantity}
+                                    onChange={(e) => setSellQuantity(e.target.value)}
+                                    min={1}
+                                    className="text-lg font-bold"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label>{t("paymentMethod")}</Label>
+                                <Select value={sellPaymentMethod} onValueChange={setSellPaymentMethod}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="cash">{t("cashMethod")}</SelectItem>
+                                        <SelectItem value="bank_transfer">{t("bankTransferMethod")}</SelectItem>
+                                        <SelectItem value="mobile_wallet">{t("mobileWalletMethod")}</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label htmlFor="sell-notes">
+                                {t("notes")} <span className="text-muted-foreground font-normal">({t("optional")})</span>
+                            </Label>
+                            <Input
+                                id="sell-notes"
+                                value={sellNotes}
+                                onChange={(e) => setSellNotes(e.target.value)}
+                                placeholder="..."
+                            />
+                        </div>
+                    </div>
+
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button variant="ghost" onClick={() => setIsSellModalOpen(false)} disabled={isSelling}>
+                            {t("cancel")}
+                        </Button>
+                        <Button
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2 px-6"
+                            disabled={!selectedProductId || isSelling || parseInt(sellQuantity) < 1}
+                            onClick={handleSellProduct}
+                        >
+                            {isSelling ? (
+                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                                <>
+                                    <ShoppingCart className="w-4 h-4" />
+                                    {t("confirmSale")}
+                                </>
+                            )}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

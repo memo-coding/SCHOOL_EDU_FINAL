@@ -22,6 +22,7 @@ const nextConfig = {
   },
   experimental: {
     workerThreads: false,
+    middlewareClientMaxBodySize: '500mb',
   }
 };
 

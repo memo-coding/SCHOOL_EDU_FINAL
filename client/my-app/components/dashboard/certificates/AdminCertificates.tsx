@@ -143,6 +143,19 @@ export function AdminCertificates() {
         }
     }
 
+    const handleDelete = async (id: string) => {
+        if (!confirm("Are you sure you want to delete this certificate? This action cannot be undone.")) return
+        try {
+            const res = await api.delete(`/certificates/${id}`)
+            if (res.data.success) {
+                toast.success("Certificate deleted successfully")
+                fetchData()
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || "Failed to delete")
+        }
+    }
+
     const handleCreateManual = async (e: React.FormEvent) => {
         e.preventDefault()
         if (!formData.student_id || !formData.title) {
@@ -401,9 +414,25 @@ export function AdminCertificates() {
                                             <TableCell className="text-center text-sm text-muted-foreground">
                                                 {new Date(cert.createdAt).toLocaleDateString()}
                                             </TableCell>
-                                            <TableCell className="text-right">
-                                                <Button size="sm" onClick={() => handleIssue(cert._id)} className="gap-2 font-bold">
+                                            <TableCell className="text-right flex items-center justify-end gap-2 text-right">
+                                                <Dialog>
+                                                    <DialogTrigger asChild>
+                                                        <Button variant="ghost" size="icon" className="h-8 w-8 text-primary hover:text-primary/80 hover:bg-primary/10">
+                                                            <Eye className="h-4 w-4" />
+                                                        </Button>
+                                                    </DialogTrigger>
+                                                    <CertificateView certificate={cert as any} />
+                                                </Dialog>
+                                                <Button size="sm" onClick={() => handleIssue(cert._id)} className="gap-2 font-bold whitespace-nowrap">
                                                     <CheckCircle className="h-4 w-4" /> Issue Certificate
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-destructive hover:text-destructive/80 hover:bg-destructive/10"
+                                                    onClick={() => handleDelete(cert._id)}
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
                                                 </Button>
                                             </TableCell>
                                         </TableRow>
@@ -450,6 +479,14 @@ export function AdminCertificates() {
                                                     </DialogTrigger>
                                                     <CertificateView certificate={cert as any} />
                                                 </Dialog>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-destructive hover:text-destructive/80 hover:bg-destructive/10"
+                                                    onClick={() => handleDelete(cert._id)}
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
                                             </TableCell>
                                         </TableRow>
                                     ))}
@@ -459,6 +496,6 @@ export function AdminCertificates() {
                     )}
                 </TabsContent>
             </Tabs>
-        </div>
+        </div >
     )
 }

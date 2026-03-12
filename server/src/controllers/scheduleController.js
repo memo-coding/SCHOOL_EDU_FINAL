@@ -8,7 +8,7 @@ const { getIO } = require('../socket');
 const getSchedules = asyncHandler(async (req, res) => {
     const { class_id, day, teacher_id } = req.query;
     console.log('DEBUG: Backend getSchedules called', { class_id, day, teacher_id, user: req.user?._id });
-    const filter = {};
+    const filter = { org_id: req.org_id };
 
     if (class_id) filter.class_id = class_id;
     if (day) filter.day = day;
@@ -34,7 +34,7 @@ const getSchedules = asyncHandler(async (req, res) => {
 // @access  Protected (Student)
 const getMySchedule = asyncHandler(async (req, res) => {
     console.log('DEBUG: Backend getMySchedule called', { user: req.user?._id, role: req.user?.role });
-    const student = await Student.findOne({ user_id: req.user._id });
+    const student = await Student.findOne({ user_id: req.user._id, org_id: req.org_id });
 
     if (!student) {
         return res.status(200).json({
@@ -52,7 +52,7 @@ const getMySchedule = asyncHandler(async (req, res) => {
         });
     }
 
-    const schedules = await Schedule.find({ class_id: student.class_id })
+    const schedules = await Schedule.find({ class_id: student.class_id, org_id: req.org_id })
         .populate('subject_id', 'name code')
         .populate({
             path: 'teacher_id',
@@ -71,7 +71,7 @@ const getMySchedule = asyncHandler(async (req, res) => {
 // @route   POST /api/schedules
 // @access  Protected (Admin/Supervisor)
 const createScheduleEntry = asyncHandler(async (req, res) => {
-    const schedule = await Schedule.create(req.body);
+    const schedule = await Schedule.create({ ...req.body, org_id: req.org_id });
 
     // Emit socket event to the class room
     const io = getIO();
@@ -95,7 +95,7 @@ const createScheduleEntry = asyncHandler(async (req, res) => {
 // @route   PUT /api/schedules/:id
 // @access  Protected (Admin/Supervisor)
 const updateScheduleEntry = asyncHandler(async (req, res) => {
-    let schedule = await Schedule.findById(req.params.id);
+    let schedule = await Schedule.findOne({ _id: req.params.id, org_id: req.org_id });
 
     if (!schedule) {
         return res.status(404).json({
@@ -104,7 +104,7 @@ const updateScheduleEntry = asyncHandler(async (req, res) => {
         });
     }
 
-    schedule = await Schedule.findByIdAndUpdate(req.params.id, req.body, {
+    schedule = await Schedule.findOneAndUpdate({ _id: req.params.id, org_id: req.org_id }, req.body, {
         new: true,
         runValidators: true
     });
@@ -131,7 +131,7 @@ const updateScheduleEntry = asyncHandler(async (req, res) => {
 // @route   DELETE /api/schedules/:id
 // @access  Protected (Admin/Supervisor)
 const deleteScheduleEntry = asyncHandler(async (req, res) => {
-    const schedule = await Schedule.findById(req.params.id);
+    const schedule = await Schedule.findOne({ _id: req.params.id, org_id: req.org_id });
 
     if (!schedule) {
         return res.status(404).json({
@@ -153,7 +153,7 @@ const deleteScheduleEntry = asyncHandler(async (req, res) => {
     }
 
     // Update last_schedule_update in Class model
-    await Class.findByIdAndUpdate(classId, { last_schedule_update: Date.now() });
+    await Class.findOneAndUpdate({ _id: classId, org_id: req.org_id }, { last_schedule_update: Date.now() });
 
     res.status(200).json({
         success: true,
@@ -165,7 +165,7 @@ const deleteScheduleEntry = asyncHandler(async (req, res) => {
 // @route   POST /api/schedules/mark-viewed
 // @access  Protected
 const markScheduleViewed = asyncHandler(async (req, res) => {
-    await User.findByIdAndUpdate(req.user._id, { last_schedule_viewed: Date.now() });
+    await User.findOneAndUpdate({ _id: req.user._id, org_id: req.org_id }, { last_schedule_viewed: Date.now() });
 
     res.status(200).json({
         success: true,

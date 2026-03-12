@@ -99,10 +99,29 @@ const createPaymentIntent = asyncHandler(async (req, res) => {
         throw new AppError('Invalid payment method for Paymob', 400);
     }
 
-    const fee = await Fee.findById(feeId).populate('student_id');
+    const fee = await Fee.findOne({ _id: feeId, org_id: req.org_id }).populate('student_id');
     if (!fee) throw new AppError('Fee not found', 404);
 
-    const amountCents = fee.amount * 100;
+    // PRE-PAYMENT VALIDATION: Check if fee is already paid or cancelled
+    if (fee.status === 'paid' || fee.status === 'cancelled') {
+        throw new AppError(`Cannot pay for a fee that is already ${fee.status}`, 400);
+    }
+
+    // IDEMPOTENCY: Check if there's an active intent within the last 5 minutes to prevent double clicks
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+    if (fee.paymob_order_id && fee.updatedAt > fiveMinutesAgo) {
+        // Return existing order info if it's fresh
+        return res.status(200).json({
+            success: true,
+            message: 'Reusing existing payment session',
+            data: {
+                orderId: fee.paymob_order_id,
+                // Client will retry to get the payment URL or we can cache it
+            }
+        });
+    }
+
+    const amountCents = Math.round(fee.amount * 100);
 
     // 1. Get Auth Token
     const token = await getAuthToken();
@@ -131,11 +150,8 @@ const createPaymentIntent = asyncHandler(async (req, res) => {
     let paymentUrl = '';
     if (method === 'card') {
         paymentUrl = `https://egypt.paymob.com/api/acceptance/iframes/${PAYMOB_IFRAME_ID}?payment_token=${paymentKey}`;
-    } else if (method === 'vodafone_cash') {
-        // Redirection for wallet
-        paymentUrl = `https://egypt.paymob.com/api/acceptance/payments/pay?payment_token=${paymentKey}`;
-    } else if (method === 'fawry') {
-        // Redirection for fawry reference
+    } else {
+        // Redirection for wallet (Vodafone Cash) and fawry reference
         paymentUrl = `https://egypt.paymob.com/api/acceptance/payments/pay?payment_token=${paymentKey}`;
     }
 
@@ -151,34 +167,48 @@ const createPaymentIntent = asyncHandler(async (req, res) => {
 
 // @desc    Handle Paymob Webhook
 // @route   POST /api/payments/paymob/webhook
-// @access  Public
+// @access  Public (Secured by HMAC)
 const handleWebhook = asyncHandler(async (req, res) => {
     const { obj } = req.body;
-    const hmac = req.query.hmac;
 
-    // HMAC verification logic normally goes here using obj fields
-    // For now, we trust the source if it matches our structure
+    // HMAC verification is now handled by middleware verifyPaymobHMAC
 
     if (obj && obj.success === true) {
         const orderId = obj.order.id;
         const transactionId = obj.id;
         const amount = obj.amount_cents / 100;
 
-        const fee = await Fee.findOne({ paymob_order_id: orderId });
+        const fee = await Fee.findOne({ paymob_order_id: orderId, org_id: obj.merchant_order_id.split('-')[1] }); // Or just use the orderId, but best if we can verify org
         if (fee) {
             // Check if this payment was already recorded
             const alreadyRecorded = fee.payments.some(p => p.transaction_id === transactionId.toString());
 
             if (!alreadyRecorded) {
-                fee.addPayment({
-                    amount: amount,
-                    payment_date: new Date(),
-                    payment_method: 'online', // Or more specific if needed
-                    transaction_id: transactionId.toString(),
-                    notes: `Paymob Transaction: ${obj.payment_key_claims?.integration_id || 'Online'}`
-                });
-                await fee.save();
-                console.log(`[Paymob Webhook] Payment recorded for Fee ${fee._id}, Order ${orderId}`);
+                // Prevent duplicate processing if multiple webhooks arrive almost simultaneously
+                // We use findOneAndUpdate with condition for ultimate safety
+                const updatedFee = await Fee.findOneAndUpdate(
+                    {
+                        _id: fee._id,
+                        'payments.transaction_id': { $ne: transactionId.toString() }
+                    },
+                    {
+                        $push: {
+                            payments: {
+                                amount: amount,
+                                payment_date: new Date(),
+                                payment_method: 'online',
+                                transaction_id: transactionId.toString(),
+                                notes: `Paymob Transaction: ${obj.payment_key_claims?.integration_id || 'Online'}`
+                            }
+                        }
+                    },
+                    { new: true }
+                );
+
+                if (updatedFee) {
+                    await updatedFee.save(); // Triggers status recalculation if needed
+                    console.log(`[Paymob Webhook] Payment recorded for Fee ${fee._id}, Transaction ${transactionId}`);
+                }
             }
         }
     }

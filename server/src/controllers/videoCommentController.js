@@ -11,6 +11,7 @@ const getComments = asyncHandler(async (req, res) => {
     const isTeacher = [ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(req.user.role);
 
     const comments = await VideoComment.getCommentsForMaterial(materialId, {
+        org_id: req.org_id,
         includeAll: isTeacher, // Teachers see pending/rejected comments
         limit: 100
     });
@@ -29,7 +30,7 @@ const createComment = asyncHandler(async (req, res) => {
     const { content, parent_id } = req.body;
 
     // Verify course exists
-    const course = await Course.findById(courseId);
+    const course = await Course.findOne({ _id: courseId, org_id: req.org_id });
     if (!course) throw new AppError('Course not found', 404);
 
     // Verify material exists in course
@@ -43,13 +44,14 @@ const createComment = asyncHandler(async (req, res) => {
     const comment = await VideoComment.create({
         material_id: materialId,
         course_id: courseId,
+        org_id: req.org_id,
         user_id: req.user._id,
         content,
         parent_id: parent_id || null,
         status
     });
 
-    const populatedComment = await VideoComment.findById(comment._id)
+    const populatedComment = await VideoComment.findOne({ _id: comment._id, org_id: req.org_id })
         .populate('user_id', 'personal_info role');
 
     res.status(201).json({
@@ -63,7 +65,7 @@ const createComment = asyncHandler(async (req, res) => {
 // @route   DELETE /api/comments/:id
 // @access  Private
 const deleteComment = asyncHandler(async (req, res) => {
-    const comment = await VideoComment.findById(req.params.id);
+    const comment = await VideoComment.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!comment) throw new AppError('Comment not found', 404);
 
     const isOwner = comment.user_id.toString() === req.user._id.toString();
@@ -83,6 +85,44 @@ const deleteComment = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Update a comment
+// @route   PUT /api/comments/:id
+// @access  Private
+const updateComment = asyncHandler(async (req, res) => {
+    const { content } = req.body;
+
+    if (!content || !content.trim()) {
+        throw new AppError('Comment content is required', 400);
+    }
+
+    const comment = await VideoComment.findOne({ _id: req.params.id, org_id: req.org_id });
+    if (!comment) throw new AppError('Comment not found', 404);
+
+    const isOwner = comment.user_id.toString() === req.user._id.toString();
+
+    if (!isOwner) {
+        throw new AppError('Not authorized to edit this comment', 403);
+    }
+
+    // Update content
+    comment.content = content.trim();
+
+    // If the comment was rejected/approved it might need re-moderation,
+    // but to keep it simple we can just set it back to pending if they are a student
+    const isTeacher = [ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(req.user.role);
+    if (!isTeacher) {
+        comment.status = 'pending';
+    }
+
+    await comment.save();
+
+    res.status(200).json({
+        success: true,
+        message: 'Comment updated',
+        data: comment
+    });
+});
+
 // @desc    Moderate a comment (Approve/Reject)
 // @route   PUT /api/comments/:id/moderate
 // @access  Teacher
@@ -93,7 +133,7 @@ const moderateComment = asyncHandler(async (req, res) => {
         throw new AppError('Invalid status', 400);
     }
 
-    const comment = await VideoComment.findById(req.params.id);
+    const comment = await VideoComment.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!comment) throw new AppError('Comment not found', 404);
 
     comment.status = status;
@@ -116,7 +156,7 @@ const moderateComment = asyncHandler(async (req, res) => {
 // @route   PUT /api/comments/:id/pin
 // @access  Teacher
 const pinComment = asyncHandler(async (req, res) => {
-    const comment = await VideoComment.findById(req.params.id);
+    const comment = await VideoComment.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!comment) throw new AppError('Comment not found', 404);
 
     // Only teachers can pin, and only top-level comments
@@ -139,5 +179,6 @@ module.exports = {
     createComment,
     deleteComment,
     moderateComment,
-    pinComment
+    pinComment,
+    updateComment
 };

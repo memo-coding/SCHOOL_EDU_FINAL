@@ -7,6 +7,12 @@ const staffSchema = new mongoose.Schema({
         required: [true, 'User reference is required'],
         unique: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     staff_code: {
         type: String,
         required: [true, 'Staff code is required'],

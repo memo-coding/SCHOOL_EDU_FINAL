@@ -17,6 +17,13 @@ import { useAppSelector } from "@/store/hooks"
 import api from "@/lib/axios"
 import { toast } from "sonner"
 
+interface QuizQuestion {
+    text: string
+    options: string[]
+    correctOption: number
+    points: number
+}
+
 interface HomeworkFormProps {
     open: boolean
     onOpenChange: (open: boolean) => void
@@ -55,7 +62,7 @@ export function HomeworkForm({
     const [latePenalty, setLatePenalty] = useState(homework?.late_penalty_percent || 0)
     const [files, setFiles] = useState<File[]>([])
     const [type, setType] = useState<'assignment' | 'quiz'>(homework?.type || 'assignment')
-    const [quizQuestions, setQuizQuestions] = useState<any[]>(homework?.quiz_questions || [
+    const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>(homework?.quiz_questions || [
         { text: "", options: ["", ""], correctOption: 0, points: 1 }
     ])
 
@@ -276,7 +283,7 @@ export function HomeworkForm({
                                 </Button>
                             </div>
 
-                            {quizQuestions.map((q, qIndex) => (
+                            {quizQuestions.map((q: QuizQuestion, qIndex: number) => (
                                 <div key={qIndex} className="p-4 border rounded-lg space-y-4 bg-muted/20 relative">
                                     <Button
                                         type="button"

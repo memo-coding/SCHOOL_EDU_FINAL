@@ -56,8 +56,12 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'teacher', 'student'],
+    enum: ['system_owner', 'super_admin', 'admin', 'teacher', 'student'],
     default: 'student'
+  },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization'
   },
   personal_info: {
     type: personalInfoSchema,
@@ -77,13 +81,23 @@ const userSchema = new mongoose.Schema({
   resetPasswordToken: String,
   resetPasswordExpire: Date
 }, {
-  timestamps: true
+  timestamps: true,
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
 });
 
 userSchema.index({ role: 1 });
 userSchema.index({ is_active: 1 });
 userSchema.index({ 'personal_info.first_name': 1 });
+userSchema.index({ 'personal_info.first_name': 1 });
 userSchema.index({ 'personal_info.last_name': 1 });
+
+userSchema.virtual('teacher_profile', {
+  ref: 'Teacher',
+  localField: '_id',
+  foreignField: 'user_id',
+  justOne: true
+});
 
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) {

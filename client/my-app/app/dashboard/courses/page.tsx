@@ -4,19 +4,23 @@ import { useState, useEffect, useCallback, useMemo, memo } from "react"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import { fetchCourses } from "@/store/slices/courseSlice"
 import api from "@/lib/axios"
-import { Plus, BookOpen, GraduationCap, Calendar, X, Search } from "lucide-react"
+import { Plus, BookOpen, GraduationCap, Calendar, X, Search, Lock, Unlock, MoreVertical, Edit, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { FilterMenu } from "@/components/shared"
 import Link from "next/link"
 import { format } from "date-fns"
 import { toast } from "sonner"
 import { LoadingSpinner, EmptyState } from "@/components/shared"
+import { cn } from "@/lib/utils"
 import { useLanguage } from "../../../context/LanguageContext"
 
 // Re-use types from common if possible, or keep local if specific
@@ -44,7 +48,11 @@ interface Course {
             }
         }
     }
+    is_free: boolean
+    price: number
+    has_access?: boolean
     createdAt: string
+    thumbnail?: string
 }
 
 interface ClassSubject {
@@ -59,11 +67,36 @@ interface ClassSubject {
     academic_year: string;
 }
 
-const CourseCard = memo(function CourseCard({ course }: { course: Course }) {
+const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onDelete, canManage }: {
+    course: Course;
+    t: (key: any) => string;
+    dir: string;
+    token: string | null;
+    onEdit: (course: Course) => void;
+    onDelete: (course: Course) => void;
+    canManage: boolean;
+}) {
     return (
         <Link href={`/dashboard/courses/${course._id}`}>
-            <Card className="h-full hover:shadow-xl hover:scale-[1.02] transition-all duration-300 cursor-pointer overflow-hidden border-border/50 group">
-                <div className="h-2 bg-gradient-to-r from-primary via-blue-500 to-purple-500" />
+            <Card className={cn(
+                "h-full hover:shadow-xl hover:scale-[1.02] transition-all duration-300 overflow-hidden border-border/50 group relative",
+                !course.is_free && course.has_access === false && "opacity-75"
+            )}>
+                <div className={cn(
+                    "h-2 bg-gradient-to-r",
+                    course.is_free
+                        ? "from-green-500 via-emerald-500 to-teal-500"
+                        : "from-primary via-blue-500 to-purple-500"
+                )} />
+                {course.thumbnail && (
+                    <div className="aspect-video w-full overflow-hidden">
+                        <img
+                            src={`/api/download/view/${course.thumbnail.replace(/^\/?uploads\//, '')}${token ? `?token=${encodeURIComponent(token)}` : ''}`}
+                            alt={course.title}
+                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        />
+                    </div>
+                )}
                 <CardHeader>
                     <div className="flex justify-between items-start mb-2">
                         <div className="flex flex-col gap-1">
@@ -76,10 +109,62 @@ const CourseCard = memo(function CourseCard({ course }: { course: Course }) {
                                 </span>
                             )}
                         </div>
-                        <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
-                            <Calendar className="w-3 h-3" />
-                            {format(new Date(course.createdAt), 'MMM d, yyyy')}
-                        </span>
+                        <div className="flex flex-col items-end gap-1">
+                            {canManage && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-8 w-8 -mt-1 -mr-1"
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                            }}
+                                        >
+                                            <MoreVertical className="h-4 w-4" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                                        <DropdownMenuItem onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            onEdit(course);
+                                        }}>
+                                            <Edit className="h-4 w-4 mr-2" />
+                                            {t('edit') || 'Edit'}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                onDelete(course);
+                                            }}
+                                            className="text-destructive focus:text-destructive"
+                                        >
+                                            <Trash2 className="h-4 w-4 mr-2" />
+                                            {t('delete') || 'Delete'}
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+                            {course.is_free ? (
+                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-500/10 text-green-600 border border-green-500/20 flex items-center gap-1">
+                                    <Unlock className="w-3 h-3" />
+                                    {t('freeCourse')}
+                                </span>
+                            ) : (
+                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center gap-1">
+                                    <Lock className="w-3 h-3" />
+                                    {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
+                                </span>
+                            )}
+                            <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
+                                <Calendar className="w-3 h-3" />
+                                {format(new Date(course.createdAt), 'MMM d, yyyy')}
+                            </span>
+                        </div>
                     </div>
                     <CardTitle className="line-clamp-2 group-hover:text-primary transition-colors">{course.title}</CardTitle>
                     <CardDescription className="line-clamp-2">{course.description}</CardDescription>
@@ -94,6 +179,12 @@ const CourseCard = memo(function CourseCard({ course }: { course: Course }) {
                             <span>Led by: {course.teacher_id.user_id.personal_info.first_name} {course.teacher_id.user_id.personal_info.last_name}</span>
                         </div>
                     )}
+                    {!course.is_free && course.has_access === false && (
+                        <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-2">
+                            <Lock className="w-3.5 h-3.5" />
+                            {t('requiresPayment')}
+                        </div>
+                    )}
                 </CardContent>
             </Card>
         </Link>
@@ -104,7 +195,7 @@ const CourseCard = memo(function CourseCard({ course }: { course: Course }) {
 export default function CoursesPage() {
     const { t, language } = useLanguage()
     const dispatch = useAppDispatch()
-    const { user } = useAppSelector((state) => state.auth)
+    const { user, teacher, token } = useAppSelector((state) => state.auth)
     const { list: courses, loading: isLoading, error: reduxError } = useAppSelector((state) => state.courses)
     const [isCreateOpen, setIsCreateOpen] = useState(false)
     const [classSubjects, setClassSubjects] = useState<ClassSubject[]>([])
@@ -121,6 +212,17 @@ export default function CoursesPage() {
     const [selectedClassSubject, setSelectedClassSubject] = useState("")
     const [title, setTitle] = useState("")
     const [description, setDescription] = useState("")
+    const [isFree, setIsFree] = useState(true)
+    const [coursePrice, setCoursePrice] = useState("")
+    const [thumbnailFile, setThumbnailFile] = useState<File | null>(null)
+
+    // Edit/Delete State
+    const [isEditOpen, setIsEditOpen] = useState(false)
+    const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+    const [courseToEdit, setCourseToEdit] = useState<Course | null>(null)
+    const [courseToDelete, setCourseToDelete] = useState<Course | null>(null)
+    const [isUpdating, setIsUpdating] = useState(false)
+    const [isDeleting, setIsDeleting] = useState(false)
 
     const filteredCourses = useMemo(() => {
         return courses.filter(course => {
@@ -183,7 +285,8 @@ export default function CoursesPage() {
         try {
             let url = '/class-subjects'
             if (user?.role === 'teacher') {
-                url = `/class-subjects?teacher_id=${user._id}`
+                const teacherId = teacher?._id || user._id;
+                url = `/class-subjects?teacher_id=${teacherId}`
             }
             const res = await api.get(url)
             if (res.data.success) {
@@ -195,14 +298,20 @@ export default function CoursesPage() {
         } finally {
             setIsSubjectsLoading(false)
         }
-    }, [user])
+    }, [user, teacher])
 
     const handleCreate = useCallback(async () => {
         try {
-            const res = await api.post('/courses', {
-                class_subject_id: selectedClassSubject,
-                title,
-                description
+            const formData = new FormData();
+            formData.append('class_subject_id', selectedClassSubject);
+            formData.append('title', title);
+            formData.append('description', description);
+            formData.append('is_free', String(isFree));
+            formData.append('price', String(isFree ? 0 : parseFloat(coursePrice) || 0));
+            if (thumbnailFile) formData.append('thumbnail', thumbnailFile);
+
+            const res = await api.post('/courses', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
             })
             if (res.data.success) {
                 toast.success("Course created successfully")
@@ -212,11 +321,74 @@ export default function CoursesPage() {
                 setTitle("")
                 setDescription("")
                 setSelectedClassSubject("")
+                setIsFree(true)
+                setCoursePrice("")
+                setThumbnailFile(null)
             }
         } catch (error) {
             toast.error("Failed to create course")
         }
-    }, [selectedClassSubject, title, description, fetchCoursesData])
+    }, [selectedClassSubject, title, description, isFree, coursePrice, thumbnailFile, fetchCoursesData])
+
+    const handleEdit = useCallback((course: Course) => {
+        setCourseToEdit(course)
+        setTitle(course.title)
+        setDescription(course.description)
+        setIsFree(course.is_free)
+        setCoursePrice(String(course.price))
+        setThumbnailFile(null) // Only update if new one selected
+        setIsEditOpen(true)
+    }, [])
+
+    const handleUpdate = useCallback(async () => {
+        if (!courseToEdit) return
+        try {
+            setIsUpdating(true)
+            const formData = new FormData();
+            formData.append('title', title);
+            formData.append('description', description);
+            formData.append('is_free', String(isFree));
+            formData.append('price', String(isFree ? 0 : parseFloat(coursePrice) || 0));
+            if (thumbnailFile) formData.append('thumbnail', thumbnailFile);
+
+            const res = await api.put(`/courses/${courseToEdit._id}`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            })
+            if (res.data.success) {
+                toast.success("Course updated successfully")
+                setIsEditOpen(false)
+                fetchCoursesData()
+                setCourseToEdit(null)
+            }
+        } catch (error) {
+            toast.error("Failed to update course")
+        } finally {
+            setIsUpdating(false)
+        }
+    }, [courseToEdit, title, description, isFree, coursePrice, thumbnailFile, fetchCoursesData])
+
+    const handleDelete = useCallback((course: Course) => {
+        setCourseToDelete(course)
+        setIsDeleteOpen(true)
+    }, [])
+
+    const confirmDelete = useCallback(async () => {
+        if (!courseToDelete) return
+        try {
+            setIsDeleting(true)
+            const res = await api.delete(`/courses/${courseToDelete._id}`)
+            if (res.data.success) {
+                toast.success("Course deleted successfully")
+                setIsDeleteOpen(false)
+                fetchCoursesData()
+                setCourseToDelete(null)
+            }
+        } catch (error) {
+            toast.error("Failed to delete course")
+        } finally {
+            setIsDeleting(false)
+        }
+    }, [courseToDelete, fetchCoursesData])
 
     const isTeacher = useMemo(() =>
         user?.role === 'teacher' || user?.role === 'super_admin' || user?.role === 'admin'
@@ -258,11 +430,47 @@ export default function CoursesPage() {
                                 </div>
                                 <div className="space-y-2">
                                     <Label>Course Title</Label>
-                                    <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Advanced Mathematics Term 1" />
+                                    <Input value={title || ""} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Advanced Mathematics Term 1" />
                                 </div>
                                 <div className="space-y-2">
                                     <Label>Description</Label>
-                                    <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Course objectives..." />
+                                    <Textarea value={description || ""} onChange={(e) => setDescription(e.target.value)} placeholder="Course objectives..." />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Cover Image (Optional)</Label>
+                                    <Input type="file" accept="image/*" onChange={(e) => setThumbnailFile(e.target.files?.[0] || null)} />
+                                </div>
+                                <div className="space-y-3 border rounded-lg p-4 bg-muted/20">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <Label className="text-sm font-semibold">{t('coursePricing')}</Label>
+                                            <p className="text-xs text-muted-foreground mt-0.5">
+                                                {isFree ? t('freeAccess') : t('requiresPayment')}
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <span className={cn("text-xs font-medium", isFree ? "text-green-600" : "text-muted-foreground")}>{t('freeCourse')}</span>
+                                            <Switch
+                                                checked={!isFree}
+                                                onCheckedChange={(checked) => setIsFree(!checked)}
+                                            />
+                                            <span className={cn("text-xs font-medium", !isFree ? "text-amber-600" : "text-muted-foreground")}>{t('paidCourse')}</span>
+                                        </div>
+                                    </div>
+                                    {!isFree && (
+                                        <div className="space-y-2">
+                                            <Label htmlFor="course-price">{t('coursePrice')} (LE)</Label>
+                                            <Input
+                                                id="course-price"
+                                                type="number"
+                                                value={coursePrice || ""}
+                                                onChange={(e) => setCoursePrice(e.target.value)}
+                                                placeholder="e.g. 500"
+                                                min={0}
+                                                className="text-lg font-bold"
+                                            />
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                             <DialogFooter>
@@ -344,11 +552,112 @@ export default function CoursesPage() {
                 />
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {filteredCourses.map((course) => (
-                        <CourseCard key={course._id} course={course} />
-                    ))}
+                    {filteredCourses.map((course) => {
+                        const isOwner = course.teacher_id?.user_id?._id === user?._id || course.teacher_id?.toString() === user?._id; // Simple check, might need teacher record lookup
+                        const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
+                        return (
+                            <CourseCard
+                                key={course._id}
+                                course={course}
+                                t={t}
+                                dir={language === 'ar' ? 'rtl' : 'ltr'}
+                                token={token}
+                                onEdit={handleEdit}
+                                onDelete={handleDelete}
+                                canManage={isAdmin || isOwner}
+                            />
+                        )
+                    })}
                 </div>
             )}
+
+            {/* Edit Course Dialog */}
+            <Dialog open={isEditOpen} onOpenChange={(open) => {
+                setIsEditOpen(open)
+                if (!open) setCourseToEdit(null)
+            }}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{t('editCourse') || 'Edit Course'}</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        <div className="space-y-2">
+                            <Label>{t('courseTitle')}</Label>
+                            <Input value={title || ""} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Advanced Mathematics" />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>{t('description')}</Label>
+                            <Textarea value={description || ""} onChange={(e) => setDescription(e.target.value)} placeholder="Course objectives..." />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>{t('coverImage')} ({t('optional')})</Label>
+                            <Input type="file" accept="image/*" onChange={(e) => setThumbnailFile(e.target.files?.[0] || null)} />
+                            {courseToEdit?.thumbnail && !thumbnailFile && (
+                                <p className="text-xs text-muted-foreground mt-1">Current: {courseToEdit.thumbnail.split('/').pop()}</p>
+                            )}
+                        </div>
+                        <div className="space-y-3 border rounded-lg p-4 bg-muted/20">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <Label className="text-sm font-semibold">{t('coursePricing')}</Label>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <span className={cn("text-xs font-medium", isFree ? "text-green-600" : "text-muted-foreground")}>{t('freeCourse')}</span>
+                                    <Switch
+                                        checked={!isFree}
+                                        onCheckedChange={(checked) => setIsFree(!checked)}
+                                    />
+                                    <span className={cn("text-xs font-medium", !isFree ? "text-amber-600" : "text-muted-foreground")}>{t('paidCourse')}</span>
+                                </div>
+                            </div>
+                            {!isFree && (
+                                <div className="space-y-2">
+                                    <Label htmlFor="edit-course-price">{t('coursePrice')} (LE)</Label>
+                                    <Input
+                                        id="edit-course-price"
+                                        type="number"
+                                        value={coursePrice || ""}
+                                        onChange={(e) => setCoursePrice(e.target.value)}
+                                        placeholder="e.g. 500"
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsEditOpen(false)} disabled={isUpdating}>
+                            {t('cancel')}
+                        </Button>
+                        <Button onClick={handleUpdate} disabled={isUpdating} className="gap-2">
+                            {isUpdating ? <LoadingSpinner className="w-4 h-4" /> : null}
+                            {t('saveChanges') || 'Save Changes'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Delete Confirmation Alert */}
+            <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('areYouSure')}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {t('deleteCourseWarning') || "This action cannot be undone. This will permanently delete the course and all its contents."}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={isDeleting}>{t('cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={(e) => { e.preventDefault(); confirmDelete(); }}
+                            disabled={isDeleting}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                            {isDeleting ? <LoadingSpinner className="w-4 h-4 mr-2" /> : null}
+                            {t('delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     )
 }

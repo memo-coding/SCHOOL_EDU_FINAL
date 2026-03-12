@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Cairo } from "next/font/google";
+import { Inter, Cairo, Cinzel, Great_Vibes, Montserrat, Playfair_Display } from "next/font/google";
 import "./globals.css";
 
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -18,6 +18,27 @@ const cairoFont = Cairo({
   subsets: ["latin", "arabic"],
 });
 
+const cinzel = Cinzel({
+  variable: "--font-cinzel",
+  subsets: ["latin"],
+});
+
+const greatVibes = Great_Vibes({
+  variable: "--font-signature",
+  weight: "400",
+  subsets: ["latin"],
+});
+
+const montserrat = Montserrat({
+  variable: "--font-montserrat",
+  subsets: ["latin"],
+});
+
+const playfair = Playfair_Display({
+  variable: "--font-playfair",
+  subsets: ["latin"],
+});
+
 export const metadata: Metadata = {
   title: "SchoolManager | Advanced Educational Management System",
   description: "A professional and comprehensive school management system for tracking students, teachers, classes, and financial records with ease.",
@@ -33,7 +54,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${inter.variable} ${cairoFont.variable} antialiased`}
+        className={`${inter.variable} ${cairoFont.variable} ${cinzel.variable} ${greatVibes.variable} ${montserrat.variable} ${playfair.variable} antialiased`}
       >
         <ReduxProvider>
           <ThemeProvider>

@@ -10,6 +10,7 @@ exports.getMyNotifications = asyncHandler(async (req, res, next) => {
     // Fetch individual notifications for this user OR global notifications (recipient = null)
     // For global notifications, we need to check if the user is in the 'read_by' array
     const notifications = await Notification.find({
+        org_id: req.org_id,
         $or: [
             { recipient: userId },
             { recipient: null }
@@ -53,6 +54,7 @@ exports.sendNotification = asyncHandler(async (req, res, next) => {
     const notification = await Notification.create({
         recipient: recipient === 'all' ? null : recipient,
         sender: req.user.id,
+        org_id: req.org_id,
         titleEn,
         titleAr,
         messageEn,
@@ -70,7 +72,7 @@ exports.sendNotification = asyncHandler(async (req, res, next) => {
 // @route   PATCH /api/notifications/:id/read
 // @access  Private
 exports.markAsRead = asyncHandler(async (req, res, next) => {
-    const notification = await Notification.findById(req.params.id);
+    const notification = await Notification.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!notification) {
         return res.status(404).json({ success: false, message: 'Notification not found' });
     }
@@ -100,7 +102,7 @@ exports.markAsRead = asyncHandler(async (req, res, next) => {
 // @route   DELETE /api/notifications/:id
 // @access  Private
 exports.deleteNotification = asyncHandler(async (req, res, next) => {
-    const notification = await Notification.findById(req.params.id);
+    const notification = await Notification.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!notification) {
         return res.status(404).json({ success: false, message: 'Notification not found' });
     }
@@ -113,7 +115,7 @@ exports.deleteNotification = asyncHandler(async (req, res, next) => {
         return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 
-    await Notification.findByIdAndDelete(req.params.id);
+    await Notification.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
     res.status(200).json({
         success: true,

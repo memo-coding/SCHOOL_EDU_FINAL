@@ -27,6 +27,12 @@ const homeworkSubmissionSchema = new mongoose.Schema({
         ref: 'Homework',
         required: [true, 'Homework reference is required']
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     student_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Student',
@@ -85,7 +91,7 @@ homeworkSubmissionSchema.virtual('is_late').get(function () {
 });
 
 // Pre-save hook to detect late submissions
-homeworkSubmissionSchema.pre('save', async function (next) {
+homeworkSubmissionSchema.pre('save', async function () {
     if (this.isNew) {
         const Homework = mongoose.model('Homework');
         const homework = await Homework.findById(this.homework_id);
@@ -93,7 +99,6 @@ homeworkSubmissionSchema.pre('save', async function (next) {
             this.status = 'late';
         }
     }
-    next();
 });
 
 // Static method to delete old submission files (>3 months)

@@ -6,6 +6,12 @@ const messageSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     recipient: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
@@ -15,8 +21,17 @@ const messageSchema = new mongoose.Schema({
         type: String,
         trim: true,
         required: function () {
-            return !this.attachments || this.attachments.length === 0;
+            // Content is only required if there are no attachments and the message isn't deleted
+            return (!this.attachments || this.attachments.length === 0) && !this.isDeleted;
         }
+    },
+    isEdited: {
+        type: Boolean,
+        default: false
+    },
+    isDeleted: {
+        type: Boolean,
+        default: false
     },
     attachments: [{
         url: String,

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, memo } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Plus, File, Video, Link as LinkIcon, Trash, Users, Download, GraduationCap } from "lucide-react"
+import { Plus, File, Video, Link as LinkIcon, Trash, Users, Download, GraduationCap, Edit, Pencil } from "lucide-react"
 import api from "@/lib/axios"
 import { toast } from "sonner"
 import { useAppSelector } from "@/store/hooks"
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { LoadingSpinner, EmptyState, FilterMenu } from "@/components/shared"
 import { Search, X } from "lucide-react"
@@ -19,11 +20,13 @@ const MaterialCard = memo(({
     material,
     isAuthorized,
     onDelete,
+    onEdit,
     token
 }: {
     material: any,
     isAuthorized: boolean,
     onDelete: (id: string) => void,
+    onEdit: (material: any) => void,
     token: string | null
 }) => {
     return (
@@ -49,9 +52,14 @@ const MaterialCard = memo(({
                             </div>
                         </div>
                         {isAuthorized && (
-                            <Button variant="ghost" size="icon" onClick={() => onDelete(material._id)} className="text-destructive hover:bg-destructive/10 h-9 w-9 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Trash className="w-4 h-4" />
-                            </Button>
+                            <div className="flex gap-1">
+                                <Button variant="ghost" size="icon" onClick={() => onEdit(material)} className="text-primary hover:bg-primary/10 h-9 w-9 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <Edit className="w-4 h-4" />
+                                </Button>
+                                <Button variant="ghost" size="icon" onClick={() => onDelete(material._id)} className="text-destructive hover:bg-destructive/10 h-9 w-9 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <Trash className="w-4 h-4" />
+                                </Button>
+                            </div>
                         )}
                     </div>
                     <p className="text-sm text-muted-foreground line-clamp-2 h-10 mb-4 font-medium">
@@ -142,8 +150,21 @@ export default function UploadsPage() {
     const [filterType, setFilterType] = useState<string>("")
     const [search, setSearch] = useState("")
 
+    // Edit state
+    const [editOpen, setEditOpen] = useState(false)
+    const [editingItem, setEditingItem] = useState<any>(null)
+    const [editTitle, setEditTitle] = useState("")
+    const [editType, setEditType] = useState<"file" | "video" | "link">("file")
+    const [editDescription, setEditDescription] = useState("")
+    const [editGrade, setEditGrade] = useState<string>("1")
+    const [editClassId, setEditClassId] = useState<string>("none")
+    const [editSubjectId, setEditSubjectId] = useState<string>("none")
+    const [editAllowDownload, setEditAllowDownload] = useState(true)
+    const [editFile, setEditFile] = useState<File | null>(null)
+    const [isEditing, setIsEditing] = useState(false)
+
     const isAuthorized = useMemo(() =>
-        user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'super_admin'
+        user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'system_owner'
         , [user?.role])
 
     const availableGrades = useMemo(() =>
@@ -285,6 +306,49 @@ export default function UploadsPage() {
             toast.error("Failed to delete")
         }
     }, [itemToDelete, fetchMaterials])
+
+    const handleEditClick = useCallback((material: any) => {
+        setEditingItem(material)
+        setEditTitle(material.title || "")
+        setEditType(material.type || "file")
+        setEditDescription(material.description || "")
+        setEditGrade(material.grade?.toString() || "1")
+        setEditClassId(material.class_id?._id || "none")
+        setEditSubjectId(material.subject_id?._id || "none")
+        setEditAllowDownload(material.allow_download !== false)
+        setEditFile(null)
+        setEditOpen(true)
+    }, [])
+
+    const handleUpdate = useCallback(async () => {
+        if (!editTitle) return toast.error("Title is required")
+
+        const formData = new FormData()
+        formData.append('title', editTitle)
+        formData.append('type', editType)
+        formData.append('description', editDescription)
+        formData.append('grade', editGrade)
+        if (editClassId !== "none") formData.append('class_id', editClassId)
+        if (editSubjectId !== "none") formData.append('subject_id', editSubjectId)
+        if (editFile) formData.append('file', editFile)
+        formData.append('allow_download', editAllowDownload.toString())
+
+        try {
+            setIsEditing(true)
+            const res = await api.put(`/materials/${editingItem._id}`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            })
+            if (res.data.success) {
+                toast.success("Material updated successfully")
+                setEditOpen(false)
+                fetchMaterials()
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || "Failed to update material")
+        } finally {
+            setIsEditing(false)
+        }
+    }, [editTitle, editType, editDescription, editGrade, editClassId, editSubjectId, editFile, editAllowDownload, editingItem, fetchMaterials])
 
     const filteredMaterials = useMemo(() => {
         return materials.filter(m => {
@@ -516,12 +580,107 @@ export default function UploadsPage() {
                             material={m}
                             isAuthorized={isAuthorized}
                             onDelete={handleDeleteClick}
+                            onEdit={handleEditClick}
                             token={token}
                         />
                     ))}
                 </div>
             )}
-
+            {/* Edit Material Dialog */}
+            <Dialog open={editOpen} onOpenChange={setEditOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Edit Resource</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        <div className="space-y-2">
+                            <Label>Title</Label>
+                            <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                        </div>
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <Label>Grade</Label>
+                                <Select value={editGrade} onValueChange={setEditGrade}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {availableGrades.map((g) => (
+                                            <SelectItem key={g} value={g}>Grade {g}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Class (Optional)</Label>
+                                <Select value={editClassId} onValueChange={setEditClassId}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">All Classes</SelectItem>
+                                        {classes.filter(c => c.grade.toString() === editGrade).map(c => (
+                                            <SelectItem key={c._id} value={c._id}>{c.class_name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Subject (Optional)</Label>
+                            <Select value={editSubjectId} onValueChange={setEditSubjectId}>
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="none">No Specific Subject</SelectItem>
+                                    {subjects.map(s => (
+                                        <SelectItem key={s._id} value={s._id}>{s.subject_name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Type</Label>
+                            <Select value={editType} onValueChange={(v: any) => setEditType(v)}>
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="file">File (PDF, Doc, etc.)</SelectItem>
+                                    <SelectItem value="video">Video</SelectItem>
+                                    <SelectItem value="link">External Link</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="flex items-center space-x-2 py-2">
+                            <input
+                                type="checkbox"
+                                id="edit_allow_download"
+                                checked={editAllowDownload}
+                                onChange={(e) => setEditAllowDownload(e.target.checked)}
+                                className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                            />
+                            <Label htmlFor="edit_allow_download" className="cursor-pointer">Allow students to download this file</Label>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Replace File (Optional)</Label>
+                            <Input type="file" onChange={(e) => setEditFile(e.target.files?.[0] || null)} />
+                            <p className="text-xs text-muted-foreground">Leave empty to keep current file.</p>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Description</Label>
+                            <Textarea value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
+                        <Button onClick={handleUpdate} disabled={isEditing}>
+                            {isEditing ? "Saving..." : "Save Changes"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
                 <DialogContent className="max-w-[400px]">
                     <DialogHeader>

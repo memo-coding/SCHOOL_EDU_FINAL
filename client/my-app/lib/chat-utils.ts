@@ -94,10 +94,12 @@ export function groupMessagesByDate(messages: Message[]): MessageGroup[] {
 }
 
 /**
- * Check if a file type is an image
+ * Check if a file type or filename indicates an image
  */
-export function isImageFile(mimeType: string): boolean {
-    return mimeType.startsWith('image/');
+export function isImageFile(mimeType?: string, filename?: string): boolean {
+    if (mimeType && mimeType.startsWith('image/')) return true;
+    if (filename && filename.match(/\.(jpeg|jpg|gif|png|webp|svg)(\?.*)?$/i)) return true;
+    return false;
 }
 
 /**
@@ -112,10 +114,15 @@ export function getApiUrl(): string {
  */
 export function getAttachmentUrl(path?: string, token?: string): string {
     if (!path) return '';
+
     if (token) {
-        // Remove /uploads/ prefix if present
+        // Clean path for the view controller: strip leading slash and /uploads/ prefix
         const cleanPath = path.replace(/^\/?uploads\//, '').replace(/^\//, '');
-        return `${getApiUrl()}/api/download/view/${cleanPath}?token=${token}`;
+        // Use relative path so Next.js proxy handles it instead of hardcoding localhost
+        return `/api/download/view/${cleanPath}?token=${token}`;
     }
-    return `${getApiUrl()}${path}`;
+
+    // For direct access
+    const formattedPath = path.startsWith('/') ? path : `/${path}`;
+    return formattedPath;
 }

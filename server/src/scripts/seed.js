@@ -26,10 +26,10 @@ const samples = {
         { subject_name: 'History', subject_code: 'HIST101' }
     ],
     classes: [
-        { class_name: 'Grade 10-A', section: 'A', grade: 10, capacity: 30, academic_year: '2023-2024' },
-        { class_name: 'Grade 10-B', section: 'B', grade: 10, capacity: 30, academic_year: '2023-2024' },
-        { class_name: 'Grade 11-A', section: 'A', grade: 11, capacity: 25, academic_year: '2023-2024' },
-        { class_name: 'Grade 12-A', section: 'A', grade: 12, capacity: 20, academic_year: '2023-2024' }
+        { class_name: 'Grade 10-A', section: 'A', grade: 10, capacity: 30, academic_year: '2023-2024', monthly_tuition_fee: 1000, session_fee: 50 },
+        { class_name: 'Grade 10-B', section: 'B', grade: 10, capacity: 30, academic_year: '2023-2024', monthly_tuition_fee: 1000, session_fee: 50 },
+        { class_name: 'Grade 11-A', section: 'A', grade: 11, capacity: 25, academic_year: '2023-2024', monthly_tuition_fee: 1200, session_fee: 60 },
+        { class_name: 'Grade 12-A', section: 'A', grade: 12, capacity: 20, academic_year: '2023-2024', monthly_tuition_fee: 1500, session_fee: 75 }
     ]
 };
 

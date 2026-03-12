@@ -7,19 +7,25 @@ const getClassSubjects = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
-  
-  if (req.query.class_id) {
-    filter.class_id = req.query.class_id;
-  }
-  if (req.query.subject_id) {
-    filter.subject_id = req.query.subject_id;
-  }
-  if (req.query.academic_year) {
-    filter.academic_year = req.query.academic_year;
-  }
-  if (req.query.status) {
-    filter.status = req.query.status;
+  const filter = { org_id: req.org_id };
+
+  if (req.query.teacher_id) {
+    const teacher = await Teacher.findOne({
+      $or: [
+        { _id: req.query.teacher_id },
+        { user_id: req.query.teacher_id }
+      ],
+      org_id: req.org_id
+    });
+    if (teacher) {
+      filter.$or = [
+        { 'teachers.teacher_id': teacher._id },
+        { subject_id: { $in: teacher.subjects || [] } }
+      ];
+    } else {
+      // If teacher not found, return empty results for this filter
+      filter._id = { $in: [] };
+    }
   }
 
   const [classSubjects, total] = await Promise.all([
@@ -55,7 +61,7 @@ const getClassSubjects = asyncHandler(async (req, res) => {
 });
 
 const getClassSubject = asyncHandler(async (req, res) => {
-  const classSubject = await ClassSubject.findById(req.params.id)
+  const classSubject = await ClassSubject.findOne({ _id: req.params.id, org_id: req.org_id })
     .populate('class_id', 'class_name grade section academic_year')
     .populate('subject_id', 'subject_name subject_code credits')
     .populate({
@@ -82,11 +88,11 @@ const getClassSubject = asyncHandler(async (req, res) => {
 });
 
 const createClassSubject = asyncHandler(async (req, res) => {
-  const { class_id, subject_id, teachers, academic_year } = req.body;
+  const { class_id, subject_id, teachers, academic_year, subject_fee } = req.body;
 
   const [classDoc, subject] = await Promise.all([
-    Class.findById(class_id),
-    Subject.findById(subject_id)
+    Class.findOne({ _id: class_id, org_id: req.org_id }),
+    Subject.findOne({ _id: subject_id, org_id: req.org_id })
   ]);
 
   if (!classDoc) {
@@ -105,10 +111,11 @@ const createClassSubject = asyncHandler(async (req, res) => {
     });
   }
 
-  const existingClassSubject = await ClassSubject.findOne({ 
-    class_id, 
-    subject_id, 
-    academic_year: academic_year || classDoc.academic_year 
+  const existingClassSubject = await ClassSubject.findOne({
+    class_id,
+    subject_id,
+    academic_year: academic_year || classDoc.academic_year,
+    org_id: req.org_id
   });
 
   if (existingClassSubject) {
@@ -121,7 +128,7 @@ const createClassSubject = asyncHandler(async (req, res) => {
 
   if (teachers && teachers.length > 0) {
     const teacherIds = teachers.map(t => t.teacher_id);
-    const validTeachers = await Teacher.find({ _id: { $in: teacherIds } });
+    const validTeachers = await Teacher.find({ _id: { $in: teacherIds }, org_id: req.org_id });
     if (validTeachers.length !== teacherIds.length) {
       return res.status(400).json({
         success: false,
@@ -133,12 +140,14 @@ const createClassSubject = asyncHandler(async (req, res) => {
 
   const classSubject = await ClassSubject.create({
     class_id,
+    org_id: req.org_id,
     subject_id,
     teachers: teachers || [],
-    academic_year: academic_year || classDoc.academic_year
+    academic_year: academic_year || classDoc.academic_year,
+    subject_fee: subject_fee || 0
   });
 
-  const populatedClassSubject = await ClassSubject.findById(classSubject._id)
+  const populatedClassSubject = await ClassSubject.findOne({ _id: classSubject._id, org_id: req.org_id })
     .populate('class_id', 'class_name grade section')
     .populate('subject_id', 'subject_name subject_code')
     .populate('teachers.teacher_id', 'teacher_code');
@@ -151,9 +160,9 @@ const createClassSubject = asyncHandler(async (req, res) => {
 });
 
 const updateClassSubject = asyncHandler(async (req, res) => {
-  const { teachers, status } = req.body;
+  const { teachers, status, subject_fee } = req.body;
 
-  const classSubject = await ClassSubject.findById(req.params.id);
+  const classSubject = await ClassSubject.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!classSubject) {
     return res.status(404).json({
       success: false,
@@ -164,7 +173,7 @@ const updateClassSubject = asyncHandler(async (req, res) => {
 
   if (teachers) {
     const teacherIds = teachers.map(t => t.teacher_id);
-    const validTeachers = await Teacher.find({ _id: { $in: teacherIds } });
+    const validTeachers = await Teacher.find({ _id: { $in: teacherIds }, org_id: req.org_id });
     if (validTeachers.length !== teacherIds.length) {
       return res.status(400).json({
         success: false,
@@ -175,10 +184,11 @@ const updateClassSubject = asyncHandler(async (req, res) => {
     classSubject.teachers = teachers;
   }
   if (status) classSubject.status = status;
+  if (subject_fee !== undefined) classSubject.subject_fee = subject_fee;
 
   await classSubject.save();
 
-  const updatedClassSubject = await ClassSubject.findById(classSubject._id)
+  const updatedClassSubject = await ClassSubject.findOne({ _id: classSubject._id, org_id: req.org_id })
     .populate('class_id', 'class_name grade section')
     .populate('subject_id', 'subject_name subject_code')
     .populate('teachers.teacher_id', 'teacher_code');
@@ -191,8 +201,8 @@ const updateClassSubject = asyncHandler(async (req, res) => {
 });
 
 const deleteClassSubject = asyncHandler(async (req, res) => {
-  const classSubject = await ClassSubject.findById(req.params.id);
-  
+  const classSubject = await ClassSubject.findOne({ _id: req.params.id, org_id: req.org_id });
+
   if (!classSubject) {
     return res.status(404).json({
       success: false,
@@ -201,7 +211,7 @@ const deleteClassSubject = asyncHandler(async (req, res) => {
     });
   }
 
-  await ClassSubject.findByIdAndDelete(req.params.id);
+  await ClassSubject.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
   res.status(200).json({
     success: true,

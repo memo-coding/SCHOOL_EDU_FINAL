@@ -9,6 +9,7 @@ import { FilterMenu, LoadingSpinner, EmptyState, SearchInput, StatusBadge } from
 import { cn } from "@/lib/utils"
 import api from "@/lib/axios"
 import { toast } from "sonner"
+import { useAppSelector } from "@/store/hooks"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -72,6 +73,9 @@ export default function SubjectsPage() {
     const [error, setError] = useState<string | null>(null)
     const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set())
     const router = useRouter()
+
+    const { user } = useAppSelector(state => state.auth)
+    const isTeacher = user?.role === 'teacher'
 
     const [editingSubject, setEditingSubject] = useState<SubjectWithStudents | null>(null)
     const [deletingSubjectId, setDeletingSubjectId] = useState<string | null>(null)
@@ -312,7 +316,7 @@ export default function SubjectsPage() {
                     <AlertTitle>Error</AlertTitle>
                     <AlertDescription>{error}</AlertDescription>
                 </Alert>
-                <Button onClick={fetchSubjects} className="mt-4">Retry</Button>
+                <Button onClick={() => fetchSubjects()} className="mt-4">Retry</Button>
             </div>
         )
     }
@@ -323,10 +327,12 @@ export default function SubjectsPage() {
         <div className="p-6">
             <div className="flex justify-between items-center mb-6">
                 <h1 className="text-2xl font-bold">Subjects Dashboard</h1>
-                <Button onClick={handleCreateClick}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create Subject
-                </Button>
+                {user?.role !== 'teacher' && (
+                    <Button onClick={handleCreateClick}>
+                        <Plus className="mr-2 h-4 w-4" />
+                        Create Subject
+                    </Button>
+                )}
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
@@ -441,13 +447,13 @@ export default function SubjectsPage() {
                             <TableHead>Credits</TableHead>
                             <TableHead>Students</TableHead>
                             <TableHead>Status</TableHead>
-                            <TableHead className="text-right">Actions</TableHead>
+                            {!isTeacher && <TableHead className="text-right">Actions</TableHead>}
                         </TableRow>
                     </TableHeader>
                     <TableBody>
                         {loading ? (
                             <TableRow>
-                                <TableCell colSpan={8} className="h-24 text-center">
+                                <TableCell colSpan={isTeacher ? 7 : 8} className="h-24 text-center">
                                     <div className="flex flex-col items-center justify-center gap-2">
                                         <Loader2 className="h-6 w-6 animate-spin text-primary" />
                                         <span className="text-sm text-muted-foreground">Loading subjects...</span>
@@ -456,12 +462,13 @@ export default function SubjectsPage() {
                             </TableRow>
                         ) : filteredSubjects.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={8} className="h-32 text-center">
+                                <TableCell colSpan={isTeacher ? 7 : 8} className="h-32 text-center">
                                     <EmptyState
                                         title="No subjects found"
                                         description={searchQuery || hasActiveFilters ? "Try adjusting your filters or search query" : "Get started by creating your first subject"}
                                         icon={BookOpen}
-                                        action={searchQuery || hasActiveFilters ? (
+                                    >
+                                        {searchQuery || hasActiveFilters ? (
                                             <Button
                                                 variant="outline"
                                                 onClick={() => {
@@ -473,16 +480,17 @@ export default function SubjectsPage() {
                                                     })
                                                     setSearchQuery("")
                                                 }}
+                                                className="mt-4"
                                             >
                                                 Clear Filters
                                             </Button>
-                                        ) : (
-                                            <Button onClick={handleCreateClick}>
+                                        ) : user?.role !== 'teacher' ? (
+                                            <Button onClick={handleCreateClick} className="mt-4">
                                                 <Plus className="mr-2 h-4 w-4" />
                                                 Create Subject
                                             </Button>
-                                        )}
-                                    />
+                                        ) : null}
+                                    </EmptyState>
                                 </TableCell>
                             </TableRow>
                         ) : (
@@ -513,22 +521,24 @@ export default function SubjectsPage() {
                                         <TableCell>
                                             <StatusBadge status={subject.status} />
                                         </TableCell>
-                                        <TableCell className="text-right">
-                                            <div className="flex justify-end gap-1">
-                                                <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(subject)} className="h-8 w-8">
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                    <span className="sr-only">Update</span>
-                                                </Button>
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(subject._id)} className="h-8 w-8">
-                                                    <Trash className="h-3.5 w-3.5 text-red-500" />
-                                                    <span className="sr-only">Delete</span>
-                                                </Button>
-                                            </div>
-                                        </TableCell>
+                                        {!isTeacher && (
+                                            <TableCell className="text-right">
+                                                <div className="flex justify-end gap-1">
+                                                    <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(subject)} className="h-8 w-8">
+                                                        <Pencil className="h-3.5 w-3.5" />
+                                                        <span className="sr-only">Update</span>
+                                                    </Button>
+                                                    <Button variant="ghost" size="icon" onClick={() => handleDeleteClick(subject._id)} className="h-8 w-8">
+                                                        <Trash className="h-3.5 w-3.5 text-red-500" />
+                                                        <span className="sr-only">Delete</span>
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        )}
                                     </TableRow>
                                     {expandedRows.has(subject._id) && (
                                         <TableRow key={`${subject._id}-expanded`} className="bg-muted/10 hover:bg-muted/10">
-                                            <TableCell colSpan={8} className="p-0">
+                                            <TableCell colSpan={isTeacher ? 7 : 8} className="p-0">
                                                 <div className="p-4 border-t border-muted">
                                                     {subject.students.length === 0 ? (
                                                         <p className="text-xs text-muted-foreground text-center py-4">

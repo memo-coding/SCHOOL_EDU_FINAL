@@ -33,8 +33,8 @@ const studentCreateSchema = z.object({
     }),
     whatsapp_notification_phone: z.string().min(10, "WhatsApp number must be at least 10 digits"),
     class_id: z.string().min(1, "Class is required"),
-    academic_status: z.enum(["active", "graduated", "suspended", "transferred"]).default("active"),
-    fee_status: z.enum(["paid", "pending", "overdue", "partial"]).default("pending")
+    academic_status: z.enum(["active", "graduated", "suspended", "transferred"]),
+    fee_status: z.enum(["paid", "pending", "overdue", "partial"])
 })
 
 const studentUpdateSchema = z.object({

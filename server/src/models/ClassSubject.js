@@ -39,6 +39,12 @@ const classSubjectSchema = new mongoose.Schema({
     ref: 'Class',
     required: [true, 'Class is required']
   },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
+  },
   subject_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Subject',
@@ -54,6 +60,11 @@ const classSubjectSchema = new mongoose.Schema({
     type: String,
     enum: ['active', 'inactive'],
     default: 'active'
+  },
+  subject_fee: {
+    type: Number,
+    default: 0,
+    min: 0
   }
 }, {
   timestamps: true,

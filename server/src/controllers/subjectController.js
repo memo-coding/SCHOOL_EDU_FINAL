@@ -1,6 +1,7 @@
 const { Subject, ClassSubject, Teacher, Student } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { PAGINATION } = require('../config/constants');
+const { PAGINATION, ROLES } = require('../config/constants');
+const mongoose = require('mongoose');
 const cache = require('../utils/cache');
 const logger = require('../utils/logger');
 
@@ -9,7 +10,16 @@ const getSubjects = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
+  const filter = { org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (teacher && teacher.subjects) {
+      filter._id = { $in: teacher.subjects };
+    } else {
+      filter._id = { $in: [] };
+    }
+  }
 
   if (req.query.category) {
     filter.category = req.query.category;
@@ -62,7 +72,19 @@ const getSubjects = asyncHandler(async (req, res) => {
 });
 
 const getSubject = asyncHandler(async (req, res) => {
-  const subject = await Subject.findById(req.params.id);
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    const isAssigned = teacher?.subjects?.some(s => s.toString() === req.params.id);
+    if (!isAssigned) {
+      return res.status(404).json({
+        success: false,
+        message: 'Subject not found',
+        errors: ['No subject found within your authorized scope']
+      });
+    }
+  }
+
+  const subject = await Subject.findOne({ _id: req.params.id, org_id: req.org_id });
 
   if (!subject) {
     return res.status(404).json({
@@ -74,6 +96,7 @@ const getSubject = asyncHandler(async (req, res) => {
 
   const classSubjects = await ClassSubject.find({
     subject_id: subject._id,
+    org_id: req.org_id,
     status: 'active'
   })
     .populate('class_id', 'class_name grade section academic_year')
@@ -100,7 +123,7 @@ const createSubject = asyncHandler(async (req, res) => {
 
   const generatedCode = subject_code || await Subject.generateSubjectCode(subject_name);
 
-  const existingSubject = await Subject.findOne({ subject_code: generatedCode.toUpperCase() });
+  const existingSubject = await Subject.findOne({ subject_code: generatedCode.toUpperCase(), org_id: req.org_id });
   if (existingSubject) {
     return res.status(400).json({
       success: false,
@@ -111,6 +134,7 @@ const createSubject = asyncHandler(async (req, res) => {
 
   const subject = await Subject.create({
     subject_name,
+    org_id: req.org_id,
     subject_code: generatedCode,
     description,
     credits: credits || 1,
@@ -132,7 +156,7 @@ const createSubject = asyncHandler(async (req, res) => {
 const updateSubject = asyncHandler(async (req, res) => {
   const { subject_code, subject_name, description, credits, category, status } = req.body;
 
-  const subject = await Subject.findById(req.params.id);
+  const subject = await Subject.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!subject) {
     return res.status(404).json({
       success: false,
@@ -163,7 +187,7 @@ const updateSubject = asyncHandler(async (req, res) => {
 });
 
 const deleteSubject = asyncHandler(async (req, res) => {
-  const subject = await Subject.findById(req.params.id);
+  const subject = await Subject.findOne({ _id: req.params.id, org_id: req.org_id });
 
   if (!subject) {
     return res.status(404).json({
@@ -173,25 +197,32 @@ const deleteSubject = asyncHandler(async (req, res) => {
     });
   }
 
-  const activeClassSubjects = await ClassSubject.countDocuments({
+  // Find ALL class-subject links for this subject (active and inactive)
+  const allClassSubjects = await ClassSubject.find({
     subject_id: subject._id,
-    status: 'active'
+    org_id: req.org_id
   });
 
-  if (activeClassSubjects > 0) {
-    return res.status(400).json({
-      success: false,
-      message: 'Cannot delete subject',
-      errors: ['Subject is assigned to active classes. Remove assignments first.']
+  const classSubjectIds = allClassSubjects.map(cs => cs._id);
+
+  // Clean up all student enrollments for this subject
+  if (classSubjectIds.length > 0) {
+    await mongoose.model('StudentSubject').deleteMany({
+      class_subject_id: { $in: classSubjectIds }
     });
   }
 
+  // Clean up all class-subject assignments
+  await ClassSubject.deleteMany({ subject_id: subject._id, org_id: req.org_id });
+
+  // Remove from teachers
   await Teacher.updateMany(
-    { subjects: subject._id },
+    { subjects: subject._id, org_id: req.org_id },
     { $pull: { subjects: subject._id } }
   );
 
-  await Subject.findByIdAndDelete(req.params.id);
+  // Delete the subject itself
+  await Subject.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
   res.status(200).json({
     success: true,
@@ -210,7 +241,16 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
+  const filter = { org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (teacher && teacher.subjects) {
+      filter._id = { $in: teacher.subjects.map(id => new mongoose.Types.ObjectId(id)) };
+    } else {
+      filter._id = { $in: [] };
+    }
+  }
 
   if (req.query.category) {
     filter.category = req.query.category;
@@ -239,7 +279,7 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
         localField: '_id',
         foreignField: 'subject_id',
         pipeline: [
-          { $match: { status: 'active' } },
+          { $match: { status: 'active', org_id: req.org_id } },
           {
             $lookup: {
               from: 'classes',
@@ -261,26 +301,37 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
         as: 'classSubjects'
       }
     },
-    // Join with Students directly via class_id
+    // Join with StudentSubject to get enrolled students
     {
       $lookup: {
-        from: 'students',
-        let: { classIds: '$classSubjects.class_id' },
+        from: 'studentsubjects',
+        let: { classSubjectIds: '$classSubjects._id' },
         pipeline: [
           {
             $match: {
               $expr: {
                 $and: [
-                  { $in: ['$class_id', '$$classIds'] },
-                  { $eq: ['$academic_status', 'active'] }
+                  { $in: ['$class_subject_id', '$$classSubjectIds'] },
+                  { $eq: ['$status', 'enrolled'] }
                 ]
-              }
+              },
+              org_id: req.org_id
             }
           },
           {
             $lookup: {
+              from: 'students',
+              localField: 'student_id',
+              foreignField: '_id',
+              as: 'student_doc'
+            }
+          },
+          { $unwind: '$student_doc' },
+          { $match: { 'student_doc.academic_status': 'active' } },
+          {
+            $lookup: {
               from: 'users',
-              localField: 'user_id',
+              localField: 'student_doc.user_id',
               foreignField: '_id',
               as: 'user_info'
             }
@@ -289,7 +340,7 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
           {
             $lookup: {
               from: 'classes',
-              localField: 'class_id',
+              localField: 'student_doc.class_id',
               foreignField: '_id',
               as: 'class_info'
             }
@@ -297,10 +348,10 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
           { $unwind: '$class_info' },
           {
             $project: {
-              _id: 1,
-              student_code: 1,
-              academic_status: 1,
-              fee_status: 1,
+              _id: '$student_doc._id',
+              student_code: '$student_doc.student_code',
+              academic_status: '$student_doc.academic_status',
+              fee_status: '$student_doc.fee_status',
               'user_info.personal_info.first_name': 1,
               'user_info.personal_info.last_name': 1,
               'user_info.email': 1,

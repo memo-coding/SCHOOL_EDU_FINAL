@@ -1,5 +1,6 @@
 module.exports = {
   ROLES: {
+    SYSTEM_OWNER: 'system_owner',
     SUPER_ADMIN: 'super_admin',
     ADMIN: 'admin',
     TEACHER: 'teacher',
@@ -74,6 +75,37 @@ module.exports = {
   ADJUSTMENT_TYPES: {
     BONUS: 'bonus',
     PENALTY: 'penalty'
+  },
+
+  SUBSCRIPTION_PLANS: {
+    FREE: {
+      id: 'free',
+      maxStudents: 50,
+      maxClasses: 3,
+      maxProducts: 5,
+      price: 0
+    },
+    BASIC: {
+      id: 'basic',
+      maxStudents: 300,
+      maxClasses: 15,
+      maxProducts: 30,
+      price: 29
+    },
+    PREMIUM: {
+      id: 'premium',
+      maxStudents: 1000,
+      maxClasses: 50,
+      maxProducts: 150,
+      price: 79
+    },
+    UNLIMITED: {
+      id: 'unlimited',
+      maxStudents: Infinity,
+      maxClasses: Infinity,
+      maxProducts: Infinity,
+      price: 199
+    }
   },
 
   JWT_EXPIRE: '7d',

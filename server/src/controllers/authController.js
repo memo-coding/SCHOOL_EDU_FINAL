@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const { User, Student, Teacher } = require('../models');
+const mongoose = require('mongoose');
+const { User, Student, Teacher, Organization } = require('../models');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const sendEmail = require('../utils/sendEmail');
 const { ROLES, JWT_EXPIRE } = require('../config/constants');
@@ -12,7 +13,7 @@ const generateToken = (id) => {
 };
 
 const register = asyncHandler(async (req, res) => {
-  const { username, email, password, personal_info } = req.body;
+  const { username, email, password, personal_info, role, org_name, org_id, whatsapp_notification_phone } = req.body;
 
   const existingUser = await User.findOne({
     $or: [{ email }, { username }]
@@ -26,20 +27,69 @@ const register = asyncHandler(async (req, res) => {
     });
   }
 
+  let finalOrgId = org_id;
+
+  // Handle Organization Creation for Teacher/Center (Admin)
+  if ((role === ROLES.TEACHER || role === ROLES.ADMIN) && org_name) {
+    const slug = org_name.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^\w-]+/g, '').replace(/--+/g, '-');
+
+    // Check if slug exists
+    const existingOrg = await Organization.findOne({ slug });
+    if (existingOrg) {
+      return res.status(400).json({
+        success: false,
+        message: 'Organization name already taken',
+        errors: ['Please choose a different name']
+      });
+    }
+
+    const org = await Organization.create({
+      name: org_name,
+      slug,
+      type: role === ROLES.TEACHER ? 'teacher' : 'center',
+      owner_id: new mongoose.Types.ObjectId() // Temporary ID, will update after user creation
+    });
+    finalOrgId = org._id;
+  }
+
+  // Validate org_id for Student
+  if (role === ROLES.STUDENT && !finalOrgId) {
+    return res.status(400).json({
+      success: false,
+      message: 'Organization is required for students',
+      errors: ['Please select a center or teacher']
+    });
+  }
+
   const user = await User.create({
     username,
     email,
     password,
-    role: ROLES.STUDENT,
-    personal_info
+    role: role || ROLES.STUDENT,
+    personal_info,
+    org_id: finalOrgId
   });
 
-  // Auto-create student profile
-  await Student.create({
-    user_id: user._id,
-    student_code: await Student.generateStudentCode(),
-    whatsapp_notification_phone
-  });
+  // Update org owner if we created an organization
+  if ((role === ROLES.TEACHER || role === ROLES.ADMIN) && org_name) {
+    await Organization.findByIdAndUpdate(finalOrgId, { owner_id: user._id });
+  }
+
+  // Auto-create profile based on role
+  if (user.role === ROLES.STUDENT) {
+    await Student.create({
+      user_id: user._id,
+      org_id: finalOrgId,
+      student_code: await Student.generateStudentCode(),
+      whatsapp_notification_phone
+    });
+  } else if (user.role === ROLES.TEACHER) {
+    await Teacher.create({
+      user_id: user._id,
+      org_id: finalOrgId,
+      teacher_code: `TCH-${Math.floor(1000 + Math.random() * 9000)}` // Simple interim logic
+    });
+  }
 
   const token = generateToken(user._id);
 
@@ -104,13 +154,13 @@ const getMe = asyncHandler(async (req, res) => {
   let additionalData = {};
 
   if (user.role === ROLES.STUDENT) {
-    const student = await Student.findOne({ user_id: user._id })
+    const student = await Student.findOne({ user_id: user._id, org_id: user.org_id })
       .populate('class_id', 'class_name grade section academic_year');
     if (student) {
       additionalData.student = student;
     }
   } else if (user.role === ROLES.TEACHER) {
-    const teacher = await Teacher.findOne({ user_id: user._id })
+    const teacher = await Teacher.findOne({ user_id: user._id, org_id: user.org_id })
       .populate('subjects', 'subject_name subject_code');
     if (teacher) {
       additionalData.teacher = teacher;
@@ -146,7 +196,7 @@ const updateProfile = asyncHandler(async (req, res) => {
   // If student, also update their whatsapp_notification_phone if provided
   if (user.role === ROLES.STUDENT && req.body.whatsapp_notification_phone) {
     await Student.findOneAndUpdate(
-      { user_id: user._id },
+      { user_id: user._id, org_id: user.org_id },
       { whatsapp_notification_phone: req.body.whatsapp_notification_phone }
     );
   }

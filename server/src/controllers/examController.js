@@ -13,7 +13,7 @@ const createExam = asyncHandler(async (req, res) => {
 
     // Verify course ownership if course_id is provided
     if (course_id) {
-        const course = await Course.findById(course_id);
+        const course = await Course.findOne({ _id: course_id, org_id: req.org_id });
         if (!course) {
             throw new AppError('Course not found', 404);
         }
@@ -26,12 +26,13 @@ const createExam = asyncHandler(async (req, res) => {
         let finalGrade = grade;
         if (!finalGrade && class_id && class_id !== "none") {
             const ClassModel = require('../models/Class');
-            const classDoc = await ClassModel.findById(class_id);
+            const classDoc = await ClassModel.findOne({ _id: class_id, org_id: req.org_id });
             if (classDoc) finalGrade = classDoc.grade;
         }
 
         const exam = await Exam.create({
             title,
+            org_id: req.org_id,
             course_id: (course_id && course_id !== "none") ? course_id : null,
             class_id: (class_id && class_id !== "none") ? class_id : null,
             subject_id: (subject_id && subject_id !== "none") ? subject_id : null,
@@ -76,7 +77,7 @@ const getExamsByCourse = asyncHandler(async (req, res) => {
     const { courseId } = req.params;
 
     // OPTIMIZED: Added lean() for faster query
-    let query = Exam.find({ course_id: courseId })
+    let query = Exam.find({ course_id: courseId, org_id: req.org_id })
         .populate('class_id', 'class_name grade')
         .populate('subject_id', 'subject_name subject_code');
 
@@ -88,15 +89,27 @@ const getExamsByCourse = asyncHandler(async (req, res) => {
     // Use Promise.all to fetch exams and completion status parallelly
     const [exams, results] = await Promise.all([
         query.lean(),
-        (req.user.role === ROLES.STUDENT || req.user.role === ROLES.ADMIN) ?
-            require('../models/ExamResult').find({ student_id: req.user._id }).select('exam_id').lean() :
+        (req.user.role === ROLES.STUDENT || req.user.role === ROLES.TEACHER || req.user.role === ROLES.ADMIN || req.user.role === ROLES.SUPER_ADMIN) ?
+            require('../models/ExamResult').find({ student_id: req.user._id, org_id: req.org_id }).select('exam_id score totalPoints').lean() :
             Promise.resolve([])
     ]);
 
     if (results.length > 0) {
-        const completedExamIds = new Set(results.map(r => r.exam_id.toString()));
+        // Map exam_id to its result object
+        const resultDict = {};
+        results.forEach(r => {
+            resultDict[r.exam_id.toString()] = r;
+        });
+
         exams.forEach(exam => {
-            exam.isCompleted = completedExamIds.has(exam._id.toString());
+            const resultMatch = resultDict[exam._id.toString()];
+            if (resultMatch) {
+                exam.isCompleted = true;
+                exam.score = resultMatch.score;
+                exam.totalPoints = resultMatch.totalPoints;
+            } else {
+                exam.isCompleted = false;
+            }
         });
     }
 
@@ -111,10 +124,10 @@ const getExamsByCourse = asyncHandler(async (req, res) => {
 // @route   GET /api/exams/independent
 // @access  Private
 const getIndependentExams = asyncHandler(async (req, res) => {
-    let filter = { $or: [{ course_id: null }, { course_id: { $exists: false } }] };
+    let filter = { org_id: req.org_id, $or: [{ course_id: null }, { course_id: { $exists: false } }] };
 
     if (req.user.role === ROLES.STUDENT) {
-        const student = await require('../models/Student').findOne({ user_id: req.user._id })
+        const student = await require('../models/Student').findOne({ user_id: req.user._id, org_id: req.org_id })
             .populate('class_id', 'grade')
             .lean();
 
@@ -149,15 +162,27 @@ const getIndependentExams = asyncHandler(async (req, res) => {
     // Fetch completion status parallelly with exams
     const [exams, results] = await Promise.all([
         query.lean(),
-        (req.user.role === ROLES.STUDENT || req.user.role === ROLES.ADMIN || req.user.role === ROLES.SUPER_ADMIN) ?
-            require('../models/ExamResult').find({ student_id: req.user._id }).select('exam_id').lean() :
+        (req.user.role === ROLES.STUDENT || req.user.role === ROLES.TEACHER || req.user.role === ROLES.ADMIN || req.user.role === ROLES.SUPER_ADMIN) ?
+            require('../models/ExamResult').find({ student_id: req.user._id, org_id: req.org_id }).select('exam_id score totalPoints').lean() :
             Promise.resolve([])
     ]);
 
     if (results.length > 0) {
-        const completedExamIds = new Set(results.map(r => r.exam_id.toString()));
+        // Map exam_id to its result object
+        const resultDict = {};
+        results.forEach(r => {
+            resultDict[r.exam_id.toString()] = r;
+        });
+
         exams.forEach(exam => {
-            exam.isCompleted = completedExamIds.has(exam._id.toString());
+            const resultMatch = resultDict[exam._id.toString()];
+            if (resultMatch) {
+                exam.isCompleted = true;
+                exam.score = resultMatch.score;
+                exam.totalPoints = resultMatch.totalPoints;
+            } else {
+                exam.isCompleted = false;
+            }
         });
     }
 
@@ -172,12 +197,12 @@ const getIndependentExams = asyncHandler(async (req, res) => {
 // @route   GET /api/exams/:id
 // @access  Private
 const getExam = asyncHandler(async (req, res) => {
-    const exam = await Exam.findById(req.params.id).populate('class_id');
+    const exam = await Exam.findOne({ _id: req.params.id, org_id: req.org_id }).populate('class_id');
     if (!exam) throw new AppError('Exam not found', 404);
 
     // If student, check if they have access to this exam's grade/class
     if (req.user.role === 'student') {
-        const student = await require('../models/Student').findOne({ user_id: req.user._id }).populate('class_id');
+        const student = await require('../models/Student').findOne({ user_id: req.user._id, org_id: req.org_id }).populate('class_id');
         if (!student || !student.class_id) throw new AppError('Student profile not found', 404);
 
         const hasClassAccess = exam.class_id && exam.class_id._id.toString() === student.class_id._id.toString();
@@ -189,7 +214,7 @@ const getExam = asyncHandler(async (req, res) => {
 
         // CHECK IF ALREADY TAKEN
         const ExamResult = require('../models/ExamResult');
-        const existingResult = await ExamResult.findOne({ student_id: req.user._id, exam_id: req.params.id });
+        const existingResult = await ExamResult.findOne({ student_id: req.user._id, exam_id: req.params.id, org_id: req.org_id });
         if (existingResult) {
             throw new AppError('You have already taken this exam', 400);
         }
@@ -214,13 +239,13 @@ const submitExam = asyncHandler(async (req, res) => {
     const { id } = req.params;
     const { answers } = req.body; // Array of { question_id, selectedOption }
 
-    const exam = await Exam.findById(id);
+    const exam = await Exam.findOne({ _id: id, org_id: req.org_id });
     if (!exam) throw new AppError('Exam not found', 404);
 
     const studentId = req.user._id;
 
     // Check if already taken
-    const existingResult = await require('../models/ExamResult').findOne({ student_id: studentId, exam_id: id });
+    const existingResult = await require('../models/ExamResult').findOne({ student_id: studentId, exam_id: id, org_id: req.org_id });
     if (existingResult) {
         throw new AppError('You have already taken this exam', 400);
     }
@@ -260,6 +285,7 @@ const submitExam = asyncHandler(async (req, res) => {
 
     const result = await require('../models/ExamResult').create({
         student_id: studentId,
+        org_id: req.org_id,
         exam_id: id,
         score,
         totalPoints,
@@ -272,10 +298,11 @@ const submitExam = asyncHandler(async (req, res) => {
     if (status === 'passed') {
         try {
             const { Certificate, Student } = require('../models');
-            const student = await Student.findOne({ user_id: studentId });
+            const student = await Student.findOne({ user_id: studentId, org_id: req.org_id });
             if (student) {
                 await Certificate.create({
                     student_id: student._id,
+                    org_id: req.org_id,
                     exam_id: id,
                     exam_result_id: result._id,
                     status: 'PENDING',
@@ -309,7 +336,7 @@ const submitExam = asyncHandler(async (req, res) => {
 // @route   PUT /api/exams/:id
 // @access  Teacher/Admin
 const updateExam = asyncHandler(async (req, res) => {
-    let exam = await Exam.findById(req.params.id);
+    let exam = await Exam.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!exam) throw new AppError('Exam not found', 404);
 
     // Verify ownership
@@ -346,7 +373,7 @@ const updateExam = asyncHandler(async (req, res) => {
 
     try {
         console.log('[DEBUG-EXAM] Updating exam:', req.params.id, 'with data:', JSON.stringify(updateData, null, 2));
-        exam = await Exam.findByIdAndUpdate(req.params.id, updateData, {
+        exam = await Exam.findOneAndUpdate({ _id: req.params.id, org_id: req.org_id }, updateData, {
             new: true,
             runValidators: true
         });
@@ -380,7 +407,7 @@ const updateExam = asyncHandler(async (req, res) => {
 // @route   DELETE /api/exams/:id
 // @access  Teacher/Admin
 const deleteExam = asyncHandler(async (req, res) => {
-    const exam = await Exam.findById(req.params.id);
+    const exam = await Exam.findOne({ _id: req.params.id, org_id: req.org_id });
     if (!exam) throw new AppError('Exam not found', 404);
 
     // Verify ownership
@@ -389,7 +416,7 @@ const deleteExam = asyncHandler(async (req, res) => {
         throw new AppError('Not authorized to delete this exam', 403);
     }
 
-    await Exam.findByIdAndDelete(req.params.id);
+    await Exam.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
     res.status(200).json({
         success: true,
@@ -404,7 +431,7 @@ const getMyResults = asyncHandler(async (req, res) => {
     const ExamResult = require('../models/ExamResult');
 
     // Find all results for the logged-in student
-    const results = await ExamResult.find({ student_id: req.user._id })
+    const results = await ExamResult.find({ student_id: req.user._id, org_id: req.org_id })
         .populate({
             path: 'exam_id',
             select: 'title subject_id passingScore totalPoints type',
@@ -430,16 +457,12 @@ const getExamResults = asyncHandler(async (req, res) => {
     const examId = req.params.id;
 
     // Optional: Verify exam ownership if user is teacher
-    const exam = await Exam.findById(examId);
+    const exam = await Exam.findOne({ _id: examId, org_id: req.org_id });
     if (!exam) throw new AppError('Exam not found', 404);
 
-    if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
-        if (exam.createdBy && exam.createdBy.toString() !== req.user._id.toString()) {
-            throw new AppError('Not authorized to view results for this exam', 403);
-        }
-    }
+    // Teachers and Admins can view results (route is protected by authorize middleware)
 
-    const results = await ExamResult.find({ exam_id: examId })
+    const results = await ExamResult.find({ exam_id: examId, org_id: req.org_id })
         .populate('student_id', 'personal_info username email')
         .sort({ score: -1 })
         .lean();
@@ -455,7 +478,7 @@ const getExamResults = asyncHandler(async (req, res) => {
 // @access  Teacher/Admin
 const sendResultToWhatsApp = asyncHandler(async (req, res) => {
     const ExamResult = require('../models/ExamResult');
-    const result = await ExamResult.findById(req.params.resultId)
+    const result = await ExamResult.findOne({ _id: req.params.resultId, org_id: req.org_id })
         .populate('student_id')
         .populate('exam_id');
 
@@ -484,7 +507,7 @@ const sendResultToWhatsApp = asyncHandler(async (req, res) => {
 // @access  Teacher/Admin
 const sendBulkResultsToWhatsApp = asyncHandler(async (req, res) => {
     const ExamResult = require('../models/ExamResult');
-    const results = await ExamResult.find({ exam_id: req.params.id }).populate('student_id').populate('exam_id');
+    const results = await ExamResult.find({ exam_id: req.params.id, org_id: req.org_id }).populate('student_id').populate('exam_id');
 
     let sentCount = 0;
     let failedCount = 0;

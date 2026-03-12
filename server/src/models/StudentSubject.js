@@ -4,7 +4,13 @@ const studentSubjectSchema = new mongoose.Schema({
     student_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Student',
-        required: [true, 'Student ID is required']
+        required: true
+    },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
     },
     class_subject_id: {
         type: mongoose.Schema.Types.ObjectId,

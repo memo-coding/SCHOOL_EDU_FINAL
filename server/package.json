@@ -18,6 +18,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@stream-io/node-sdk": "^0.7.40",
+    "agora-access-token": "^2.0.4",
     "axios": "^1.13.5",
     "bcryptjs": "^2.4.3",
     "chalk": "^4.1.2",

@@ -6,6 +6,12 @@ const feeSchema = new mongoose.Schema({
     ref: 'Student',
     required: [true, 'Student is required']
   },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
+  },
   academic_year: {
     type: String,
     required: [true, 'Academic year is required'],
@@ -49,7 +55,7 @@ const feeSchema = new mongoose.Schema({
   },
   payment_method: {
     type: String,
-    enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card']
+    enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet']
   },
   transaction_id: {
     type: String,
@@ -64,6 +70,10 @@ const feeSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  related_product_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Product'
+  },
   created_by: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -72,7 +82,7 @@ const feeSchema = new mongoose.Schema({
   payments: [{
     amount: { type: Number, required: true },
     payment_date: { type: Date, default: Date.now },
-    payment_method: { type: String, enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card'] },
+    payment_method: { type: String, enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet'] },
     transaction_id: { type: String },
     received_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     notes: { type: String }
@@ -89,11 +99,25 @@ feeSchema.index({ student_id: 1, academic_year: 1 });
 feeSchema.index({ fee_type: 1 });
 
 feeSchema.pre('save', function () {
-  this.updateStatus();
+  if (this.isModified('paid_amount') || this.isModified('amount') || this.isModified('due_date')) {
+    if (this.status === 'cancelled') return;
+
+    if (this.paid_amount >= this.amount) {
+      this.status = 'paid';
+    } else if (this.paid_amount > 0 && this.paid_amount < this.amount) {
+      this.status = 'partial';
+    } else if (new Date() > this.due_date) {
+      this.status = 'overdue';
+    } else {
+      this.status = 'pending';
+    }
+  }
 });
 
-feeSchema.methods.updateStatus = function () {
+feeSchema.methods.updateStatus = async function () {
   if (this.status === 'cancelled') return;
+
+  const previousStatus = this.status;
 
   if (this.paid_amount >= this.amount) {
     this.status = 'paid';
@@ -104,9 +128,20 @@ feeSchema.methods.updateStatus = function () {
   } else {
     this.status = 'pending';
   }
+
+  // If status changed to paid and belongs to a product, grant access
+  if (previousStatus !== 'paid' && this.status === 'paid' && this.related_product_id) {
+    const Student = mongoose.model('Student');
+    await Student.findByIdAndUpdate(
+      this.student_id,
+      { $addToSet: { purchased_products: this.related_product_id } }
+    );
+  }
 };
 
-feeSchema.methods.addPayment = function (paymentData) {
+feeSchema.methods.addPayment = async function (paymentData) {
+  const previousStatus = this.status;
+
   this.payments.push(paymentData);
   this.paid_amount = this.payments.reduce((sum, p) => sum + p.amount, 0);
   if (this.paid_amount >= this.amount) {
@@ -114,7 +149,17 @@ feeSchema.methods.addPayment = function (paymentData) {
     this.payment_method = paymentData.payment_method;
     this.transaction_id = paymentData.transaction_id;
   }
-  this.updateStatus();
+
+  // Status will be updated automatically by the pre('save') hook when save() is called.
+  // Handle product access granting here since it requires an async DB call.
+  // Check if the fee will become 'paid' after this payment
+  if (previousStatus !== 'paid' && this.paid_amount >= this.amount && this.related_product_id) {
+    const Student = mongoose.model('Student');
+    await Student.findByIdAndUpdate(
+      this.student_id,
+      { $addToSet: { purchased_products: this.related_product_id } }
+    );
+  }
 };
 
 feeSchema.statics.getStudentFeesSummary = async function (studentId) {

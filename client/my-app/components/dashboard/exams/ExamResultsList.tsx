@@ -40,7 +40,8 @@ export function ExamResultsList() {
             setIsLoading(true)
             const res = await api.get("/exams/results/me")
             if (res.data.success) {
-                setResults(res.data.data)
+                // Filter out results where the exam was deleted (exam_id is null after populate)
+                setResults(res.data.data.filter((r: any) => r.exam_id != null))
             }
         } catch (error) {
             console.error(error)

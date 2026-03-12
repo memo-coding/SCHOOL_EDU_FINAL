@@ -60,6 +60,10 @@ const studentValidators = {
       .trim()
       .isLength({ min: 3 }).withMessage('Student code must be at least 3 characters')
       .escape(),
+    body('payment_method')
+      .optional()
+      .isIn(['monthly', 'per_session'])
+      .withMessage('Invalid payment method'),
     validate
   ],
   update: [
@@ -76,6 +80,10 @@ const studentValidators = {
       .optional()
       .isIn(['paid', 'pending', 'overdue', 'partial'])
       .withMessage('Invalid fee status'),
+    body('payment_method')
+      .optional()
+      .isIn(['monthly', 'per_session'])
+      .withMessage('Invalid payment method'),
     validate
   ]
 };
@@ -110,7 +118,7 @@ const classValidators = {
       .escape(),
     body('grade')
       .notEmpty().withMessage('Grade is required')
-      .isInt({ min: 1, max: 12 }).withMessage('Grade must be between 1 and 12'),
+      .isInt({ min: 1, max: 15 }).withMessage('Grade must be between 1 and 15'),
     body('section')
       .trim()
       .notEmpty().withMessage('Section is required')
@@ -126,6 +134,12 @@ const classValidators = {
       .optional()
       .trim()
       .escape(),
+    body('monthly_tuition_fee')
+      .optional()
+      .isFloat({ min: 0 }).withMessage('Monthly tuition fee must be non-negative'),
+    body('session_fee')
+      .optional()
+      .isFloat({ min: 0 }).withMessage('Session fee must be non-negative'),
     validate
   ],
   update: [
@@ -135,6 +149,18 @@ const classValidators = {
       .optional()
       .isIn(['active', 'inactive'])
       .withMessage('Invalid status'),
+    body('monthly_tuition_fee')
+      .optional()
+      .isFloat({ min: 0 }).withMessage('Monthly tuition fee must be non-negative'),
+    body('session_fee')
+      .optional()
+      .isFloat({ min: 0 }).withMessage('Session fee must be non-negative'),
+    body('subject_ids')
+      .optional()
+      .isArray().withMessage('Subject IDs must be an array'),
+    body('subject_ids.*')
+      .optional()
+      .isMongoId().withMessage('Invalid Subject ID'),
     validate
   ]
 };

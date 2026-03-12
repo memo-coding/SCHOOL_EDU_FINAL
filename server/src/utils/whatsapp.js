@@ -70,8 +70,44 @@ const sendExamResultAlert = async (parentPhone, studentName, examTitle, score, t
     return await sendWhatsAppMessage(parentPhone, message);
 };
 
+/**
+ * Send Fee Payment Alert
+ */
+const sendFeePaymentAlert = async (parentPhone, studentName, amount, feeType) => {
+    const message = `تأكيد استلام من مدرسة SchoolManager: تم استلام مبلغ ${amount} ج.م لـ ${feeType} للطالب ${studentName}. شكراً لكم.`;
+    return await sendWhatsAppMessage(parentPhone, message);
+};
+
+/**
+ * Send Fee Creation Alert
+ */
+const sendFeeCreationAlert = async (parentPhone, studentName, amount, feeType, dueDate) => {
+    const message = `تنبيه مصاريف من مدرسة SchoolManager: تم تسجيل ${feeType} بقيمة ${amount} ج.م للطالب ${studentName}. موعد الاستحقاق: ${dueDate}.`;
+    return await sendWhatsAppMessage(parentPhone, message);
+};
+
+/**
+ * Send Homework Alert
+ */
+const sendHomeworkAlert = async (toPhone, studentName, subjectName, title, dueDate) => {
+    const message = `واجب جديد من مدرسة SchoolManager: تم إضافة واجب جديد في مادة ${subjectName} بعنوان "${title}". آخر موعد للتسليم: ${dueDate}. بالتوفيق يا ${studentName}.`;
+    return await sendWhatsAppMessage(toPhone, message);
+};
+
+/**
+ * Send Homework Graded Alert
+ */
+const sendHomeworkGradedAlert = async (toPhone, studentName, subjectName, title, grade, maxPoints) => {
+    const message = `تنبيه درجات من مدرسة SchoolManager: تم تصحيح الواجب "${title}" في مادة ${subjectName}. حصل ${studentName} على ${grade}/${maxPoints}.`;
+    return await sendWhatsAppMessage(toPhone, message);
+};
+
 module.exports = {
     sendWhatsAppMessage,
     sendAbsenceAlert,
-    sendExamResultAlert
+    sendExamResultAlert,
+    sendFeePaymentAlert,
+    sendFeeCreationAlert,
+    sendHomeworkAlert,
+    sendHomeworkGradedAlert
 };

@@ -66,6 +66,7 @@ export default function StudentsPage() {
 
     const isAdmin = user?.role === ROLES.ADMIN
     const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN
+    const isTeacher = user?.role === ROLES.TEACHER
 
     useEffect(() => {
 
@@ -324,164 +325,171 @@ export default function StudentsPage() {
         }
     }, [dispatch, t])
 
-    const columns: ColumnDef<Student>[] = useMemo(() => [
-        {
-            accessorKey: "student_code",
-            header: t("studentCode"),
-            cell: ({ row }) => (
-                <div className="flex flex-col">
-                    <div className="font-medium">{String(row.getValue("student_code") || '')}</div>
-                    {row.original.deletion_request?.status === 'pending' && (
-                        <div className="flex items-center gap-1 text-[10px] text-orange-500 font-bold animate-pulse">
-                            <AlertCircle className="w-3 h-3" />
-                            {language === 'ar' ? 'حذف معلق' : 'PENDING DELETE'}
-                        </div>
-                    )}
-                </div>
-            ),
-        },
-        {
-            id: "full_name",
-            header: t("fullName"),
-            cell: ({ row }) => {
-                const personalInfo = row.original.user_id?.personal_info
-                if (!personalInfo) return <div>N/A</div>
-                return <div>{`${personalInfo.first_name || ''} ${personalInfo.last_name || ''}`}</div>
-            },
-        },
-        {
-            id: "email",
-            header: t("emailAddress"),
-            cell: ({ row }) => <div>{row.original.user_id?.email || 'N/A'}</div>,
-        },
-        {
-            id: "phone",
-            header: t("phoneNumber") || "Phone",
-            cell: ({ row }) => {
-                const phone = row.original.user_id?.personal_info?.phones?.[0]?.number
-                return <div>{phone || 'N/A'}</div>
-            },
-        },
-        {
-            id: "class_name",
-            header: t("classes"),
-            cell: ({ row }) => {
-                const classObj = row.original.class_id as any
-                if (!classObj) return <div className="text-muted-foreground italic">{language === 'ar' ? 'غير معين' : 'Unassigned'}</div>
-                return <div>{classObj.class_name || 'N/A'}</div>
-            },
-        },
-        {
-            accessorKey: "academic_status",
-            header: t("status"),
-            cell: ({ row }) => <div className="capitalize">{String(row.getValue("academic_status") || '')}</div>,
-        },
-        {
-            accessorKey: "fee_status",
-            header: t("fees"),
-            cell: ({ row }) => <div className="capitalize">{String(row.getValue("fee_status") || '')}</div>,
-        },
-        {
-            id: "absences",
-            header: t("absences"),
-            cell: ({ row }) => {
-                const absences = (row.original as any).total_absences || 0
-                return (
-                    <div className="flex items-center gap-2">
-                        <span className={absences > 5 ? "text-red-500 font-bold" : ""}>{absences}</span>
-                    </div>
-                )
-            },
-        },
-        {
-            id: "attendance_days",
-            header: t("attendance"),
-            cell: ({ row }) => {
-                const daysPresent = (row.original as any).days_present || 0
-                const enrollmentDate = row.original.enrollment_date || row.original.createdAt
-                const start = new Date(enrollmentDate)
-                const enrollmentLabel = start.toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                return (
+    const columns = useMemo(() => {
+        const baseColumns: ColumnDef<Student>[] = [
+            {
+                accessorKey: "student_code",
+                header: t("studentCode"),
+                cell: ({ row }) => (
                     <div className="flex flex-col">
-                        <span className="font-medium text-[#0d9488]">{daysPresent} {t("days")} {t("present")}</span>
-                        <span className="text-[10px] text-muted-foreground">since {enrollmentLabel}</span>
-                    </div>
-                )
-            },
-        },
-        {
-            id: "subjects",
-            header: t("subjects"),
-            cell: ({ row }) => (
-                <StudentSubjectCell
-                    student={row.original}
-                    subjects={studentSubjects[row.original._id]}
-                    isLoading={loadingSubjects.has(row.original._id)}
-                    onFetchSubjects={(id) => fetchStudentSubjects(id)}
-                    onManageSubjects={handleManageSubjects}
-                />
-            ),
-        },
-        {
-            id: "actions",
-            header: "Actions",
-            cell: ({ row }) => {
-                const student = row.original
-                const isPendingDelete = student.deletion_request?.status === 'pending'
-
-                return (
-                    <div className="flex gap-2">
-                        <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(student)}><Pencil className="h-4 w-4" /></Button>
-
-                        {isSuperAdmin ? (
-                            isPendingDelete ? (
-                                <div className="flex gap-1">
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-green-600 hover:text-green-700 hover:bg-green-50"
-                                        onClick={() => handleActionOnDeletionRequest(student._id, 'approved')}
-                                        title={t("approveDeletion") || "Approve Deletion"}
-                                    >
-                                        <Check className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                                        onClick={() => handleActionOnDeletionRequest(student._id, 'rejected')}
-                                        title={t("rejectDeletion") || "Reject Deletion"}
-                                    >
-                                        <X className="h-4 w-4" />
-                                    </Button>
-                                </div>
-                            ) : (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => handleDeleteClick(student._id)}
-                                    title={t("delete") || "Delete"}
-                                >
-                                    <Trash className="h-4 w-4 text-red-500" />
-                                </Button>
-                            )
-                        ) : (
-                            !isPendingDelete && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => handleDeleteClick(student._id)}
-                                    title={t("requestDeletion") || "Request Deletion"}
-                                >
-                                    <Trash className="h-4 w-4 text-orange-500" />
-                                </Button>
-                            )
+                        <div className="font-medium">{String(row.getValue("student_code") || '')}</div>
+                        {row.original.deletion_request?.status === 'pending' && (
+                            <div className="flex items-center gap-1 text-[10px] text-orange-500 font-bold animate-pulse">
+                                <AlertCircle className="w-3 h-3" />
+                                {language === 'ar' ? 'حذف معلق' : 'PENDING DELETE'}
+                            </div>
                         )}
                     </div>
-                )
+                ),
             },
-        },
-    ], [t, language, studentSubjects, loadingSubjects, fetchStudentSubjects, handleManageSubjects, handleUpdateClick, handleDeleteClick, isSuperAdmin, handleActionOnDeletionRequest])
+            {
+                id: "full_name",
+                header: t("fullName"),
+                cell: ({ row }) => {
+                    const personalInfo = row.original.user_id?.personal_info
+                    if (!personalInfo) return <div>N/A</div>
+                    return <div>{`${personalInfo.first_name || ''} ${personalInfo.last_name || ''}`}</div>
+                },
+            },
+            {
+                id: "email",
+                header: t("emailAddress"),
+                cell: ({ row }) => <div>{row.original.user_id?.email || 'N/A'}</div>,
+            },
+            {
+                id: "phone",
+                header: t("phoneNumber") || "Phone",
+                cell: ({ row }) => {
+                    const phone = row.original.user_id?.personal_info?.phones?.[0]?.number
+                    return <div>{phone || 'N/A'}</div>
+                },
+            },
+            {
+                id: "class_name",
+                header: t("classes"),
+                cell: ({ row }) => {
+                    const classObj = row.original.class_id as any
+                    if (!classObj) return <div className="text-muted-foreground italic">{language === 'ar' ? 'غير معين' : 'Unassigned'}</div>
+                    return <div>{classObj.class_name || 'N/A'}</div>
+                },
+            },
+            {
+                accessorKey: "academic_status",
+                header: t("status"),
+                cell: ({ row }) => <div className="capitalize">{String(row.getValue("academic_status") || '')}</div>,
+            },
+            {
+                accessorKey: "fee_status",
+                header: t("fees"),
+                cell: ({ row }) => <div className="capitalize">{String(row.getValue("fee_status") || '')}</div>,
+            },
+            {
+                id: "absences",
+                header: t("absences"),
+                cell: ({ row }) => {
+                    const absences = (row.original as any).total_absences || 0
+                    return (
+                        <div className="flex items-center gap-2">
+                            <span className={absences > 5 ? "text-red-500 font-bold" : ""}>{absences}</span>
+                        </div>
+                    )
+                },
+            },
+            {
+                id: "attendance_days",
+                header: t("attendance"),
+                cell: ({ row }) => {
+                    const daysPresent = (row.original as any).days_present || 0
+                    const enrollmentDate = row.original.enrollment_date || row.original.createdAt
+                    const start = new Date(enrollmentDate)
+                    const enrollmentLabel = start.toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                    return (
+                        <div className="flex flex-col">
+                            <span className="font-medium text-[#0d9488]">{daysPresent} {t("days")} {t("present")}</span>
+                            <span className="text-[10px] text-muted-foreground">since {enrollmentLabel}</span>
+                        </div>
+                    )
+                },
+            },
+            {
+                id: "subjects",
+                header: t("subjects"),
+                cell: ({ row }) => (
+                    <StudentSubjectCell
+                        student={row.original}
+                        subjects={studentSubjects[row.original._id]}
+                        isLoading={loadingSubjects.has(row.original._id)}
+                        onFetchSubjects={(id) => fetchStudentSubjects(id)}
+                        onManageSubjects={isTeacher ? undefined : handleManageSubjects}
+                    />
+                ),
+            },
+            {
+                id: "actions",
+                header: "Actions",
+                cell: ({ row }) => {
+                    const student = row.original
+                    const isPendingDelete = student.deletion_request?.status === 'pending'
+
+                    return (
+                        <div className="flex gap-2">
+                            <Button variant="ghost" size="icon" onClick={() => handleUpdateClick(student)}><Pencil className="h-4 w-4" /></Button>
+
+                            {isSuperAdmin ? (
+                                isPendingDelete ? (
+                                    <div className="flex gap-1">
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="text-green-600 hover:text-green-700 hover:bg-green-50"
+                                            onClick={() => handleActionOnDeletionRequest(student._id, 'approved')}
+                                            title={t("approveDeletion") || "Approve Deletion"}
+                                        >
+                                            <Check className="h-4 w-4" />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                            onClick={() => handleActionOnDeletionRequest(student._id, 'rejected')}
+                                            title={t("rejectDeletion") || "Reject Deletion"}
+                                        >
+                                            <X className="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() => handleDeleteClick(student._id)}
+                                        title={t("delete") || "Delete"}
+                                    >
+                                        <Trash className="h-4 w-4 text-red-500" />
+                                    </Button>
+                                )
+                            ) : (
+                                !isPendingDelete && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() => handleDeleteClick(student._id)}
+                                        title={t("requestDeletion") || "Request Deletion"}
+                                    >
+                                        <Trash className="h-4 w-4 text-orange-500" />
+                                    </Button>
+                                )
+                            )}
+                        </div>
+                    )
+                },
+            },
+        ]
+
+        if (isTeacher) {
+            return baseColumns.filter(col => col.id !== 'actions');
+        }
+        return baseColumns;
+    }, [t, language, studentSubjects, loadingSubjects, fetchStudentSubjects, handleManageSubjects, handleUpdateClick, handleDeleteClick, isSuperAdmin, handleActionOnDeletionRequest, isTeacher])
 
     if (error && students.length === 0) {
         return (
@@ -499,7 +507,9 @@ export default function StudentsPage() {
         <div className="p-6 font-sans relative" dir={dir}>
             <div className="flex justify-between items-center mb-6">
                 <h1 className="text-2xl font-bold">{language === 'ar' ? 'لوحة معلومات الطلاب' : 'Students Dashboard'}</h1>
-                <Button onClick={handleCreateClick}><Plus className="mr-2 h-4 w-4" /> {language === 'ar' ? 'إنشاء طالب' : 'Create Student'}</Button>
+                {!isTeacher && (
+                    <Button onClick={handleCreateClick}><Plus className="mr-2 h-4 w-4" /> {language === 'ar' ? 'إنشاء طالب' : 'Create Student'}</Button>
+                )}
             </div>
 
             <StudentStats stats={stats} />

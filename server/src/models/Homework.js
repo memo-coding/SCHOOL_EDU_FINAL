@@ -55,6 +55,17 @@ const homeworkSchema = new mongoose.Schema({
         ref: 'Class',
         required: [true, 'Class is required']
     },
+    class_subject_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'ClassSubject',
+        required: true
+    },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     subject_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Subject',

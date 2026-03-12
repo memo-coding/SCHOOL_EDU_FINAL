@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import api from "@/lib/axios"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import { fetchAllDashboardData } from "@/store/slices/dashboardDataSlice"
+import { ROLES } from "@/config/constants"
 
 import { ClassStats } from "@/components/dashboard/classes/ClassStats"
 import { ClassFilters, ClassFilterKey } from "@/components/dashboard/classes/ClassFilters"
@@ -18,6 +19,7 @@ import { ClassDialogs } from "@/components/dashboard/classes/ClassDialogs"
 export default function ClassesPage() {
     const dispatch = useAppDispatch()
     const { classes, subjects: allAvailableSubjects, loading, error: reduxError } = useAppSelector((state) => state.dashboardData)
+    const { user } = useAppSelector((state) => state.auth)
     const [error, setError] = useState<string | null>(null)
     const [selectedSubjectIds, setSelectedSubjectIds] = useState<Set<string>>(new Set())
 
@@ -70,6 +72,8 @@ export default function ClassesPage() {
 
         return { totalClasses, activeClasses, totalStudents, totalCapacity }
     }, [classes])
+
+    const isTeacher = user?.role === ROLES.TEACHER
 
     const [editingClass, setEditingClass] = useState<any | null>(null)
     const [deletingClassId, setDeletingClassId] = useState<string | null>(null)
@@ -197,10 +201,12 @@ export default function ClassesPage() {
         <div className="p-6">
             <div className="flex justify-between items-center mb-6">
                 <h1 className="text-2xl font-bold">Classes Dashboard</h1>
-                <Button onClick={handleCreateClick}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create Class
-                </Button>
+                {!isTeacher && (
+                    <Button onClick={handleCreateClick}>
+                        <Plus className="mr-2 h-4 w-4" />
+                        Create Class
+                    </Button>
+                )}
             </div>
 
             <ClassStats stats={stats} />
@@ -216,6 +222,7 @@ export default function ClassesPage() {
                 data={filteredClasses}
                 onUpdate={handleUpdateClick}
                 onDelete={handleDeleteClick}
+                isTeacher={isTeacher}
             />
 
             <ClassDialogs

@@ -6,6 +6,12 @@ const notificationSchema = new mongoose.Schema({
         ref: 'User',
         default: null // null means sent to everyone (global notification)
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     sender: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',

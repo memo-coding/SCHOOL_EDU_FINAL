@@ -6,6 +6,12 @@ const staffAttendanceSchema = new mongoose.Schema({
         ref: 'Staff',
         required: [true, 'Staff reference is required']
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     date: {
         type: Date,
         required: [true, 'Date is required']

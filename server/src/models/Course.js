@@ -25,6 +25,9 @@ const materialSchema = new mongoose.Schema({
     uploaded_at: {
         type: Date,
         default: Date.now
+    },
+    thumbnail: {
+        type: String // Path to video thumbnail/cover
     }
 }, { _id: true });
 
@@ -33,6 +36,12 @@ const courseSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'ClassSubject',
         required: true
+    },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
     },
     title: {
         type: String,
@@ -49,9 +58,36 @@ const courseSchema = new mongoose.Schema({
         required: false
     },
     materials: [materialSchema],
+    is_free: {
+        type: Boolean,
+        default: true
+    },
+    price: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    paid_students: [{
+        student_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Student'
+        },
+        paid_at: {
+            type: Date,
+            default: Date.now
+        },
+        payment_method: {
+            type: String,
+            enum: ['cash', 'bank_transfer', 'mobile_wallet', 'online'],
+            default: 'cash'
+        }
+    }],
     is_active: {
         type: Boolean,
         default: true
+    },
+    thumbnail: {
+        type: String // Path to course cover image
     }
 }, {
     timestamps: true,

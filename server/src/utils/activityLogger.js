@@ -78,6 +78,7 @@ const logActivity = async (req, action, target, details = {}, extraDetails = {})
 
         await ActivityLog.create({
             actor: req.user._id,
+            org_id: req.org_id,
             action,
             target: targetDescription,
             model,

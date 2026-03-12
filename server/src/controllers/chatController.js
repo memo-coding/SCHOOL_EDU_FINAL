@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const Message = require('../models/Message');
 const User = require('../models/User');
@@ -25,6 +26,7 @@ const getChatHistory = asyncHandler(async (req, res) => {
 
     // OPTIMIZED: Use lean() for faster query
     const messages = await Message.find({
+        org_id: req.org_id,
         $or: [
             { sender: currentUserId, recipient: userId },
             { sender: userId, recipient: currentUserId }
@@ -64,7 +66,7 @@ const getContactsForUser = async (currentUser) => {
 
     // 1. Fetch relevant contacts based on role - OPTIMIZED with Promise.all where possible
     if (role === ROLES.SUPER_ADMIN || role === ROLES.ADMIN) {
-        contacts = await User.find({ is_active: true, _id: { $ne: _id } })
+        contacts = await User.find({ is_active: true, org_id: currentUser.org_id, _id: { $ne: _id } })
             .select(projection)
             .lean();
         contactIds = contacts.map(c => c._id);
@@ -72,16 +74,19 @@ const getContactsForUser = async (currentUser) => {
     else if (role === ROLES.TEACHER) {
         // OPTIMIZED: Parallel fetch for admins and teacher record
         const [admins, teacherRecord] = await Promise.all([
-            User.find({ role: { $in: [ROLES.SUPER_ADMIN, ROLES.ADMIN] }, is_active: true })
+            User.find({ role: { $in: [ROLES.SUPER_ADMIN, ROLES.ADMIN] }, is_active: true, org_id: currentUser.org_id })
                 .select(projection)
                 .lean(),
-            Teacher.findOne({ user_id: _id }).select('_id').lean()
+            Teacher.findOne({ user_id: _id, org_id: currentUser.org_id }).select('_id').lean()
         ]);
 
         let studentUsers = [];
         if (teacherRecord) {
             // OPTIMIZED: Single aggregation instead of multiple queries
             studentUsers = await Student.aggregate([
+                {
+                    $match: { org_id: new mongoose.Types.ObjectId(currentUser.org_id) }
+                },
                 {
                     $lookup: {
                         from: 'classsubjects',
@@ -133,16 +138,19 @@ const getContactsForUser = async (currentUser) => {
     else if (role === ROLES.STUDENT) {
         // OPTIMIZED: Parallel fetch for admins and student record
         const [admins, studentRecord] = await Promise.all([
-            User.find({ role: { $in: [ROLES.SUPER_ADMIN, ROLES.ADMIN] }, is_active: true })
+            User.find({ role: { $in: [ROLES.SUPER_ADMIN, ROLES.ADMIN] }, is_active: true, org_id: currentUser.org_id })
                 .select(projection)
                 .lean(),
-            Student.findOne({ user_id: _id }).select('class_id').lean()
+            Student.findOne({ user_id: _id, org_id: currentUser.org_id }).select('class_id').lean()
         ]);
 
         let teacherUsers = [];
         if (studentRecord && studentRecord.class_id) {
             // OPTIMIZED: Single aggregation instead of multiple queries
             teacherUsers = await Teacher.aggregate([
+                {
+                    $match: { org_id: new mongoose.Types.ObjectId(currentUser.org_id) }
+                },
                 {
                     $lookup: {
                         from: 'classsubjects',
@@ -195,6 +203,7 @@ const getContactsForUser = async (currentUser) => {
         contacts = await User.find({
             role: { $in: [ROLES.SUPER_ADMIN, ROLES.ADMIN] },
             is_active: true,
+            org_id: currentUser.org_id,
             _id: { $ne: _id }
         }).select(projection).lean();
         contactIds = contacts.map(c => c._id);
@@ -206,6 +215,7 @@ const getContactsForUser = async (currentUser) => {
     const stats = await Message.aggregate([
         {
             $match: {
+                org_id: new mongoose.Types.ObjectId(currentUser.org_id),
                 $or: [
                     { sender: _id, recipient: { $in: contactIds } },
                     { sender: { $in: contactIds }, recipient: _id }
@@ -253,7 +263,7 @@ const getContactsForUser = async (currentUser) => {
 
 // OPTIMIZED: Helper - Check if chat is allowed with lean() and Promise.all
 const checkChatPermission = async (sender, recipientId) => {
-    const recipient = await User.findById(recipientId).select('role').lean();
+    const recipient = await User.findOne({ _id: recipientId, org_id: sender.org_id }).select('role').lean();
     if (!recipient) return false;
 
     // Admins can chat with anyone
@@ -262,21 +272,21 @@ const checkChatPermission = async (sender, recipientId) => {
 
     // Teacher-Student relations
     if (sender.role === ROLES.TEACHER && recipient.role === ROLES.STUDENT) {
-        return checkTeacherStudentRelation(sender._id, recipientId);
+        return checkTeacherStudentRelation(sender._id, recipientId, sender.org_id);
     }
     if (sender.role === ROLES.STUDENT && recipient.role === ROLES.TEACHER) {
-        return checkTeacherStudentRelation(recipientId, sender._id);
+        return checkTeacherStudentRelation(recipientId, sender._id, sender.org_id);
     }
 
     return false;
 };
 
 // OPTIMIZED: Check teacher-student relation with Promise.all
-const checkTeacherStudentRelation = async (teacherUserId, studentUserId) => {
+const checkTeacherStudentRelation = async (teacherUserId, studentUserId, org_id) => {
     // OPTIMIZED: Parallel fetch both records
     const [teacherRecord, studentRecord] = await Promise.all([
-        Teacher.findOne({ user_id: teacherUserId }).select('_id').lean(),
-        Student.findOne({ user_id: studentUserId }).select('class_id').lean()
+        Teacher.findOne({ user_id: teacherUserId, org_id }).select('_id').lean(),
+        Student.findOne({ user_id: studentUserId, org_id }).select('class_id').lean()
     ]);
 
     if (!teacherRecord || !studentRecord) return false;
@@ -284,7 +294,8 @@ const checkTeacherStudentRelation = async (teacherUserId, studentUserId) => {
     // Check if teacher teaches in student's class
     const relation = await ClassSubject.findOne({
         'teachers.teacher_id': teacherRecord._id,
-        'class_id': studentRecord.class_id
+        'class_id': studentRecord.class_id,
+        org_id: org_id
     }).select('_id').lean();
 
     return !!relation;

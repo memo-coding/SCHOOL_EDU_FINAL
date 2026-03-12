@@ -198,9 +198,15 @@ export function HomeworkCard({
                     ) : (
                         <>
                             {hasSubmitted ? (
-                                <Button variant="outline" size="sm" className="flex-1" disabled>
-                                    {homework.my_submission?.status === 'graded' ? 'View Grade' : 'Submitted'}
-                                </Button>
+                                homework.my_submission?.status === 'graded' ? (
+                                    <div className="flex-1 px-4 py-2 rounded-lg bg-green-500/10 border border-green-500/30 text-green-600 font-bold text-center text-sm shadow-inner">
+                                        Score: {homework.my_submission?.grade ?? '??'}/{homework.max_points}
+                                    </div>
+                                ) : (
+                                    <Button variant="outline" size="sm" className="flex-1" disabled>
+                                        Submitted
+                                    </Button>
+                                )
                             ) : isPastDue && !homework.allow_late_submission ? (
                                 <Button variant="secondary" size="sm" className="flex-1" disabled>
                                     Deadline Passed

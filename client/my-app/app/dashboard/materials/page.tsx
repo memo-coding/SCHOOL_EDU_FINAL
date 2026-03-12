@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Plus, File, Video, Link as LinkIcon, Trash, Download, Filter, X } from "lucide-react"
+import { Plus, File, Video, Link as LinkIcon, Trash, Download, Filter, X, Edit } from "lucide-react"
 import { LoadingSpinner, EmptyState, FilterMenu } from "@/components/shared"
 import api from "@/lib/axios"
 import { toast } from "sonner"
@@ -15,19 +15,31 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 export default function MaterialsPage() {
-    const { user } = useAppSelector((state) => state.auth)
+    const { user, token } = useAppSelector((state) => state.auth)
     const [materials, setMaterials] = useState<any[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [isUploading, setIsUploading] = useState(false)
     const [open, setOpen] = useState(false)
 
-    // Form state
+    // Upload form state
     const [title, setTitle] = useState("")
     const [type, setType] = useState<"file" | "video" | "link">("file")
     const [file, setFile] = useState<File | null>(null)
     const [url, setUrl] = useState("")
     const [description, setDescription] = useState("")
+    const [thumbnailFile, setThumbnailFile] = useState<File | null>(null)
     const [filterType, setFilterType] = useState<string>("")
+
+    // Edit state
+    const [editOpen, setEditOpen] = useState(false)
+    const [editId, setEditId] = useState<string | null>(null)
+    const [editTitle, setEditTitle] = useState("")
+    const [editType, setEditType] = useState<"file" | "video" | "link">("file")
+    const [editFile, setEditFile] = useState<File | null>(null)
+    const [editUrl, setEditUrl] = useState("")
+    const [editDescription, setEditDescription] = useState("")
+    const [editThumbnailFile, setEditThumbnailFile] = useState<File | null>(null)
+    const [isEditing, setIsEditing] = useState(false)
 
     useEffect(() => {
         fetchMaterials()
@@ -56,6 +68,7 @@ export default function MaterialsPage() {
         formData.append('description', description)
         if (file) formData.append('file', file)
         if (url) formData.append('url', url)
+        if (thumbnailFile) formData.append('thumbnail', thumbnailFile)
 
         try {
             setIsUploading(true)
@@ -72,6 +85,7 @@ export default function MaterialsPage() {
                 setFile(null)
                 setUrl("")
                 setDescription("")
+                setThumbnailFile(null)
             }
         } catch (error) {
             toast.error("Failed to upload material")
@@ -93,7 +107,46 @@ export default function MaterialsPage() {
         }
     }
 
-    const isAuthorized = user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'super_admin'
+    const openEditDialog = (material: any) => {
+        setEditId(material._id)
+        setEditTitle(material.title || "")
+        setEditType(material.type || "file")
+        setEditUrl(material.type === 'link' ? (material.url || "") : "")
+        setEditDescription(material.description || "")
+        setEditFile(null)
+        setEditThumbnailFile(null)
+        setEditOpen(true)
+    }
+
+    const handleEdit = async () => {
+        if (!editTitle) return toast.error("Title is required")
+
+        const formData = new FormData()
+        formData.append('title', editTitle)
+        formData.append('type', editType)
+        formData.append('description', editDescription)
+        if (editFile) formData.append('file', editFile)
+        if (editType === 'link' && editUrl) formData.append('url', editUrl)
+        if (editThumbnailFile) formData.append('thumbnail', editThumbnailFile)
+
+        try {
+            setIsEditing(true)
+            const res = await api.put(`/materials/${editId}`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            })
+            if (res.data.success) {
+                toast.success("Material updated successfully")
+                setEditOpen(false)
+                fetchMaterials()
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || "Failed to update material")
+        } finally {
+            setIsEditing(false)
+        }
+    }
+
+    const isAuthorized = user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'super_admin' || user?.role === 'system_owner'
 
     const filteredMaterials = materials.filter(m => !filterType || m.type === filterType)
 
@@ -162,6 +215,10 @@ export default function MaterialsPage() {
                                         <Label>Description</Label>
                                         <Input value={description} onChange={(e) => setDescription(e.target.value)} />
                                     </div>
+                                    <div className="space-y-2">
+                                        <Label>Thumbnail (Optional)</Label>
+                                        <Input type="file" accept="image/*" onChange={(e) => setThumbnailFile(e.target.files?.[0] || null)} />
+                                    </div>
                                 </div>
                                 <DialogFooter>
                                     <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
@@ -174,6 +231,61 @@ export default function MaterialsPage() {
                     )}
                 </div>
             </div>
+
+            {/* Edit Material Dialog */}
+            <Dialog open={editOpen} onOpenChange={setEditOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Edit Material</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        <div className="space-y-2">
+                            <Label>Title</Label>
+                            <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Type</Label>
+                            <Select value={editType} onValueChange={(v: any) => setEditType(v)}>
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="file">File (PDF, Doc, etc.)</SelectItem>
+                                    <SelectItem value="video">Video</SelectItem>
+                                    <SelectItem value="link">External Link</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        {editType === 'link' ? (
+                            <div className="space-y-2">
+                                <Label>URL</Label>
+                                <Input value={editUrl} onChange={(e) => setEditUrl(e.target.value)} placeholder="https://..." />
+                            </div>
+                        ) : (
+                            <div className="space-y-2">
+                                <Label>Replace File (Optional)</Label>
+                                <Input type="file" onChange={(e) => setEditFile(e.target.files?.[0] || null)} />
+                                <p className="text-xs text-muted-foreground">Leave empty to keep the current file.</p>
+                            </div>
+                        )}
+                        <div className="space-y-2">
+                            <Label>Description</Label>
+                            <Input value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Replace Thumbnail (Optional)</Label>
+                            <Input type="file" accept="image/*" onChange={(e) => setEditThumbnailFile(e.target.files?.[0] || null)} />
+                            <p className="text-xs text-muted-foreground">Leave empty to keep the current thumbnail.</p>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
+                        <Button onClick={handleEdit} disabled={isEditing}>
+                            {isEditing ? "Saving..." : "Save Changes"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {isLoading ? (
                 <div className="flex justify-center p-12">
@@ -197,18 +309,37 @@ export default function MaterialsPage() {
                                         </div>
                                         <div>
                                             <h3 className="font-semibold truncate max-w-[150px]">{m.title}</h3>
-                                            {m.type && (
-                                                <Badge variant="outline" className="text-[10px] uppercase">{m.type}</Badge>
-                                            )}
+                                            <div className="flex gap-1 items-center mt-1">
+                                                {m.type && (
+                                                    <Badge variant="outline" className="text-[10px] uppercase">{m.type}</Badge>
+                                                )}
+                                                {m.thumbnail && (
+                                                    <Badge variant="secondary" className="text-[10px] uppercase">Image</Badge>
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
                                     {isAuthorized && (
-                                        <Button variant="ghost" size="icon" onClick={() => handleDelete(m._id)} className="text-destructive h-8 w-8">
-                                            <Trash className="w-4 h-4" />
-                                        </Button>
+                                        <div className="flex gap-1">
+                                            <Button variant="ghost" size="icon" onClick={() => openEditDialog(m)} className="text-primary h-8 w-8">
+                                                <Edit className="w-4 h-4" />
+                                            </Button>
+                                            <Button variant="ghost" size="icon" onClick={() => handleDelete(m._id)} className="text-destructive h-8 w-8">
+                                                <Trash className="w-4 h-4" />
+                                            </Button>
+                                        </div>
                                     )}
                                 </div>
-                                <div className="p-4 pt-0">
+                                {m.thumbnail && (
+                                    <div className="aspect-video w-full overflow-hidden border-y bg-muted/30">
+                                        <img
+                                            src={`/api/download/view/${m.thumbnail.replace(/^\/?uploads\//, '')}${token ? `?token=${encodeURIComponent(token)}` : ''}`}
+                                            alt={m.title}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    </div>
+                                )}
+                                <div className="p-4 pt-4">
                                     <p className="text-sm text-muted-foreground line-clamp-2 min-h-[40px]">
                                         {m.description || "No description provided."}
                                     </p>
@@ -239,3 +370,4 @@ export default function MaterialsPage() {
         </div>
     )
 }
+

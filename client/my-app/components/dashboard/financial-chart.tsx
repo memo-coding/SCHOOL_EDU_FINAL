@@ -25,7 +25,8 @@ export function FinancialHealthChart({ data }: FinancialHealthProps) {
     const chartData = useMemo(() => {
         return [
             { name: "paid", value: data.paid, fill: COLORS.paid },
-            { name: "pending", value: data.pending + data.partial, fill: COLORS.pending },
+            { name: "pending", value: data.pending, fill: COLORS.pending },
+            { name: "partial", value: data.partial, fill: COLORS.partial },
             { name: "unpaid", value: data.overdue, fill: COLORS.overdue },
         ].filter(item => item.value > 0)
     }, [data])
@@ -33,6 +34,7 @@ export function FinancialHealthChart({ data }: FinancialHealthProps) {
     const chartConfig = {
         paid: { label: "Paid", color: COLORS.paid },
         pending: { label: "Pending", color: COLORS.pending },
+        partial: { label: "Partial", color: COLORS.partial },
         unpaid: { label: "Unpaid", color: COLORS.overdue },
     } satisfies ChartConfig
 

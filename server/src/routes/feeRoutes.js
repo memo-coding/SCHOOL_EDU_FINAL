@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   getFees,
+  getMyFees,
   getStudentFees,
   createFee,
   recordPayment,
@@ -14,6 +15,7 @@ const { feeValidators, mongoIdValidator, paginationValidator } = require('../mid
 
 router.use(protect);
 
+router.get('/my-fees', getMyFees);
 router.get('/', checkPermission('fees', 'read'), paginationValidator, getFees);
 router.get('/student/:student_id', checkPermission('fees', 'read'), getStudentFees);
 router.get('/class/:class_id/report', checkPermission('reports', 'read'), getClassFeeReport);

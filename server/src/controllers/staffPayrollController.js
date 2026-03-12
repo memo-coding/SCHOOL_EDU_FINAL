@@ -1,4 +1,4 @@
-const { Staff, StaffPayroll, StaffAdjustment, StaffAttendance, Notification } = require('../models');
+const { Staff, StaffPayroll, StaffAdjustment, StaffAttendance, Notification, Setting } = require('../models');
 const { getIO } = require('../socket');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const { ADJUSTMENT_TYPES } = require('../config/constants');
@@ -11,6 +11,7 @@ const applyAdjustment = asyncHandler(async (req, res) => {
 
     const adjustment = await StaffAdjustment.create({
         staff_id,
+        org_id: req.org_id,
         type,
         amount,
         reason,
@@ -19,7 +20,7 @@ const applyAdjustment = asyncHandler(async (req, res) => {
 
     // Create and send notification
     try {
-        const staff = await Staff.findById(staff_id).select('user_id');
+        const staff = await Staff.findOne({ _id: staff_id, org_id: req.org_id }).select('user_id');
         if (staff && staff.user_id) {
             const io = getIO();
             const isBonus = type === 'bonus';
@@ -34,7 +35,8 @@ const applyAdjustment = asyncHandler(async (req, res) => {
                 messageAr: isBonus
                     ? `تم إضافة مكافأة بقيمة ${amount} - السبب: ${reason}`
                     : `تم إضافة خصم بقيمة ${amount} - السبب: ${reason}`,
-                type: isBonus ? 'success' : 'warning'
+                type: isBonus ? 'success' : 'warning',
+                org_id: req.org_id
             };
 
             const notification = await Notification.create(notificationData);
@@ -65,16 +67,21 @@ const generatePayroll = asyncHandler(async (req, res) => {
     const { month, year, staff_id } = req.body;
 
     // Filter staff to process
-    const staffFilter = { status: 'active' };
+    const staffFilter = { status: 'active', org_id: req.org_id };
     if (staff_id) staffFilter._id = staff_id;
 
     const staffMembers = await Staff.find(staffFilter);
     const payrolls = [];
 
+    // Fetch absent deduction multiplier setting
+    const multiplierSetting = await Setting.findOne({ key: 'absent_deduction_multiplier' });
+    const multiplier = multiplierSetting && multiplierSetting.value ? parseFloat(multiplierSetting.value) : 1;
+
     for (const staff of staffMembers) {
         // Find pending adjustments for this staff
         const pendingAdjustments = await StaffAdjustment.find({
             staff_id: staff._id,
+            org_id: req.org_id,
             applied_to_payroll: false,
             status: 'applied'
         });
@@ -99,19 +106,20 @@ const generatePayroll = asyncHandler(async (req, res) => {
 
         const absences = await StaffAttendance.countDocuments({
             staff_id: staff._id,
+            org_id: req.org_id,
             date: { $gte: startDate, $lte: endDate },
             status: 'absent'
         });
 
         const dailyRate = staff.basic_salary / 30;
-        const absent_deductions = parseFloat((absences * dailyRate).toFixed(2));
+        const absent_deductions = parseFloat((absences * dailyRate * multiplier).toFixed(2));
 
         const net_salary = (staff.basic_salary + (staff.allowances || 0) + total_bonuses) - total_penalties - absent_deductions;
 
         try {
             // Create payroll record
             const payroll = await StaffPayroll.findOneAndUpdate(
-                { staff_id: staff._id, month, year },
+                { staff_id: staff._id, month, year, org_id: req.org_id },
                 {
                     base_salary: staff.basic_salary,
                     total_bonuses,
@@ -119,14 +127,15 @@ const generatePayroll = asyncHandler(async (req, res) => {
                     absent_deductions,
                     net_salary,
                     adjustments: adjustmentIds,
-                    status: 'pending'
+                    status: 'pending',
+                    org_id: req.org_id
                 },
                 { upsert: true, new: true, runValidators: true }
             );
 
             // Mark adjustments as applied
             await StaffAdjustment.updateMany(
-                { _id: { $in: adjustmentIds } },
+                { _id: { $in: adjustmentIds }, org_id: req.org_id },
                 { applied_to_payroll: true }
             );
 
@@ -142,7 +151,8 @@ const generatePayroll = asyncHandler(async (req, res) => {
                     titleAr: 'تم إصدار كشف الراتب',
                     messageEn: `Your payroll for ${month}/${year} has been generated. Net Salary: ${net_salary}`,
                     messageAr: `تم إصدار كشف الراتب الخاص بك لشهر ${month}/${year}. الراتب الصافي: ${net_salary}`,
-                    type: 'info'
+                    type: 'info',
+                    org_id: req.org_id
                 };
 
                 const notification = await Notification.create(notificationData);
@@ -176,7 +186,7 @@ const generatePayroll = asyncHandler(async (req, res) => {
 const getPayrollHistory = asyncHandler(async (req, res) => {
     const { month, year, staff_id, status } = req.query;
 
-    const filter = {};
+    const filter = { org_id: req.org_id };
     if (month) filter.month = parseInt(month);
     if (year) filter.year = parseInt(year);
     if (staff_id) filter.staff_id = staff_id;
@@ -206,7 +216,7 @@ const getPayrollHistory = asyncHandler(async (req, res) => {
 const updatePayrollStatus = asyncHandler(async (req, res) => {
     const { status, payment_date, payment_method } = req.body;
 
-    const payroll = await StaffPayroll.findByIdAndUpdate(req.params.id, {
+    const payroll = await StaffPayroll.findOneAndUpdate({ _id: req.params.id, org_id: req.org_id }, {
         status,
         payment_date: payment_date || (status === 'paid' ? Date.now() : undefined),
         payment_method

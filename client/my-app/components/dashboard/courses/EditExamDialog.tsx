@@ -19,15 +19,24 @@ interface Question {
     points: number
 }
 
+interface CourseInfo {
+    classId?: string
+    subjectId?: string
+    grade?: number
+    className?: string
+    subjectName?: string
+}
+
 interface EditExamDialogProps {
     exam: any
     courseId: string
     materials?: any[]
+    courseInfo?: CourseInfo
     onSuccess: () => void
     children?: React.ReactNode
 }
 
-export function EditExamDialog({ exam, courseId, materials = [], onSuccess, children }: EditExamDialogProps) {
+export function EditExamDialog({ exam, courseId, materials = [], courseInfo, onSuccess, children }: EditExamDialogProps) {
     const [open, setOpen] = useState(false)
     const [loading, setLoading] = useState(false)
     const [isDeleting, setIsDeleting] = useState(false)
@@ -64,6 +73,15 @@ export function EditExamDialog({ exam, courseId, materials = [], onSuccess, chil
             fetchClassesAndSubjects()
         }
     }, [open])
+
+    // Auto-populate from course info when type is homework
+    useEffect(() => {
+        if (type === 'homework' && courseInfo) {
+            if (courseInfo.grade) setGrade(courseInfo.grade.toString())
+            if (courseInfo.classId) setClassId(courseInfo.classId)
+            if (courseInfo.subjectId) setSubjectId(courseInfo.subjectId)
+        }
+    }, [type, courseInfo])
 
     const fetchClassesAndSubjects = async () => {
         try {
@@ -128,8 +146,10 @@ export function EditExamDialog({ exam, courseId, materials = [], onSuccess, chil
 
     const handleSubmit = async () => {
         if (!title) return toast.error("Exam title is required")
-        if (!classId || classId === "none") return toast.error("Please select a class")
-        if (!subjectId || subjectId === "none") return toast.error("Please select a subject")
+        if (type !== 'homework') {
+            if (!classId || classId === "none") return toast.error("Please select a class")
+            if (!subjectId || subjectId === "none") return toast.error("Please select a subject")
+        }
         if (type === 'homework' && !linkedMaterialId) return toast.error("Please select a video to link")
         if (questions.some(q => !q.text || q.options.some(o => !o))) {
             return toast.error("Please fill all questions and options")
@@ -150,13 +170,19 @@ export function EditExamDialog({ exam, courseId, materials = [], onSuccess, chil
                 title: title.trim(),
                 type,
                 linked_material_id: type === 'homework' ? (linkedMaterialId || null) : null,
-                duration: Number(duration),
+                duration: type === 'homework' ? 0 : Number(duration),
                 passingScore: Number(passingScore),
                 questions: cleanedQuestions,
                 course_id: (courseId && courseId !== "none") ? courseId : null,
-                class_id: (classId && classId !== "none") ? classId : null,
-                subject_id: (subjectId && subjectId !== "none") ? subjectId : null,
-                grade: Number(grade)
+                grade: type === 'homework' && courseInfo?.grade ? Number(courseInfo.grade) : Number(grade)
+            }
+
+            if (type === 'homework' && courseInfo) {
+                payload.class_id = courseInfo.classId || null
+                payload.subject_id = courseInfo.subjectId || null
+            } else {
+                payload.class_id = (classId && classId !== "none") ? classId : null
+                payload.subject_id = (subjectId && subjectId !== "none") ? subjectId : null
             }
 
             console.log("[DEBUG-EXAM] Updating with payload:", payload)
@@ -233,60 +259,86 @@ export function EditExamDialog({ exam, courseId, materials = [], onSuccess, chil
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-4">
-                            <div className="space-y-2">
-                                <Label>Target Grade</Label>
-                                <Select value={grade} onValueChange={setGrade}>
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {[...Array(12)].map((_, i) => (
-                                            <SelectItem key={i + 1} value={(i + 1).toString()}>Grade {i + 1}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                        {type === 'homework' && courseInfo ? (
+                            <div className="grid grid-cols-3 gap-4">
+                                <div className="space-y-2">
+                                    <Label className="text-muted-foreground">Grade</Label>
+                                    <div className="px-3 py-2 rounded-md border bg-muted/50 text-sm font-medium">Grade {courseInfo.grade || 'N/A'}</div>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label className="text-muted-foreground">Class</Label>
+                                    <div className="px-3 py-2 rounded-md border bg-muted/50 text-sm font-medium">{courseInfo.className || 'From course'}</div>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label className="text-muted-foreground">Subject</Label>
+                                    <div className="px-3 py-2 rounded-md border bg-muted/50 text-sm font-medium">{courseInfo.subjectName || 'From course'}</div>
+                                </div>
+                                <p className="col-span-3 text-[10px] text-muted-foreground -mt-2">Auto-filled from course information.</p>
                             </div>
-                            <div className="space-y-2">
-                                <Label>Class</Label>
-                                <Select value={classId} onValueChange={handleClassChange}>
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select Class" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="none">All Classes</SelectItem>
-                                        {Array.isArray(classes) && classes.filter(c => !grade || c.grade.toString() === grade).map(c => (
-                                            <SelectItem key={c._id} value={c._id}>{c.class_name}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                        ) : (
+                            <div className="grid grid-cols-3 gap-4">
+                                <div className="space-y-2">
+                                    <Label>Target Grade</Label>
+                                    <Select value={grade} onValueChange={setGrade}>
+                                        <SelectTrigger>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {[...Array(12)].map((_, i) => (
+                                                <SelectItem key={i + 1} value={(i + 1).toString()}>Grade {i + 1}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Class</Label>
+                                    <Select value={classId} onValueChange={handleClassChange}>
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="Select Class" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">All Classes</SelectItem>
+                                            {Array.isArray(classes) && classes.filter(c => !grade || c.grade.toString() === grade).map(c => (
+                                                <SelectItem key={c._id} value={c._id}>{c.class_name}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Subject</Label>
+                                    <Select value={subjectId} onValueChange={setSubjectId}>
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="Select Subject" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {Array.isArray(subjects) && subjects.map(s => (
+                                                <SelectItem key={s._id} value={s._id}>{s.subject_name}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                             </div>
-                            <div className="space-y-2">
-                                <Label>Subject</Label>
-                                <Select value={subjectId} onValueChange={setSubjectId}>
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select Subject" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {Array.isArray(subjects) && subjects.map(s => (
-                                            <SelectItem key={s._id} value={s._id}>{s.subject_name}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-4">
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label>Duration (mins)</Label>
-                                    <Input type="number" value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+                            {type !== 'homework' && (
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div className="space-y-2">
+                                        <Label>Duration (mins)</Label>
+                                        <Input type="number" value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Pass Score (%)</Label>
+                                        <Input type="number" value={passingScore} onChange={(e) => setPassingScore(Number(e.target.value))} />
+                                    </div>
                                 </div>
+                            )}
+                            {type === 'homework' && (
                                 <div className="space-y-2">
                                     <Label>Pass Score (%)</Label>
                                     <Input type="number" value={passingScore} onChange={(e) => setPassingScore(Number(e.target.value))} />
                                 </div>
-                            </div>
+                            )}
                             {type === 'homework' && (
                                 <div className="space-y-2">
                                     <Label>Linked Video</Label>

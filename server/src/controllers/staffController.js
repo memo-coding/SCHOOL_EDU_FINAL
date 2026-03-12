@@ -1,4 +1,4 @@
-const { Staff, User, StaffAttendance, StaffAdjustment, StaffPayroll } = require('../models');
+const { Staff, User, StaffAttendance, StaffAdjustment, StaffPayroll, Setting } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION, STAFF_STATUS } = require('../config/constants');
 const mongoose = require('mongoose');
@@ -11,7 +11,7 @@ const getStaffList = asyncHandler(async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
     const skip = (page - 1) * limit;
 
-    const filter = {};
+    const filter = { org_id: req.org_id };
     if (req.query.status) filter.status = req.query.status;
     if (req.query.department) filter.department = req.query.department;
 
@@ -43,24 +43,24 @@ const getStaffList = asyncHandler(async (req, res) => {
 // @access  Admin/Super Admin
 const getStaffDetails = asyncHandler(async (req, res) => {
     const staffId = req.params.id;
-    const staff = await Staff.findById(staffId).populate('user_id', '-password');
+    const staff = await Staff.findOne({ _id: staffId, org_id: req.org_id }).populate('user_id', '-password');
 
     if (!staff) {
         return res.status(404).json({ success: false, message: 'Staff not found' });
     }
 
     // Get recent attendance
-    const attendance = await StaffAttendance.find({ staff_id: staffId })
+    const attendance = await StaffAttendance.find({ staff_id: staffId, org_id: req.org_id })
         .sort({ date: -1 })
         .limit(30);
 
     // Get recent adjustments
-    const adjustments = await StaffAdjustment.find({ staff_id: staffId })
+    const adjustments = await StaffAdjustment.find({ staff_id: staffId, org_id: req.org_id })
         .sort({ date: -1 })
         .limit(10);
 
     // Get recent payrolls
-    const payrolls = await StaffPayroll.find({ staff_id: staffId })
+    const payrolls = await StaffPayroll.find({ staff_id: staffId, org_id: req.org_id })
         .sort({ year: -1, month: -1 })
         .limit(12);
 
@@ -83,12 +83,12 @@ const getStaffDetails = asyncHandler(async (req, res) => {
 const createStaff = asyncHandler(async (req, res) => {
     const { user_id, job_title, department, basic_salary, allowances, employment_date, bank_info, contract_type } = req.body;
 
-    const user = await User.findById(user_id);
+    const user = await User.findOne({ _id: user_id, org_id: req.org_id });
     if (!user) {
         return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const existingStaff = await Staff.findOne({ user_id });
+    const existingStaff = await Staff.findOne({ user_id, org_id: req.org_id });
     if (existingStaff) {
         return res.status(400).json({ success: false, message: 'User is already registered as staff' });
     }
@@ -97,6 +97,7 @@ const createStaff = asyncHandler(async (req, res) => {
 
     const staff = await Staff.create({
         user_id,
+        org_id: req.org_id,
         staff_code,
         job_title,
         department,
@@ -124,7 +125,7 @@ const updateStaff = asyncHandler(async (req, res) => {
     delete updates.staff_code;
     delete updates.user_id;
 
-    const staff = await Staff.findByIdAndUpdate(staffId, updates, {
+    const staff = await Staff.findOneAndUpdate({ _id: staffId, org_id: req.org_id }, updates, {
         new: true,
         runValidators: true
     });
@@ -146,7 +147,7 @@ const deleteStaff = asyncHandler(async (req, res) => {
     const staffId = req.params.id;
 
     // Optional: Check if staff exists before delete, or just try delete
-    const staff = await Staff.findById(staffId);
+    const staff = await Staff.findOne({ _id: staffId, org_id: req.org_id });
     if (!staff) {
         return res.status(404).json({ success: false, message: 'Staff not found' });
     }
@@ -158,7 +159,7 @@ const deleteStaff = asyncHandler(async (req, res) => {
     // But since this is a specific DELETE action, I will implement hard delete of the Staff record.
     // However, I will keep the user record.
 
-    await Staff.findByIdAndDelete(staffId);
+    await Staff.findOneAndDelete({ _id: staffId, org_id: req.org_id });
 
     res.status(200).json({
         success: true,
@@ -182,13 +183,13 @@ const getStaffStats = asyncHandler(async (req, res) => {
     sevenDaysAgo.setDate(today.getDate() - 7);
 
     const statsPromises = [
-        Staff.countDocuments({ status: 'active' }),
+        Staff.countDocuments({ status: 'active', org_id: req.org_id }),
         StaffAttendance.aggregate([
-            { $match: { date: { $gte: today, $lt: tomorrow } } },
+            { $match: { date: { $gte: today, $lt: tomorrow }, org_id: new mongoose.Types.ObjectId(req.org_id) } },
             { $group: { _id: '$status', count: { $sum: 1 } } }
         ]),
         Staff.aggregate([
-            { $match: { status: 'active' } },
+            { $match: { status: 'active', org_id: new mongoose.Types.ObjectId(req.org_id) } },
             {
                 $group: {
                     _id: null,
@@ -198,7 +199,7 @@ const getStaffStats = asyncHandler(async (req, res) => {
             }
         ]),
         StaffAdjustment.aggregate([
-            { $match: { date: { $gte: firstDayOfMonth }, status: 'approved' } },
+            { $match: { date: { $gte: firstDayOfMonth }, status: 'applied', org_id: new mongoose.Types.ObjectId(req.org_id) } },
             {
                 $group: {
                     _id: '$type',
@@ -206,12 +207,33 @@ const getStaffStats = asyncHandler(async (req, res) => {
                 }
             }
         ]),
+        StaffAttendance.aggregate([
+            { $match: { date: { $gte: firstDayOfMonth }, status: 'absent', org_id: new mongoose.Types.ObjectId(req.org_id) } },
+            {
+                $lookup: {
+                    from: 'staffs',
+                    localField: 'staff_id',
+                    foreignField: '_id',
+                    as: 'staffDetails'
+                }
+            },
+            { $unwind: '$staffDetails' },
+            {
+                $group: {
+                    _id: null,
+                    totalDeductions: {
+                        $sum: { $divide: ['$staffDetails.basic_salary', 30] }
+                    }
+                }
+            }
+        ]),
         Staff.aggregate([
+            { $match: { org_id: new mongoose.Types.ObjectId(req.org_id) } },
             { $group: { _id: '$department', value: { $sum: 1 } } },
             { $project: { name: '$_id', value: 1, _id: 0 } }
         ]),
         StaffAttendance.aggregate([
-            { $match: { date: { $gte: sevenDaysAgo } } },
+            { $match: { date: { $gte: sevenDaysAgo }, org_id: new mongoose.Types.ObjectId(req.org_id) } },
             {
                 $group: {
                     _id: {
@@ -224,6 +246,7 @@ const getStaffStats = asyncHandler(async (req, res) => {
             { $sort: { '_id.date': 1 } }
         ]),
         StaffPayroll.aggregate([
+            { $match: { org_id: new mongoose.Types.ObjectId(req.org_id) } },
             {
                 $group: {
                     _id: { year: '$year', month: '$month' },
@@ -232,7 +255,8 @@ const getStaffStats = asyncHandler(async (req, res) => {
             },
             { $sort: { '_id.year': -1, '_id.month': -1 } },
             { $limit: 6 }
-        ])
+        ]),
+        Setting.findOne({ key: 'absent_deduction_multiplier' })
     ];
 
     const [
@@ -240,9 +264,11 @@ const getStaffStats = asyncHandler(async (req, res) => {
         todayAttendance,
         salaryAggregate,
         monthlyAdjustments,
+        absentDeductionsData,
         deptDistribution,
         attendanceHistoryRaw,
-        payrollHistoryRaw
+        payrollHistoryRaw,
+        multiplierSetting
     ] = await Promise.all(statsPromises);
 
     // Format attendance
@@ -262,13 +288,16 @@ const getStaffStats = asyncHandler(async (req, res) => {
     const salaries = salaryAggregate[0] || { totalBaseSalary: 0, totalAllowances: 0 };
     const totalMonthlySalaries = salaries.totalBaseSalary + salaries.totalAllowances;
 
-    // Format adjustments
     let totalBonuses = 0;
     let totalPenalties = 0;
     monthlyAdjustments.forEach(adj => {
         if (adj._id === 'bonus') totalBonuses = adj.total;
         if (adj._id === 'penalty') totalPenalties = adj.total;
     });
+
+    const multiplier = multiplierSetting && multiplierSetting.value ? parseFloat(multiplierSetting.value) : 1;
+    const totalAbsentDeductions = (absentDeductionsData[0]?.totalDeductions || 0) * multiplier;
+    const roundedAbsentDeductions = parseFloat(totalAbsentDeductions.toFixed(2));
 
     // Format Attendance History
     const attendanceHistoryMap = {};
@@ -298,7 +327,8 @@ const getStaffStats = asyncHandler(async (req, res) => {
             monthlyAdjustments: {
                 bonuses: totalBonuses,
                 penalties: totalPenalties,
-                net: totalBonuses - totalPenalties
+                absentDeductions: roundedAbsentDeductions,
+                net: totalBonuses - totalPenalties - roundedAbsentDeductions
             },
             charts: {
                 departmentDistribution: deptDistribution,

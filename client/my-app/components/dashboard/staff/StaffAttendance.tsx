@@ -10,6 +10,13 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useLanguage } from "@/context/LanguageContext"
@@ -53,11 +60,13 @@ export function StaffAttendance() {
     const [logs, setLogs] = useState<AttendanceRecord[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [isRecordOpen, setIsRecordOpen] = useState(false)
+    const [statusFilter, setStatusFilter] = useState<string>("all")
 
     const fetchLogs = useCallback(async () => {
         try {
             setIsLoading(true)
-            const res = await api.get("/staff/attendance/logs")
+            const queryParam = statusFilter !== "all" ? `?status=${statusFilter}` : ""
+            const res = await api.get(`/staff/attendance/logs${queryParam}`)
             if (res.data.success) {
                 setLogs(res.data.data)
             }
@@ -66,11 +75,11 @@ export function StaffAttendance() {
         } finally {
             setIsLoading(false)
         }
-    }, [])
+    }, [statusFilter])
 
     useEffect(() => {
         fetchLogs()
-    }, [fetchLogs])
+    }, [fetchLogs, statusFilter])
 
     if (isLoading) return <div className="p-8 flex justify-center"><LoadingSpinner /></div>
 
@@ -89,7 +98,19 @@ export function StaffAttendance() {
 
             <div className="flex justify-between items-center">
                 <h3 className="text-lg font-medium">{t("recentAttendance") || "Recent Attendance"}</h3>
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-center">
+                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                        <SelectTrigger className="w-[180px]">
+                            <SelectValue placeholder={t("allStatuses") || "All Statuses"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">{t("allStatuses") || "All Statuses"}</SelectItem>
+                            <SelectItem value="present">{t("present") || "Present"}</SelectItem>
+                            <SelectItem value="absent">{t("absent") || "Absent"}</SelectItem>
+                            <SelectItem value="late">{t("late") || "Late"}</SelectItem>
+                            <SelectItem value="early_leave">{t("earlyLeave") || "Early Leave"}</SelectItem>
+                        </SelectContent>
+                    </Select>
                     <Button onClick={() => setIsRecordOpen(true)}>
                         <Plus className="w-4 h-4 mr-2" />
                         {t("recordAttendance") || "Record Attendance"}

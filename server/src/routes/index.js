@@ -51,6 +51,9 @@ router.use('/live', liveRoutes);
 router.use('/comments', videoCommentStandaloneRouter);
 router.use('/payments/paymob', paymobRoutes);
 router.use('/download', downloadRoutes);
+router.use('/attendance', require('./attendanceRoutes'));
+router.use('/products', require('./productRoutes'));
+router.use('/organizations', require('./organizationRoutes'));
 
 router.get('/health', (req, res) => {
   res.status(200).json({

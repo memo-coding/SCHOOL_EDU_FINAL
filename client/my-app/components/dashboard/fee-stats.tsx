@@ -60,6 +60,20 @@ export function FeeStatsCard({ data }: FeeStatsProps) {
 
                     <div className="flex items-center">
                         <div className="flex-1 space-y-1">
+                            <p className="text-sm font-medium leading-none">{t("partialFees") || "Partial"}</p>
+                            <p className="text-sm text-muted-foreground">{getPercentage(data.partial)}% {t("ofTotal") || "of total"}</p>
+                        </div>
+                        <div className="font-bold text-blue-600">{data.partial}</div>
+                    </div>
+                    <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-blue-500"
+                            style={{ width: `${getPercentage(data.partial)}%` }}
+                        />
+                    </div>
+
+                    <div className="flex items-center">
+                        <div className="flex-1 space-y-1">
                             <p className="text-sm font-medium leading-none">{t("overdue") || "Overdue"}</p>
                             <p className="text-sm text-muted-foreground">{getPercentage(data.overdue)}% {t("ofTotal") || "of total"}</p>
                         </div>

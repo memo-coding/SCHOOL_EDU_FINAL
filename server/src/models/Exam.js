@@ -24,6 +24,12 @@ const examSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     course_id: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Course',
@@ -60,7 +66,7 @@ const examSchema = new mongoose.Schema({
     grade: {
         type: Number,
         min: 1,
-        max: 12
+        max: 15
     },
     createdBy: {
         type: mongoose.Schema.Types.ObjectId,

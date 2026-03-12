@@ -1,8 +1,11 @@
+const mongoose = require('mongoose');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const Homework = require('../models/Homework');
 const HomeworkSubmission = require('../models/HomeworkSubmission');
 const Student = require('../models/Student');
 const Teacher = require('../models/Teacher');
+const ClassSubject = require('../models/ClassSubject');
+const { sendHomeworkAlert, sendHomeworkGradedAlert } = require('../utils/whatsapp');
 const fs = require('fs').promises;
 const path = require('path');
 
@@ -26,7 +29,7 @@ const createHomework = asyncHandler(async (req, res) => {
     // Get teacher ID from user
     let teacher_id = req.body.teacher_id;
     if (req.user.role === 'teacher') {
-        const teacher = await Teacher.findOne({ user_id: req.user._id });
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!teacher) {
             throw new AppError('Teacher profile not found', 404);
         }
@@ -47,10 +50,24 @@ const createHomework = asyncHandler(async (req, res) => {
         }
     }
 
+    // Enforce class_subject_id
+    const classSubject = await ClassSubject.findOne({
+        class_id,
+        subject_id,
+        org_id: req.org_id,
+        status: 'active'
+    });
+
+    if (!classSubject) {
+        throw new AppError('No active class subject mapping found for the selected class and subject', 400);
+    }
+
     const homework = await Homework.create({
         title,
+        org_id: req.org_id,
         description,
         class_id,
+        class_subject_id: classSubject._id,
         subject_id,
         teacher_id,
         due_date: new Date(due_date),
@@ -62,10 +79,37 @@ const createHomework = asyncHandler(async (req, res) => {
         late_penalty_percent: late_penalty_percent || 0
     });
 
-    const populated = await Homework.findById(homework._id)
+    const populated = await Homework.findOne({ _id: homework._id, org_id: req.org_id })
         .populate('class_id', 'class_name grade section')
         .populate('subject_id', 'subject_name subject_code')
         .populate('teacher_id', 'user_id');
+
+    // TRIGGER WHATSAPP ALERT (to all students in class)
+    // Non-blocking bulk send
+    (async () => {
+        try {
+            const students = await Student.find({
+                class_id: homework.class_id,
+                org_id: req.org_id,
+                whatsapp_notification_phone: { $exists: true, $ne: '' }
+            }).populate('user_id', 'personal_info');
+
+            const dueDateFormatted = new Date(homework.due_date).toLocaleDateString('ar-EG');
+
+            for (const student of students) {
+                const studentName = `${student.user_id.personal_info.first_name} ${student.user_id.personal_info.last_name}`;
+                sendHomeworkAlert(
+                    student.whatsapp_notification_phone,
+                    studentName,
+                    populated.subject_id.subject_name,
+                    homework.title,
+                    dueDateFormatted
+                ).catch(err => console.error(`[WHATSAPP-ERROR] Failed to send homework alert to ${studentName}:`, err));
+            }
+        } catch (err) {
+            console.error('[WHATSAPP-ERROR] Failed to process bulk homework alerts:', err);
+        }
+    })();
 
     res.status(201).json({
         success: true,
@@ -78,18 +122,18 @@ const createHomework = asyncHandler(async (req, res) => {
 // @access  Private
 const getHomework = asyncHandler(async (req, res) => {
     const { class_id, subject_id, status, page = 1, limit = 20 } = req.query;
-    let filter = {};
+    let filter = { org_id: req.org_id };
 
     // Role-based filtering
     if (req.user.role === 'student') {
-        const student = await Student.findOne({ user_id: req.user._id });
+        const student = await Student.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!student || !student.class_id) {
             return res.status(200).json({ success: true, data: [], pagination: {} });
         }
         filter.class_id = student.class_id;
         filter.status = 'active'; // Students only see active homework
     } else if (req.user.role === 'teacher') {
-        const teacher = await Teacher.findOne({ user_id: req.user._id });
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (teacher) {
             filter.teacher_id = teacher._id;
         }
@@ -116,11 +160,12 @@ const getHomework = asyncHandler(async (req, res) => {
     // For students, add their submission status
     let result = homework;
     if (req.user.role === 'student') {
-        const student = await Student.findOne({ user_id: req.user._id });
+        const student = await Student.findOne({ user_id: req.user._id, org_id: req.org_id });
         const homeworkIds = homework.map(h => h._id);
         const submissions = await HomeworkSubmission.find({
             homework_id: { $in: homeworkIds },
-            student_id: student._id
+            student_id: student._id,
+            org_id: req.org_id
         });
         const submissionMap = new Map(submissions.map(s => [s.homework_id.toString(), s]));
 
@@ -145,7 +190,7 @@ const getHomework = asyncHandler(async (req, res) => {
 // @route   GET /api/homework/:id
 // @access  Private
 const getHomeworkById = asyncHandler(async (req, res) => {
-    const homework = await Homework.findById(req.params.id)
+    const homework = await Homework.findOne({ _id: req.params.id, org_id: req.org_id })
         .populate('class_id', 'class_name grade section')
         .populate('subject_id', 'subject_name subject_code')
         .populate('teacher_id', 'user_id');
@@ -163,12 +208,13 @@ const getHomeworkById = asyncHandler(async (req, res) => {
         }
         const submission = await HomeworkSubmission.findOne({
             homework_id: homework._id,
-            student_id: student._id
+            student_id: student._id,
+            org_id: req.org_id
         });
         responseData.my_submission = submission;
     } else if (req.user.role === 'teacher' || req.user.role === 'admin' || req.user.role === 'super_admin') {
         // Include all submissions for teachers/admins
-        const submissions = await HomeworkSubmission.find({ homework_id: homework._id })
+        const submissions = await HomeworkSubmission.find({ homework_id: homework._id, org_id: req.org_id })
             .populate({
                 path: 'student_id',
                 populate: { path: 'user_id', select: 'personal_info email' }
@@ -189,7 +235,7 @@ const getHomeworkById = asyncHandler(async (req, res) => {
 // @route   PUT /api/homework/:id
 // @access  Teacher/Admin
 const updateHomework = asyncHandler(async (req, res) => {
-    let homework = await Homework.findById(req.params.id);
+    let homework = await Homework.findOne({ _id: req.params.id, org_id: req.org_id });
 
     if (!homework) {
         throw new AppError('Homework not found', 404);
@@ -197,7 +243,7 @@ const updateHomework = asyncHandler(async (req, res) => {
 
     // Authorization check for teachers
     if (req.user.role === 'teacher') {
-        const teacher = await Teacher.findOne({ user_id: req.user._id });
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!teacher || homework.teacher_id.toString() !== teacher._id.toString()) {
             throw new AppError('Not authorized to update this homework', 403);
         }
@@ -243,7 +289,7 @@ const updateHomework = asyncHandler(async (req, res) => {
         updateData.$push = { attachments: { $each: newAttachments } };
     }
 
-    homework = await Homework.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true })
+    homework = await Homework.findOneAndUpdate({ _id: req.params.id, org_id: req.org_id }, updateData, { new: true, runValidators: true })
         .populate('class_id', 'class_name grade section')
         .populate('subject_id', 'subject_name subject_code')
         .populate('teacher_id', 'user_id');
@@ -258,7 +304,7 @@ const updateHomework = asyncHandler(async (req, res) => {
 // @route   DELETE /api/homework/:id
 // @access  Teacher/Admin
 const deleteHomework = asyncHandler(async (req, res) => {
-    const homework = await Homework.findById(req.params.id);
+    const homework = await Homework.findOne({ _id: req.params.id, org_id: req.org_id });
 
     if (!homework) {
         throw new AppError('Homework not found', 404);
@@ -266,7 +312,7 @@ const deleteHomework = asyncHandler(async (req, res) => {
 
     // Authorization
     if (req.user.role === 'teacher') {
-        const teacher = await Teacher.findOne({ user_id: req.user._id });
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!teacher || homework.teacher_id.toString() !== teacher._id.toString()) {
             throw new AppError('Not authorized to delete this homework', 403);
         }
@@ -283,7 +329,7 @@ const deleteHomework = asyncHandler(async (req, res) => {
     }
 
     // Delete all submissions and their files
-    const submissions = await HomeworkSubmission.find({ homework_id: homework._id });
+    const submissions = await HomeworkSubmission.find({ homework_id: homework._id, org_id: req.org_id });
     for (const submission of submissions) {
         for (const file of submission.files) {
             try {
@@ -293,7 +339,7 @@ const deleteHomework = asyncHandler(async (req, res) => {
             }
         }
     }
-    await HomeworkSubmission.deleteMany({ homework_id: homework._id });
+    await HomeworkSubmission.deleteMany({ homework_id: homework._id, org_id: req.org_id });
 
     await homework.deleteOne();
 
@@ -307,7 +353,7 @@ const deleteHomework = asyncHandler(async (req, res) => {
 // @route   POST /api/homework/:id/submit
 // @access  Student
 const submitHomework = asyncHandler(async (req, res) => {
-    const homework = await Homework.findById(req.params.id);
+    const homework = await Homework.findOne({ _id: req.params.id, org_id: req.org_id });
 
     if (!homework) {
         throw new AppError('Homework not found', 404);
@@ -337,7 +383,8 @@ const submitHomework = asyncHandler(async (req, res) => {
     // Check if already submitted
     const existingSubmission = await HomeworkSubmission.findOne({
         homework_id: homework._id,
-        student_id: student._id
+        student_id: student._id,
+        org_id: req.org_id
     });
 
     // Process files
@@ -402,6 +449,7 @@ const submitHomework = asyncHandler(async (req, res) => {
         submission = await HomeworkSubmission.create({
             homework_id: homework._id,
             student_id: student._id,
+            org_id: req.org_id,
             files,
             comment: req.body.comment,
             quiz_answers,
@@ -422,7 +470,7 @@ const submitHomework = asyncHandler(async (req, res) => {
 // @access  Teacher/Admin
 const gradeSubmission = asyncHandler(async (req, res) => {
     const { grade, feedback } = req.body;
-    const homework = await Homework.findById(req.params.id);
+    const homework = await Homework.findOne({ _id: req.params.id, org_id: req.org_id });
 
     if (!homework) {
         throw new AppError('Homework not found', 404);
@@ -430,13 +478,13 @@ const gradeSubmission = asyncHandler(async (req, res) => {
 
     // Authorization for teachers
     if (req.user.role === 'teacher') {
-        const teacher = await Teacher.findOne({ user_id: req.user._id });
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         if (!teacher || homework.teacher_id.toString() !== teacher._id.toString()) {
             throw new AppError('Not authorized to grade this homework', 403);
         }
     }
 
-    const submission = await HomeworkSubmission.findById(req.params.subId);
+    const submission = await HomeworkSubmission.findOne({ _id: req.params.subId, org_id: req.org_id });
 
     if (!submission || submission.homework_id.toString() !== homework._id.toString()) {
         throw new AppError('Submission not found', 404);
@@ -463,17 +511,30 @@ const gradeSubmission = asyncHandler(async (req, res) => {
 
     // Get teacher ID
     if (req.user.role === 'teacher') {
-        const teacher = await Teacher.findOne({ user_id: req.user._id });
+        const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
         submission.graded_by = teacher._id;
     }
 
     await submission.save();
 
-    const populated = await HomeworkSubmission.findById(submission._id)
+    const populated = await HomeworkSubmission.findOne({ _id: submission._id, org_id: req.org_id })
         .populate({
             path: 'student_id',
             populate: { path: 'user_id', select: 'personal_info email' }
         });
+
+    // TRIGGER WHATSAPP ALERT
+    if (populated.student_id?.whatsapp_notification_phone) {
+        const studentName = `${populated.student_id.user_id.personal_info.first_name} ${populated.student_id.user_id.personal_info.last_name}`;
+        sendHomeworkGradedAlert(
+            populated.student_id.whatsapp_notification_phone,
+            studentName,
+            homework.subject_id?.subject_name || 'General',
+            homework.title,
+            submission.grade,
+            homework.max_points
+        ).catch(err => console.error('[WHATSAPP-ERROR] Failed to send homework graded alert:', err));
+    }
 
     res.status(200).json({
         success: true,

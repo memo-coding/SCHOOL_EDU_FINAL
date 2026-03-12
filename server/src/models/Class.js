@@ -10,13 +10,19 @@ const classSchema = new mongoose.Schema({
     type: Number,
     required: [true, 'Grade is required'],
     min: [1, 'Grade must be at least 1'],
-    max: [12, 'Grade cannot exceed 12']
+    max: [15, 'Grade cannot exceed 15']
   },
   section: {
     type: String,
     required: [true, 'Section is required'],
     trim: true,
     uppercase: true
+  },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
   },
   academic_year: {
     type: String,
@@ -30,6 +36,16 @@ const classSchema = new mongoose.Schema({
     default: 30
   },
   current_students: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  monthly_tuition_fee: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  session_fee: {
     type: Number,
     default: 0,
     min: 0

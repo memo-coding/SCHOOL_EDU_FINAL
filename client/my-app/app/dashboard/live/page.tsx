@@ -108,7 +108,11 @@ export default function LivePage() {
 
         socket.on('live_session_created', (newSession: LiveSession) => {
             setSessions(prev => [newSession, ...prev]);
-            toast.info(t("newLiveSessionCreated") || "New live session scheduled");
+
+            // Only show toast if NOT the teacher who created it
+            if (newSession.teacher_id?._id !== user?._id) {
+                toast.info(t("newLiveSessionCreated") || "New live session scheduled");
+            }
         });
 
         socket.on('live_session_started', (data: { id: string, roomId: string }) => {
@@ -120,23 +124,32 @@ export default function LivePage() {
         });
 
         socket.on('live_session_ended', (data: { id: string }) => {
+            // Update session status in the list
             setSessions(prev => prev.map(session =>
                 session._id === data.id
-                    ? { ...session, status: 'ended' }
+                    ? { ...session, status: 'ended' as const }
                     : session
             ));
-            // If currently watching this session, show notification
+
+            // If currently watching this session, show notification and close
             if (activeSession?.originalSession?._id === data.id) {
                 toast.info(t("sessionEnded") || "The live session has ended");
+                setActiveSession(null);
             }
         });
 
         socket.on('live_session_deleted', (data: { id: string }) => {
+            const deletedSession = sessions.find(s => s._id === data.id);
             setSessions(prev => prev.filter(session => session._id !== data.id));
+
             // If currently watching this session, close it
             if (activeSession?.originalSession?._id === data.id) {
                 setActiveSession(null);
-                toast.info(t("sessionDeleted") || "The live session was cancelled");
+
+                // Only show toast if NOT the teacher who deleted it
+                if (deletedSession?.teacher_id?._id !== user?._id) {
+                    toast.info(t("sessionDeleted") || "The live session was cancelled");
+                }
             }
         });
 
@@ -148,8 +161,13 @@ export default function LivePage() {
         };
     }, [socket, t, activeSession?.originalSession?._id]);
 
+    const [isCreating, setIsCreating] = useState(false)
+
     const handleCreateSession = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
+        if (isCreating) return
+        setIsCreating(true)
+
         const formData = new FormData(e.currentTarget)
         const data = {
             title: formData.get("title"),
@@ -167,11 +185,17 @@ export default function LivePage() {
                 toast.success(t("sessionCreated") || "Session created successfully")
                 setIsCreateOpen(false)
 
-                // Automatically start and join the session
-                await handleAction(sessionId, 'start')
+                // Small delay to ensure DB consistency before starting
+                setTimeout(() => {
+                    handleAction(sessionId, 'start')
+                }, 500)
             }
-        } catch (error) {
-            toast.error(t("errorCreatingSession") || "Failed to create session")
+        } catch (error: any) {
+            const errorMessage = error.response?.data?.message || (t && t("errorCreatingSession")) || "Failed to create session";
+            toast.error(errorMessage)
+            console.error("Failed to create session:", error)
+        } finally {
+            setIsCreating(false)
         }
     }
 
@@ -183,10 +207,12 @@ export default function LivePage() {
             else res = await api.delete(`/live/${id}`)
 
             if (res.data.success) {
-                toast.success(t(`session${action.charAt(0).toUpperCase() + action.slice(1)}ed`) || `Session ${action}ed`)
+                const actionKey = action === 'delete' ? 'sessionDeleted' : `session${action.charAt(0).toUpperCase() + action.slice(1)}ed`
+                toast.success(t(actionKey) || `Session ${action}ed`)
+
                 if (action === 'start') {
-                    // Automatically join
-                    handleJoin(id)
+                    // Automatically join — pass the start response data so we have token/roomId
+                    handleJoin(id, res.data.data)
                 } else {
                     fetchSessions()
                 }
@@ -198,14 +224,20 @@ export default function LivePage() {
         }
     }
 
-    const handleJoin = async (id: string) => {
+    const handleJoin = async (id: string, startData?: any) => {
         try {
             const res = await api.get(`/live/${id}/join`)
             if (res.data.success) {
                 const session = sessions.find(s => s._id === id)
+                const joinData = res.data.data
                 setActiveSession({
-                    ...res.data.data,
-                    originalSession: session
+                    ...joinData,
+                    // Use start response data for agoraToken/roomId/appId if available (teacher flow)
+                    agoraToken: startData?.agoraToken || joinData.agoraToken,
+                    roomId: startData?.roomId || joinData.roomId,
+                    appId: startData?.appId || joinData.appId,
+                    sessionId: joinData.id || id, // Ensure we always have the MongoDB ID
+                    originalSession: session || { _id: id, title: joinData.title } // Fallback if session not in list yet
                 })
                 setTeacherNotes(session?.teacher_notes || "")
             }
@@ -250,10 +282,13 @@ export default function LivePage() {
                         <div className="lg:col-span-3">
                             <LivePlayer
                                 roomId={activeSession.roomId}
+                                token={activeSession.agoraToken}
+                                appId={activeSession.appId}
                                 displayName={activeSession.displayName}
                                 title={activeSession.title}
                                 isTeacher={isTeacher}
                                 onClose={() => setActiveSession(null)}
+                                sessionId={activeSession.originalSession?._id}
                             />
                         </div>
 
@@ -357,13 +392,17 @@ export default function LivePage() {
                                     <Input name="scheduled_start" type="datetime-local" required />
                                 </div>
                                 <div className="space-y-2">
+                                    <Label>{t("sessionDescription") || "Description"}</Label>
+                                    <Textarea name="description" placeholder="Short overview of the lesson..." className="h-20" />
+                                </div>
+                                <div className="space-y-2">
                                     <Label className="flex items-center gap-2">
                                         <ScrollText className="w-4 h-4" />
-                                        {t("teacherNotes") || "Teaching Notes (Private)"}
+                                        {t("teacherNotes")}
                                     </Label>
                                     <Textarea name="teacher_notes" placeholder="Points to cover in this lesson..." className="h-24" />
                                 </div>
-                                <Button type="submit" className="w-full">{t("save") || "Save"}</Button>
+                                <Button type="submit" className="w-full" disabled={isLoading}>{t("save") || "Save"}</Button>
                             </form>
                         </DialogContent>
                     </Dialog>
@@ -396,14 +435,14 @@ export default function LivePage() {
                                     </span>
                                 </div>
                                 <CardTitle className="text-xl leading-tight">{session.title}</CardTitle>
-                                <CardDescription className="flex items-center gap-2 mt-1 min-h-[22px]">
+                                <div className="text-sm text-muted-foreground flex items-center gap-2 mt-1 min-h-[22px]">
                                     {session.class_id?.class_name && (
                                         <Badge variant="outline" className="text-[10px]">{session.class_id.class_name}</Badge>
                                     )}
                                     {session.subject_id?.subject_name && (
                                         <Badge variant="outline" className="text-[10px]">{session.subject_id.subject_name}</Badge>
                                     )}
-                                </CardDescription>
+                                </div>
                             </CardHeader>
                             <CardContent className="pt-4 space-y-4">
                                 <div className="flex items-center gap-3 text-sm">

@@ -6,6 +6,12 @@ const absenceSchema = new mongoose.Schema({
     ref: 'Student',
     required: [true, 'Student is required']
   },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
+  },
   class_subject_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'ClassSubject',

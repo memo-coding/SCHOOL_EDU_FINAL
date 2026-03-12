@@ -7,6 +7,12 @@ const videoCommentSchema = new mongoose.Schema({
         required: [true, 'Material ID is required'],
         index: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        required: true,
+        index: true
+    },
     // Parent course for easier querying
     course_id: {
         type: mongoose.Schema.Types.ObjectId,

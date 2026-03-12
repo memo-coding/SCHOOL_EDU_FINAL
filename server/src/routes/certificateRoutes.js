@@ -7,7 +7,9 @@ const {
     getIssuedCertificates,
     issueCertificate,
     getMyCertificates,
-    createManualCertificate
+    createManualCertificate,
+    getCertificateById,
+    deleteCertificate
 } = require('../controllers/certificateController');
 
 router.use(protect);
@@ -20,5 +22,9 @@ router.get('/pending', authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), getPendingCert
 router.get('/issued', authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), getIssuedCertificates);
 router.post('/manual', authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), createManualCertificate);
 router.post('/:id/issue', authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), issueCertificate);
+
+// Wildcard :id route MUST be last so it doesn't swallow /me, /pending, /issued
+router.get('/:id', getCertificateById);
+router.delete('/:id', authorize(ROLES.ADMIN, ROLES.SUPER_ADMIN), deleteCertificate);
 
 module.exports = router;

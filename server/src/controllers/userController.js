@@ -6,14 +6,19 @@ const logActivity = require('../utils/activityLogger');
 // @access  Private
 exports.getAllUsers = async (req, res, next) => {
     try {
-        const query = {};
+        const query = { org_id: req.org_id };
         if (req.query.role) {
             // Support comma-separated roles
             const roles = req.query.role.split(',');
             query.role = { $in: roles };
         }
 
-        const users = await User.find(query).select('-password');
+        const users = await User.find(query)
+            .select('-password')
+            .populate({
+                path: 'teacher_profile',
+                select: 'subjects',
+            });
 
         res.status(200).json({
             success: true,
@@ -33,7 +38,10 @@ exports.createUser = async (req, res, next) => {
         const { username, email, password, role, personal_info } = req.body;
 
         // Check if user already exists
-        const existingUser = await User.findOne({ $or: [{ email }, { username }] });
+        const existingUser = await User.findOne({
+            $or: [{ email }, { username }],
+            org_id: req.org_id
+        });
         if (existingUser) {
             return res.status(400).json({
                 success: false,
@@ -46,12 +54,32 @@ exports.createUser = async (req, res, next) => {
             username,
             email,
             password,
+            org_id: req.org_id,
             role: (role === 'super_admin' && req.user.role !== 'super_admin') ? 'student' : (role || 'student'),
             personal_info
         });
 
+        // Handle Teacher creation if role is teacher
+        if (user.role === 'teacher') {
+            const Teacher = require('../models/Teacher');
+            const generatedCode = await Teacher.generateTeacherCode();
+            await Teacher.create({
+                user_id: user._id,
+                org_id: req.org_id,
+                teacher_code: generatedCode,
+                subjects: req.body.subjects || [],
+                specialization: '',
+                employment_date: new Date()
+            });
+        }
+
         // Return user without password
-        const userResponse = await User.findById(user._id).select('-password');
+        const userResponse = await User.findOne({ _id: user._id, org_id: req.org_id })
+            .select('-password')
+            .populate({
+                path: 'teacher_profile',
+                select: 'subjects'
+            });
 
         res.status(201).json({
             success: true,
@@ -67,7 +95,7 @@ exports.createUser = async (req, res, next) => {
 // @access  Private
 exports.updateUser = async (req, res, next) => {
     try {
-        let user = await User.findById(req.params.id);
+        let user = await User.findOne({ _id: req.params.id, org_id: req.org_id });
 
         if (!user) {
             return res.status(404).json({
@@ -94,7 +122,7 @@ exports.updateUser = async (req, res, next) => {
             }
         }
 
-        user = await User.findByIdAndUpdate(req.params.id, req.body, {
+        user = await User.findOneAndUpdate({ _id: req.params.id, org_id: req.org_id }, req.body, {
             new: true,
             runValidators: true
         });
@@ -104,11 +132,34 @@ exports.updateUser = async (req, res, next) => {
                 model: 'User',
                 updatedFields: Object.keys(req.body)
             });
+
+            if (user.role === 'teacher') {
+                const Teacher = require('../models/Teacher');
+                let teacher = await Teacher.findOne({ user_id: user._id, org_id: req.org_id });
+                if (!teacher) {
+                    const generatedCode = await Teacher.generateTeacherCode();
+                    await Teacher.create({
+                        user_id: user._id,
+                        org_id: req.org_id,
+                        teacher_code: generatedCode,
+                        subjects: req.body.subjects || []
+                    });
+                } else if (req.body.subjects) {
+                    teacher.subjects = req.body.subjects;
+                    await teacher.save();
+                }
+            }
         }
+
+        const populatedUser = await User.findOne({ _id: user._id, org_id: req.org_id })
+            .populate({
+                path: 'teacher_profile',
+                select: 'subjects'
+            });
 
         res.status(200).json({
             success: true,
-            data: user
+            data: populatedUser
         });
     } catch (error) {
         next(error);
@@ -120,7 +171,7 @@ exports.updateUser = async (req, res, next) => {
 // @access  Private
 exports.deleteUser = async (req, res, next) => {
     try {
-        const user = await User.findById(req.params.id);
+        const user = await User.findOne({ _id: req.params.id, org_id: req.org_id });
 
         if (!user) {
             return res.status(404).json({

@@ -7,6 +7,12 @@ const teacherSchema = new mongoose.Schema({
     required: [true, 'User reference is required'],
     unique: true
   },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
+  },
   teacher_code: {
     type: String,
     required: [true, 'Teacher code is required'],
@@ -51,7 +57,7 @@ teacherSchema.virtual('class_subjects', {
   foreignField: 'teachers.teacher_id'
 });
 
-teacherSchema.statics.generateTeacherCode = async function() {
+teacherSchema.statics.generateTeacherCode = async function () {
   const year = new Date().getFullYear().toString().slice(-2);
   const count = await this.countDocuments() + 1;
   return `TCH${year}${count.toString().padStart(4, '0')}`;

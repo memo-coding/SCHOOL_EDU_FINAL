@@ -1,4 +1,4 @@
-const { Shift, User, ActivityLog, Fee } = require('../models');
+const { Shift, User, ActivityLog, Fee, Product } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const logActivity = require('../utils/activityLogger');
 
@@ -9,6 +9,7 @@ exports.startShift = asyncHandler(async (req, res, next) => {
     // Check if user already has an open shift
     const existingShift = await Shift.findOne({
         employee_id: req.user._id,
+        org_id: req.org_id,
         status: 'OPEN'
     });
 
@@ -21,6 +22,7 @@ exports.startShift = asyncHandler(async (req, res, next) => {
 
     const shift = await Shift.create({
         employee_id: req.user._id,
+        org_id: req.org_id,
         start_time: new Date(),
         initial_cash: 0, // Always start with 0 as per user request
         status: 'OPEN'
@@ -40,6 +42,7 @@ exports.startShift = asyncHandler(async (req, res, next) => {
 exports.getCurrentShift = asyncHandler(async (req, res, next) => {
     const shift = await Shift.findOne({
         employee_id: req.user._id,
+        org_id: req.org_id,
         status: 'OPEN'
     });
 
@@ -57,32 +60,51 @@ exports.getCurrentShift = asyncHandler(async (req, res, next) => {
             $match: {
                 'payments.received_by': req.user._id,
                 'payments.payment_date': { $gte: shift.start_time },
-                'payments.payment_method': 'cash'
+                org_id: req.org_id
             }
         },
         { $unwind: '$payments' },
         {
             $match: {
                 'payments.received_by': req.user._id,
-                'payments.payment_date': { $gte: shift.start_time },
-                'payments.payment_method': 'cash'
+                'payments.payment_date': { $gte: shift.start_time }
             }
         },
         {
             $group: {
-                _id: null,
+                _id: '$payments.payment_method',
                 total: { $sum: "$payments.amount" }
             }
         }
     ]);
 
-    const totalFromPayments = feesCollected.length > 0 ? feesCollected[0].total : 0;
+    const cashFromPayments = feesCollected.find(f => f._id === 'cash')?.total || 0;
+    const bankFromPayments = feesCollected.find(f => f._id === 'bank_transfer')?.total || 0;
+    const walletFromPayments = feesCollected.filter(f => ['mobile_wallet', 'vodafone_cash', 'fawry'].includes(f._id)).reduce((sum, f) => sum + f.total, 0);
 
-    // Sync cash_collected if it differs (safety mechanism)
-    if (shift.cash_collected !== totalFromPayments) {
-        shift.cash_collected = totalFromPayments;
-        await shift.save();
+    // Sync collected fields if they differ
+    let needsSave = false;
+    if (shift.cash_collected !== cashFromPayments) {
+        shift.cash_collected = cashFromPayments;
+        needsSave = true;
     }
+    if (shift.bank_transfer_collected !== bankFromPayments) {
+        shift.bank_transfer_collected = bankFromPayments;
+        needsSave = true;
+    }
+    if (shift.mobile_wallet_collected !== walletFromPayments) {
+        shift.mobile_wallet_collected = walletFromPayments;
+        needsSave = true;
+    }
+
+    // Sync total_sales
+    const calculatedSales = shift.sales.reduce((sum, s) => sum + s.total_price, 0);
+    if (shift.total_sales !== calculatedSales) {
+        shift.total_sales = calculatedSales;
+        needsSave = true;
+    }
+
+    if (needsSave) await shift.save();
 
     res.status(200).json({
         success: true,
@@ -159,7 +181,8 @@ exports.endShift = asyncHandler(async (req, res, next) => {
     // To make this robust, we should calculate expected cash.
 
     const totalExpenses = shift.expenses.reduce((sum, exp) => sum + exp.amount, 0);
-    const expectedCash = shift.initial_cash + shift.cash_collected - totalExpenses;
+    const cashSales = shift.sales.filter(s => s.payment_method === 'cash').reduce((sum, s) => sum + s.total_price, 0);
+    const expectedCash = shift.initial_cash + shift.cash_collected + cashSales - totalExpenses;
 
     // We will update this logic when we link Fees to Users properly. 
     // For now, we'll calculate based on what we have.
@@ -206,6 +229,7 @@ exports.updateExpense = asyncHandler(async (req, res, next) => {
 
     const shift = await Shift.findOne({
         employee_id: req.user._id,
+        org_id: req.org_id,
         status: 'OPEN',
         'expenses._id': req.params.id
     });
@@ -214,6 +238,7 @@ exports.updateExpense = asyncHandler(async (req, res, next) => {
         // Double check if shift exists but is CLOSED to provide better error/audit
         const closedShift = await Shift.findOne({
             employee_id: req.user._id,
+            org_id: req.org_id,
             status: 'CLOSED',
             'expenses._id': req.params.id
         });
@@ -253,6 +278,7 @@ exports.updateExpense = asyncHandler(async (req, res, next) => {
 exports.deleteExpense = asyncHandler(async (req, res, next) => {
     const shift = await Shift.findOne({
         employee_id: req.user._id,
+        org_id: req.org_id,
         status: 'OPEN',
         'expenses._id': req.params.id
     });
@@ -261,6 +287,7 @@ exports.deleteExpense = asyncHandler(async (req, res, next) => {
         // Double check if shift exists but is CLOSED
         const closedShift = await Shift.findOne({
             employee_id: req.user._id,
+            org_id: req.org_id,
             status: 'CLOSED',
             'expenses._id': req.params.id
         });
@@ -290,6 +317,89 @@ exports.deleteExpense = asyncHandler(async (req, res, next) => {
     });
 });
 
+// @desc    Record a sale
+// @route   POST /api/finance/sales
+// @access  Private (Admin/Super Admin)
+exports.recordSale = asyncHandler(async (req, res, next) => {
+    const { product_id, quantity, payment_method, notes } = req.body;
+
+    const shift = await Shift.findOne({
+        employee_id: req.user._id,
+        status: 'OPEN'
+    });
+
+    if (!shift) {
+        return res.status(400).json({
+            success: false,
+            message: 'No open shift. Please start a shift first.'
+        });
+    }
+
+    const product = await Product.findOne({ _id: product_id, org_id: req.org_id });
+    if (!product || !product.is_active) {
+        return res.status(404).json({
+            success: false,
+            message: 'Product not found or inactive'
+        });
+    }
+
+    const qty = quantity || 1;
+
+    // Check stock
+    if (product.stock !== -1) {
+        if (product.stock < qty) {
+            return res.status(400).json({
+                success: false,
+                message: `Insufficient stock. Available: ${product.stock}`
+            });
+        }
+        product.stock -= qty;
+        await product.save();
+    }
+
+    const totalPrice = product.price * qty;
+
+    const method = payment_method || 'cash';
+
+    shift.sales.push({
+        product_id: product._id,
+        product_name: product.name_ar || product.name,
+        quantity: qty,
+        unit_price: product.price,
+        total_price: totalPrice,
+        payment_method: method,
+        time: new Date(),
+        sold_by: req.user._id,
+        notes
+    });
+
+    shift.total_sales = shift.sales.reduce((sum, s) => sum + s.total_price, 0);
+
+    // Track in shift-level collection fields
+    if (method === 'cash') {
+        shift.cash_collected = (shift.cash_collected || 0) + totalPrice;
+    } else if (method === 'bank_transfer') {
+        shift.bank_transfer_collected = (shift.bank_transfer_collected || 0) + totalPrice;
+    } else if (['mobile_wallet', 'vodafone_cash', 'fawry'].includes(method)) {
+        shift.mobile_wallet_collected = (shift.mobile_wallet_collected || 0) + totalPrice;
+    }
+
+    await shift.save();
+
+    await logActivity(req, 'RECORD_SALE', 'Shift', shift, {
+        product_name: product.name,
+        quantity: qty,
+        total_price: totalPrice,
+        payment_method: payment_method || 'cash'
+    });
+
+    res.status(200).json({
+        success: true,
+        message: 'Sale recorded successfully',
+        data: shift
+    });
+});
+
 // @desc    Get shift history
 // @route   GET /api/finance/shifts/history
 // @access  Private (Super Admin)
@@ -298,7 +408,7 @@ exports.getShiftHistory = asyncHandler(async (req, res, next) => {
     const limit = Math.min(parseInt(req.query.limit) || 20, 50);
     const skip = (page - 1) * limit;
 
-    const filter = {};
+    const filter = { org_id: req.org_id };
     if (req.user.role !== 'super_admin') {
         filter.employee_id = req.user._id;
     }
@@ -333,7 +443,7 @@ exports.getShiftHistory = asyncHandler(async (req, res, next) => {
 // @route   GET /api/finance/shifts/flagged
 // @access  Private (Super Admin)
 exports.getFlaggedShifts = asyncHandler(async (req, res, next) => {
-    const shifts = await Shift.find({ is_flagged: true })
+    const shifts = await Shift.find({ is_flagged: true, org_id: req.org_id })
         .populate('employee_id', 'username personal_info')
         .sort('-createdAt')
         .lean();

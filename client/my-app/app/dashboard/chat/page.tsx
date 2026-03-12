@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useChat } from "@/context/ChatContext"
 import { useAppSelector } from "@/store/hooks";
-import { MoreVertical, Paperclip, Smile, Send, Phone, Info, ArrowLeft, MessageCircle, File as FileIcon, X as XIcon, Loader2 } from 'lucide-react';
+import { Send, Search, Phone, Video, MoreVertical, Paperclip, X, Image as ImageIcon, Smile, FileText, Check, CheckCheck, User as UserIcon, Shield, GraduationCap, School, Trash2, Pencil, ArrowLeft, Info, Loader2, File as FileIcon, XCircle as XIcon, MessageCircle } from "lucide-react";
 import EmojiPicker, { Theme } from 'emoji-picker-react';
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,8 @@ export default function ChatPage() {
         activeChat,
         setActiveChat,
         sendMessage,
+        editMessage,
+        deleteMessage,
         onlineUsers,
         isContactsLoading,
     } = useChat();
@@ -49,6 +51,7 @@ export default function ChatPage() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isUploading, setIsUploading] = useState(false);
     const [pendingFiles, setPendingFiles] = useState<any[]>([]);
+    const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
 
     // Lightbox State
     const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -115,16 +118,25 @@ export default function ChatPage() {
 
     const handleBackToContacts = useCallback(() => {
         setActiveChat(null);
+        setEditingMessageId(null);
         setShowMobileList(true);
     }, [setActiveChat]);
 
     const handleSend = useCallback(() => {
-        if ((messageInput.trim() || pendingFiles.length > 0) && activeChat) {
+        if (!activeChat) return;
+
+        if (editingMessageId) {
+            if (messageInput.trim()) {
+                editMessage(editingMessageId, activeChat, messageInput.trim());
+                setEditingMessageId(null);
+                setMessageInput('');
+            }
+        } else if (messageInput.trim() || pendingFiles.length > 0) {
             sendMessage(activeChat, messageInput.trim(), pendingFiles);
             setMessageInput('');
             setPendingFiles([]);
         }
-    }, [messageInput, pendingFiles, activeChat, sendMessage]);
+    }, [messageInput, pendingFiles, activeChat, sendMessage, editMessage, deleteMessage, editingMessageId]);
 
     const handleKeyPress = useCallback((e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -172,6 +184,8 @@ export default function ChatPage() {
 
     const handleContactClick = useCallback((contactId: string) => {
         setActiveChat(contactId);
+        setEditingMessageId(null);
+        setMessageInput('');
     }, [setActiveChat]);
 
     const handleSearchChange = useCallback((value: string) => {
@@ -181,6 +195,23 @@ export default function ChatPage() {
     const handleEmojiClick = useCallback((emojiData: any) => {
         setMessageInput(prev => prev + emojiData.emoji);
     }, []);
+
+    const handleEditInitiated = useCallback((messageId: string, content: string) => {
+        setEditingMessageId(messageId);
+        setMessageInput(content);
+        setShowEmojiPicker(false);
+    }, []);
+
+    const handleCancelEdit = useCallback(() => {
+        setEditingMessageId(null);
+        setMessageInput('');
+    }, []);
+
+    const handleDeleteMessage = useCallback((messageId: string) => {
+        if (activeChat) {
+            deleteMessage(messageId, activeChat);
+        }
+    }, [activeChat, deleteMessage]);
 
     const toggleEmojiPicker = useCallback(() => {
         setShowEmojiPicker(prev => !prev);
@@ -435,6 +466,8 @@ export default function ChatPage() {
                                                     message={msg as Message}
                                                     isOwn={isMe}
                                                     onImageClick={openLightbox}
+                                                    onEdit={handleEditInitiated}
+                                                    onDelete={handleDeleteMessage}
                                                     token={token || undefined}
                                                 />
                                             );
@@ -496,7 +529,7 @@ export default function ChatPage() {
                                     <div className="absolute bottom-full left-0 mb-4 flex flex-wrap gap-2 p-3 bg-background/95 backdrop-blur-md border rounded-2xl shadow-2xl animate-in slide-in-from-bottom-2 duration-300 z-10">
                                         {pendingFiles.map((file, i) => (
                                             <div key={i} className="relative group w-20 h-20 rounded-xl overflow-hidden border bg-accent/30">
-                                                {isImageFile(file.file_type) ? (
+                                                {isImageFile(file.file_type, file.name) ? (
                                                     <img
                                                         src={getAttachmentUrl(file.url, token || undefined)}
                                                         className="w-full h-full object-cover"
@@ -523,18 +556,43 @@ export default function ChatPage() {
                                     onChange={(e) => setMessageInput(e.target.value)}
                                     onKeyDown={handleKeyPress}
                                     onFocus={() => setShowEmojiPicker(false)}
-                                    placeholder="Type a message..."
-                                    className="border-none focus-visible:ring-1 focus-visible:ring-primary/40 bg-accent/30 dark:bg-accent/20 h-11 rounded-2xl px-5 text-[15px] transition-all shadow-inner"
+                                    placeholder={editingMessageId ? "Edit message..." : "Type a message..."}
+                                    className={cn(
+                                        "border-none focus-visible:ring-1 focus-visible:ring-primary/40 h-11 rounded-2xl px-5 text-[15px] transition-all shadow-inner",
+                                        editingMessageId ? "bg-emerald-500/10 dark:bg-emerald-500/20" : "bg-accent/30 dark:bg-accent/20"
+                                    )}
                                 />
+                                {editingMessageId && (
+                                    <div className="absolute -top-6 left-2 px-2 py-0.5 bg-emerald-500 text-white text-[10px] font-bold rounded-t-lg rounded-br-lg flex items-center gap-1">
+                                        <Pencil className="w-2.5 h-2.5" /> Editing message
+                                    </div>
+                                )}
                             </div>
 
-                            {messageInput.trim() && (
+                            {(messageInput.trim() || (pendingFiles.length > 0 && !editingMessageId)) && (
                                 <Button
                                     onClick={handleSend}
                                     size="icon"
-                                    className="h-11 w-11 rounded-2xl bg-gradient-to-r from-primary to-blue-600 hover:scale-105 transition-all shadow-lg shadow-primary/20 shrink-0"
+                                    className={cn(
+                                        "h-11 w-11 rounded-2xl bg-gradient-to-r transition-all shadow-lg shrink-0",
+                                        editingMessageId
+                                            ? "from-emerald-500 to-teal-600 shadow-emerald-500/20"
+                                            : "from-primary to-blue-600 shadow-primary/20 hover:scale-105"
+                                    )}
                                 >
-                                    <Send className="w-5 h-5 text-white" />
+                                    {editingMessageId ? <CheckCheck className="w-5 h-5 text-white" /> : <Send className="w-5 h-5 text-white" />}
+                                </Button>
+                            )}
+
+                            {editingMessageId && (
+                                <Button
+                                    onClick={handleCancelEdit}
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-11 w-11 rounded-2xl hover:bg-red-500/10 text-red-500 transition-all shrink-0"
+                                    title="Cancel Edit"
+                                >
+                                    <XIcon className="w-5 h-5" />
                                 </Button>
                             )}
                         </div>

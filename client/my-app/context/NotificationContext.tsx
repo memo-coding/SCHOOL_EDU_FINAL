@@ -130,6 +130,11 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         });
 
         socket.on('new_message', (data: any) => {
+            // Prevent self-notifications
+            if (user && (data.sender._id?.toString() === user._id?.toString() || data.sender?.toString() === user._id?.toString())) {
+                return;
+            }
+
             dispatch(incrementUnreadMessages());
 
             toast(language === 'ar' ? 'رسالة جديدة' : 'New Message', {

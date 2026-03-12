@@ -38,6 +38,12 @@ const studentSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Class'
   },
+  org_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization',
+    required: true,
+    index: true
+  },
   enrollment_date: {
     type: Date,
     default: Date.now
@@ -58,6 +64,11 @@ const studentSchema = new mongoose.Schema({
     enum: ['paid', 'pending', 'overdue', 'partial'],
     default: 'overdue'
   },
+  payment_method: {
+    type: String,
+    enum: ['monthly', 'per_session'],
+    default: 'monthly'
+  },
   deletion_request: {
     status: {
       type: String,
@@ -70,7 +81,11 @@ const studentSchema = new mongoose.Schema({
       ref: 'User'
     },
     requested_at: Date
-  }
+  },
+  purchased_products: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Product'
+  }]
 }, {
   timestamps: true,
   toJSON: { virtuals: true },

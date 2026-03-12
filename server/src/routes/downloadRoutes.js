@@ -51,12 +51,22 @@ router.use(protectDownload);
 // Helper to safely get file path
 const getSafeFilePath = (relativePath) => {
     const uploadsDir = path.join(__dirname, '../../public/uploads');
+
     // Decode URI component in case client sends encoded path
-    const decodedPath = decodeURIComponent(relativePath);
+    let decodedPath = decodeURIComponent(relativePath);
+
+    // If the path starts with /uploads/ or uploads/, strip it as we're appending to uploadsDir
+    decodedPath = decodedPath.replace(/^\/?uploads\//, '');
+
+    // Also remove leading slash if any after stripping uploads
+    decodedPath = decodedPath.replace(/^\//, '');
+
     const filePath = path.join(uploadsDir, decodedPath);
     const resolvedPath = path.resolve(filePath);
 
+    // Security check: ensure the file is inside the uploads directory
     if (!resolvedPath.startsWith(uploadsDir)) {
+        console.warn(`Security alert: Attempted access outside uploads directory: ${resolvedPath}`);
         return null;
     }
     return resolvedPath;
@@ -77,6 +87,7 @@ router.get('/view/*filepath', async (req, res) => {
         }
 
         const filePath = getSafeFilePath(relativePath);
+
         if (!filePath) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
@@ -85,23 +96,51 @@ router.get('/view/*filepath', async (req, res) => {
             return res.status(404).json({ success: false, message: 'File not found' });
         }
 
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Access-Control-Allow-Origin', '*'); // Allow cross-origin for video assets
+
         const stat = fs.statSync(filePath);
         const mimeType = mime.lookup(filePath) || 'application/octet-stream';
         const filename = path.basename(filePath);
+        const fileSize = stat.size;
+        const range = req.headers.range;
 
-        res.setHeader('Content-Type', mimeType);
-        res.setHeader('Content-Length', stat.size);
-        res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(filename)}"`);
-        res.setHeader('Cache-Control', 'public, max-age=31536000'); // Cache for performance
-        res.setHeader('Accept-Ranges', 'bytes');
+        console.log(`[DOWNLOAD] View request for: ${relativePath} | Range: ${range || 'none'} | Size: ${fileSize}`);
 
-        const fileStream = fs.createReadStream(filePath);
-        fileStream.pipe(res);
+        if (range) {
+            const parts = range.replace(/bytes=/, "").split("-");
+            const start = parseInt(parts[0], 10);
+            const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
 
-        fileStream.on('error', (error) => {
-            console.error('File stream error:', error);
-            if (!res.headersSent) res.status(500).end();
-        });
+            if (start >= fileSize) {
+                res.status(416).send('Requested range not satisfiable\n' + start + ' >= ' + fileSize);
+                return;
+            }
+
+            const chunksize = (end - start) + 1;
+            const file = fs.createReadStream(filePath, { start, end });
+            const head = {
+                'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+                'Accept-Ranges': 'bytes',
+                'Content-Length': chunksize,
+                'Content-Type': mimeType,
+                'Content-Disposition': `inline; filename="${encodeURIComponent(filename)}"`,
+                'Cache-Control': 'no-cache'
+            };
+
+            res.writeHead(206, head);
+            file.pipe(res);
+        } else {
+            const head = {
+                'Content-Length': fileSize,
+                'Content-Type': mimeType,
+                'Content-Disposition': `inline; filename="${encodeURIComponent(filename)}"`,
+                'Cache-Control': 'public, max-age=31536000',
+                'Accept-Ranges': 'bytes'
+            };
+            res.writeHead(200, head);
+            fs.createReadStream(filePath).pipe(res);
+        }
 
     } catch (error) {
         console.error('View error:', error);

@@ -26,10 +26,17 @@ const StaffAdjustment = require('./StaffAdjustment');
 const StaffPayroll = require('./StaffPayroll');
 const LiveSession = require('./LiveSession');
 const Counter = require('./Counter');
+const Organization = require('./Organization');
+const Homework = require('./Homework');
+const HomeworkSubmission = require('./HomeworkSubmission');
+
+const Attendance = require('./Attendance');
+const Product = require('./Product');
 
 module.exports = {
   User,
   Student,
+  Attendance,
   Teacher,
   Class,
   Subject,
@@ -55,5 +62,9 @@ module.exports = {
   StaffAdjustment,
   StaffPayroll,
   LiveSession,
-  Counter
+  Counter,
+  Product,
+  Organization,
+  Homework,
+  HomeworkSubmission
 };

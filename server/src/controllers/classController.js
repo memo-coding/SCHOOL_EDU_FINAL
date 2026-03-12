@@ -1,7 +1,7 @@
 const { Class, Teacher, Student, ClassSubject } = require('../models');
 const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { PAGINATION } = require('../config/constants');
+const { PAGINATION, ROLES } = require('../config/constants');
 const cache = require('../utils/cache');
 const logger = require('../utils/logger');
 
@@ -10,7 +10,26 @@ const getClasses = asyncHandler(async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
   const skip = (page - 1) * limit;
 
-  const filter = {};
+  const filter = { org_id: req.org_id };
+
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (teacher) {
+      const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+        ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+        Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+        ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
+      ]);
+      const teacherClassIds = [...new Set([
+        ...classSubjects.map(cs => cs.class_id.toString()),
+        ...ledClasses.map(c => c._id.toString()),
+        ...subjectClasses.map(cs => cs.class_id.toString())
+      ])];
+      filter._id = { $in: teacherClassIds };
+    } else {
+      filter._id = { $in: [] };
+    }
+  }
   if (req.query.grade) filter.grade = req.query.grade;
   if (req.query.academic_year) filter.academic_year = req.query.academic_year;
   if (req.query.status) filter.status = req.query.status;
@@ -57,7 +76,37 @@ const getClasses = asyncHandler(async (req, res) => {
 });
 
 const getClass = asyncHandler(async (req, res) => {
-  const classDoc = await Class.findById(req.params.id)
+  if (req.user.role === ROLES.TEACHER) {
+    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (teacher) {
+      const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+        ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
+        Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
+        ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
+      ]);
+      const teacherClassIds = [...new Set([
+        ...classSubjects.map(cs => cs.class_id.toString()),
+        ...ledClasses.map(c => c._id.toString()),
+        ...subjectClasses.map(cs => cs.class_id.toString())
+      ])];
+
+      if (!teacherClassIds.includes(req.params.id)) {
+        return res.status(404).json({
+          success: false,
+          message: 'Class not found',
+          errors: ['No class found within your authorized scope']
+        });
+      }
+    } else {
+      return res.status(404).json({
+        success: false,
+        message: 'Class not found',
+        errors: ['No class found within your authorized scope']
+      });
+    }
+  }
+
+  const classDoc = await Class.findOne({ _id: req.params.id, org_id: req.org_id })
     .populate({
       path: 'head_teacher',
       populate: {
@@ -75,10 +124,10 @@ const getClass = asyncHandler(async (req, res) => {
   }
 
   const [students, classSubjects] = await Promise.all([
-    Student.find({ class_id: classDoc._id, academic_status: 'active' })
+    Student.find({ class_id: classDoc._id, org_id: req.org_id, academic_status: 'active' })
       .populate('user_id', 'personal_info email')
       .select('student_code academic_status fee_status'),
-    ClassSubject.find({ class_id: classDoc._id, status: 'active' })
+    ClassSubject.find({ class_id: classDoc._id, org_id: req.org_id, status: 'active' })
       .populate('subject_id', 'subject_name subject_code credits')
       .populate({
         path: 'teachers.teacher_id',
@@ -103,7 +152,7 @@ const getClass = asyncHandler(async (req, res) => {
 const createClass = asyncHandler(async (req, res) => {
   const { class_name, grade, section, academic_year, capacity, head_teacher, room_number, subject_ids } = req.body;
 
-  const existingClass = await Class.findOne({ grade, section, academic_year });
+  const existingClass = await Class.findOne({ grade, section, academic_year, org_id: req.org_id });
   if (existingClass) {
     return res.status(400).json({
       success: false,
@@ -125,18 +174,22 @@ const createClass = asyncHandler(async (req, res) => {
 
   const newClass = await Class.create({
     class_name,
+    org_id: req.org_id,
     grade,
     section,
     academic_year,
     capacity: capacity || 30,
     head_teacher,
-    room_number
+    room_number,
+    monthly_tuition_fee: req.body.monthly_tuition_fee || 0,
+    session_fee: req.body.session_fee || 0
   });
 
   // Handle initial subject assignment
   if (Array.isArray(subject_ids) && subject_ids.length > 0) {
     const classSubjects = subject_ids.map(subjectId => ({
       class_id: newClass._id,
+      org_id: req.org_id,
       subject_id: subjectId,
       academic_year: academic_year,
       status: 'active'
@@ -144,7 +197,7 @@ const createClass = asyncHandler(async (req, res) => {
     await ClassSubject.insertMany(classSubjects);
   }
 
-  const populatedClass = await Class.findById(newClass._id)
+  const populatedClass = await Class.findOne({ _id: newClass._id, org_id: req.org_id })
     .populate('head_teacher', 'teacher_code');
 
   await logActivity(req, 'CREATE', 'Class', populatedClass);
@@ -164,7 +217,7 @@ const createClass = asyncHandler(async (req, res) => {
 const updateClass = asyncHandler(async (req, res) => {
   const { class_name, grade, section, academic_year, capacity, head_teacher, room_number, status } = req.body;
 
-  const classDoc = await Class.findById(req.params.id);
+  const classDoc = await Class.findOne({ _id: req.params.id, org_id: req.org_id });
   if (!classDoc) {
     return res.status(404).json({
       success: false,
@@ -191,11 +244,58 @@ const updateClass = asyncHandler(async (req, res) => {
   if (academic_year) classDoc.academic_year = academic_year;
   if (capacity) classDoc.capacity = capacity;
   if (room_number !== undefined) classDoc.room_number = room_number;
+  if (req.body.monthly_tuition_fee !== undefined) classDoc.monthly_tuition_fee = req.body.monthly_tuition_fee;
+  if (req.body.session_fee !== undefined) classDoc.session_fee = req.body.session_fee;
   if (status) classDoc.status = status;
 
   await classDoc.save();
 
-  const updatedClass = await Class.findById(classDoc._id)
+  // Handle subject updates if provided
+  if (req.body.subject_ids && Array.isArray(req.body.subject_ids)) {
+    const incomingSubjectIds = req.body.subject_ids.map(id => id.toString());
+    const existingClassSubjects = await ClassSubject.find({ class_id: classDoc._id, org_id: req.org_id });
+
+    // Deactivate removed subjects
+    const subjectsToRemove = existingClassSubjects.filter(cs => !incomingSubjectIds.includes(cs.subject_id.toString()) && cs.status === 'active');
+    if (subjectsToRemove.length > 0) {
+      await ClassSubject.updateMany(
+        { _id: { $in: subjectsToRemove.map(cs => cs._id) } },
+        { $set: { status: 'inactive' } }
+      );
+    }
+
+    // Reactivate or insert incoming subjects
+    const reactivations = [];
+    const newInsertions = [];
+    for (const subjectId of incomingSubjectIds) {
+      const existingDoc = existingClassSubjects.find(cs => cs.subject_id.toString() === subjectId);
+      if (existingDoc) {
+        if (existingDoc.status !== 'active') {
+          reactivations.push(existingDoc._id);
+        }
+      } else {
+        newInsertions.push({
+          class_id: classDoc._id,
+          org_id: req.org_id,
+          subject_id: subjectId,
+          academic_year: classDoc.academic_year,
+          status: 'active'
+        });
+      }
+    }
+
+    if (reactivations.length > 0) {
+      await ClassSubject.updateMany(
+        { _id: { $in: reactivations } },
+        { $set: { status: 'active' } }
+      );
+    }
+    if (newInsertions.length > 0) {
+      await ClassSubject.insertMany(newInsertions);
+    }
+  }
+
+  const updatedClass = await Class.findOne({ _id: classDoc._id, org_id: req.org_id })
     .populate('head_teacher', 'teacher_code');
 
   await logActivity(req, 'UPDATE', 'Class', updatedClass, {
@@ -215,7 +315,7 @@ const updateClass = asyncHandler(async (req, res) => {
 });
 
 const deleteClass = asyncHandler(async (req, res) => {
-  const classDoc = await Class.findById(req.params.id);
+  const classDoc = await Class.findOne({ _id: req.params.id, org_id: req.org_id });
 
   if (!classDoc) {
     return res.status(404).json({
@@ -227,6 +327,7 @@ const deleteClass = asyncHandler(async (req, res) => {
 
   const activeStudents = await Student.countDocuments({
     class_id: classDoc._id,
+    org_id: req.org_id,
     academic_status: 'active'
   });
 
@@ -238,11 +339,11 @@ const deleteClass = asyncHandler(async (req, res) => {
     });
   }
 
-  await ClassSubject.deleteMany({ class_id: classDoc._id });
+  await ClassSubject.deleteMany({ class_id: classDoc._id, org_id: req.org_id });
 
   await logActivity(req, 'DELETE', 'Class', classDoc);
 
-  await Class.findByIdAndDelete(req.params.id);
+  await Class.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
 
   res.status(200).json({
     success: true,

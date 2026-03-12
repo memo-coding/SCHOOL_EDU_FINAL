@@ -6,6 +6,11 @@ const ActivityLogSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    org_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Organization',
+        index: true
+    },
     action: {
         type: String, // CREATE, UPDATE, DELETE, LOGIN, LOGOUT, etc.
         required: true
@@ -40,6 +45,7 @@ const ActivityLogSchema = new mongoose.Schema({
 
 // Index for faster queries
 ActivityLogSchema.index({ createdAt: -1 });
+ActivityLogSchema.index({ org_id: 1, createdAt: -1 });
 ActivityLogSchema.index({ actor: 1 });
 ActivityLogSchema.index({ model: 1, model_id: 1 });
 
