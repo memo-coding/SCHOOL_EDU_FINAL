@@ -25,6 +25,30 @@ const getSetting = asyncHandler(async (req, res) => {
             setting = { key: 'weekend_days', value: [0, 6] }; // Default Sun/Sat
         } else if (key === 'week_start') {
             setting = { key: 'week_start', value: 0 }; // Default Sun
+        } else if (key === 'male_avatars') {
+            setting = {
+                key: 'male_avatars',
+                value: [
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Aiden",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Max",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Jack",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Leo",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Mason"
+                ]
+            };
+        } else if (key === 'female_avatars') {
+            setting = {
+                key: 'female_avatars',
+                value: [
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Jade",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Luna",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Maya",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Zoe",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Willow"
+                ]
+            };
         }
     }
 

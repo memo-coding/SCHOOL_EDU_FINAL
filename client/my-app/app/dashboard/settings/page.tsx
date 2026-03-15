@@ -26,7 +26,9 @@ import {
     GraduationCap,
     School,
     CheckCircle,
-    MessageCircle
+    MessageCircle,
+    Camera,
+    UploadCloud
 } from "lucide-react"
 import { useLanguage } from "@/context/LanguageContext"
 import { useTheme } from "@/context/ThemeContext"
@@ -35,6 +37,8 @@ import { cn } from "@/lib/utils"
 import api from "@/lib/axios"
 import { toast } from "sonner"
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner"
+import { useAppDispatch } from "@/store/hooks"
+import { updateUser } from "@/store/slices/authSlice"
 
 interface PersonalInfo {
     first_name: string;
@@ -83,6 +87,7 @@ export default function SettingsPage() {
     const { t, language, setLanguage, dir } = useLanguage()
     const { theme, toggleTheme } = useTheme()
     const router = useRouter()
+    const dispatch = useAppDispatch()
 
     const [user, setUser] = useState<UserProfile | null>(null)
     const [student, setStudent] = useState<StudentProfile | null>(null)
@@ -92,6 +97,8 @@ export default function SettingsPage() {
     const [passwordData, setPasswordData] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" })
     const [isChangingPassword, setIsChangingPassword] = useState(false)
     const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>({ weekend_days: [0, 6], week_start: 0, absent_deduction_multiplier: 1 })
+    const [maleAvatars, setMaleAvatars] = useState<string[]>([])
+    const [femaleAvatars, setFemaleAvatars] = useState<string[]>([])
     const [isLoadingSchool, setIsLoadingSchool] = useState(false)
 
     useEffect(() => {
@@ -107,10 +114,12 @@ export default function SettingsPage() {
     const fetchSchoolSettings = useCallback(async () => {
         setIsLoadingSchool(true)
         try {
-            const [weekendRes, startRes, multiplierRes] = await Promise.all([
+            const [weekendRes, startRes, multiplierRes, maleRes, femaleRes] = await Promise.all([
                 api.get("/dashboard/settings/weekend_days"),
                 api.get("/dashboard/settings/week_start"),
-                api.get("/dashboard/settings/absent_deduction_multiplier")
+                api.get("/dashboard/settings/absent_deduction_multiplier"),
+                api.get("/dashboard/settings/male_avatars"),
+                api.get("/dashboard/settings/female_avatars")
             ])
 
             const newSettings = { ...schoolSettings }
@@ -124,6 +133,13 @@ export default function SettingsPage() {
                 newSettings.absent_deduction_multiplier = parseFloat(multiplierRes.data.data.value)
             }
             setSchoolSettings(newSettings)
+
+            if (maleRes.data.success && maleRes.data.data?.value) {
+                setMaleAvatars(maleRes.data.data.value)
+            }
+            if (femaleRes.data.success && femaleRes.data.data?.value) {
+                setFemaleAvatars(femaleRes.data.data.value)
+            }
         } catch (error) {
             console.error("Failed to fetch school settings", error)
         } finally {
@@ -151,11 +167,43 @@ export default function SettingsPage() {
         try {
             const res = await api.put("/auth/profile", { avatar: url })
             if (res.data.success) {
-                setUser(prev => prev ? { ...prev, avatar: url } : null)
+                const updatedUser = res.data.data.user
+                setUser(updatedUser)
+                localStorage.setItem("user", JSON.stringify(updatedUser))
+                dispatch(updateUser(updatedUser))
                 toast.success("Avatar updated!")
             }
         } catch (error) {
             toast.error("Failed to update avatar")
+        }
+    }
+
+    const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0]
+        if (!file) return
+
+        const formData = new FormData()
+        formData.append("profile_picture", file)
+
+        setIsSaving(true)
+        try {
+            const res = await api.put("/auth/profile", formData, {
+                headers: {
+                    'Content-Type': 'multipart/form-data'
+                }
+            })
+
+            if (res.data.success) {
+                const updatedUser = res.data.data.user
+                setUser(updatedUser)
+                localStorage.setItem("user", JSON.stringify(updatedUser))
+                dispatch(updateUser(updatedUser))
+                toast.success(t("successProfileUpdate") || "Profile picture updated!")
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || "Failed to upload image")
+        } finally {
+            setIsSaving(false)
         }
     }
 
@@ -198,8 +246,10 @@ export default function SettingsPage() {
 
             if (res.data.success) {
                 setMessage({ type: "success", text: t("successProfileUpdate") })
-                setUser(res.data.data.user)
-                localStorage.setItem("user", JSON.stringify(res.data.data.user))
+                const updatedUser = res.data.data.user
+                setUser(updatedUser)
+                localStorage.setItem("user", JSON.stringify(updatedUser))
+                dispatch(updateUser(updatedUser))
                 toast.success(t("successProfileUpdate"))
             } else {
                 toast.error(res.data.message || t("errorProfileUpdate"))
@@ -245,7 +295,9 @@ export default function SettingsPage() {
             await Promise.all([
                 api.post("/dashboard/settings", { key: "weekend_days", value: schoolSettings.weekend_days }),
                 api.post("/dashboard/settings", { key: "week_start", value: schoolSettings.week_start }),
-                api.post("/dashboard/settings", { key: "absent_deduction_multiplier", value: schoolSettings.absent_deduction_multiplier })
+                api.post("/dashboard/settings", { key: "absent_deduction_multiplier", value: schoolSettings.absent_deduction_multiplier }),
+                api.post("/dashboard/settings", { key: "male_avatars", value: maleAvatars }),
+                api.post("/dashboard/settings", { key: "female_avatars", value: femaleAvatars })
             ])
             toast.success(t("successProfileUpdate"))
         } catch (error: any) {
@@ -263,6 +315,17 @@ export default function SettingsPage() {
         }
     }
 
+    const handleAddAvatar = (gender: 'male' | 'female', url: string) => {
+        if (!url) return
+        if (gender === 'male') setMaleAvatars(prev => [...prev, url])
+        else setFemaleAvatars(prev => [...prev, url])
+    }
+
+    const handleRemoveAvatar = (gender: 'male' | 'female', index: number) => {
+        if (gender === 'male') setMaleAvatars(prev => prev.filter((_, i) => i !== index))
+        else setFemaleAvatars(prev => prev.filter((_, i) => i !== index))
+    }
+
     if (isLoading) return <div className="flex justify-center p-12"><LoadingSpinner /></div>
 
     const gender = user?.personal_info?.gender || 'male'
@@ -275,12 +338,21 @@ export default function SettingsPage() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 bg-gradient-to-br from-primary/10 via-background to-background p-8 rounded-3xl border shadow-sm">
                 <div className="flex items-center gap-6">
                     <div className="relative group">
-                        <div className="w-24 h-24 rounded-3xl overflow-hidden ring-4 ring-background shadow-xl">
+                        <div className="w-24 h-24 rounded-3xl overflow-hidden ring-4 ring-background shadow-xl bg-muted/20">
                             <img
-                                src={user?.personal_info?.gender === 'female' ? "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" : "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix"}
+                                src={user?.avatar || (user?.personal_info?.gender === 'female' ? "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" : "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix")}
                                 alt="Profile"
                                 className="w-full h-full object-cover transition-transform group-hover:scale-110"
                             />
+                            <label className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+                                <input
+                                    type="file"
+                                    className="hidden"
+                                    accept="image/*,.svg"
+                                    onChange={handleFileUpload}
+                                />
+                                <Camera className="w-6 h-6 text-white" />
+                            </label>
                         </div>
                         <div className="absolute -bottom-2 -right-2 bg-primary text-primary-foreground p-1.5 rounded-xl shadow-lg border-2 border-background">
                             <UserCheck className="w-4 h-4" />
@@ -426,9 +498,29 @@ export default function SettingsPage() {
                                 <CardContent className="p-6">
                                     <AvatarSelection
                                         gender={gender as any}
-                                        currentAvatar={user?.personal_info?.gender === 'female' ? "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" : "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix"}
+                                        currentAvatar={user?.avatar || (user?.personal_info?.gender === 'female' ? "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka" : "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix")}
                                         onSelect={handleAvatarSelect}
+                                        maleAvatars={maleAvatars}
+                                        femaleAvatars={femaleAvatars}
                                     />
+                                    <div className="mt-6">
+                                        <Separator className="mb-6" />
+                                        <div className="space-y-4">
+                                            <Label className="text-[10px] uppercase font-bold tracking-[0.2em] text-muted-foreground block text-center">
+                                                {t("orUploadCustom") || "OR UPLOAD CUSTOM"}
+                                            </Label>
+                                            <div className="flex justify-center">
+                                                <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-2xl cursor-pointer bg-muted/20 hover:bg-muted/30 transition-colors border-primary/20 hover:border-primary/50 group">
+                                                    <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                                                        <UploadCloud className="w-8 h-8 text-primary mb-2 group-hover:scale-110 transition-transform" />
+                                                        <p className="text-sm font-bold text-muted-foreground">{t("clickToUpload") || "Click to upload image"}</p>
+                                                        <p className="text-xs text-muted-foreground/60 mt-1">PNG, JPG, WEBP, SVG (Max 5MB)</p>
+                                                    </div>
+                                                    <input type="file" className="hidden" accept="image/*,.svg" onChange={handleFileUpload} />
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </CardContent>
                             </Card>
                         </div>
@@ -625,6 +717,72 @@ export default function SettingsPage() {
                                             {language === 'ar' ? "مثال: 1 = خصم يوم واحد عن كل غياب. 2 = خصم يومين عن كل غياب." : "Example: 1 = Deduct 1 day per absence. 2 = Deduct 2 days per absence."}
                                         </p>
                                     </div>
+
+                                    {user?.role === 'super_admin' && (
+                                        <div className="space-y-8 border-t pt-8">
+                                            <div className="space-y-4">
+                                                <Label className="text-sm font-black uppercase tracking-widest text-muted-foreground">
+                                                    {t("manageDefaultAvatars") || "Manage Default Avatars"}
+                                                </Label>
+
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                                    {/* Male Avatars */}
+                                                    <div className="space-y-4">
+                                                        <h4 className="font-bold text-sm text-primary flex items-center gap-2">
+                                                            {t("maleAvatars") || "Male Avatars"}
+                                                        </h4>
+                                                        <div className="space-y-2">
+                                                            {maleAvatars.map((url, idx) => (
+                                                                <div key={idx} className="flex gap-2">
+                                                                    <Input value={url} readOnly className="h-9 text-xs bg-muted/10" />
+                                                                    <Button variant="ghost" size="icon" className="h-9 w-9 text-destructive" onClick={() => handleRemoveAvatar('male', idx)}>
+                                                                        <Trash className="w-4 h-4" />
+                                                                    </Button>
+                                                                </div>
+                                                            ))}
+                                                            <div className="flex gap-2">
+                                                                <Input id="new-male-avatar" placeholder="Avatar URL (Dicebear, etc.)" className="h-9 text-xs" />
+                                                                <Button size="sm" onClick={() => {
+                                                                    const input = document.getElementById('new-male-avatar') as HTMLInputElement
+                                                                    handleAddAvatar('male', input.value)
+                                                                    input.value = ''
+                                                                }}>
+                                                                    <Plus className="w-4 h-4" />
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Female Avatars */}
+                                                    <div className="space-y-4">
+                                                        <h4 className="font-bold text-sm text-primary flex items-center gap-2">
+                                                            {t("femaleAvatars") || "Female Avatars"}
+                                                        </h4>
+                                                        <div className="space-y-2">
+                                                            {femaleAvatars.map((url, idx) => (
+                                                                <div key={idx} className="flex gap-2">
+                                                                    <Input value={url} readOnly className="h-9 text-xs bg-muted/10" />
+                                                                    <Button variant="ghost" size="icon" className="h-9 w-9 text-destructive" onClick={() => handleRemoveAvatar('female', idx)}>
+                                                                        <Trash className="w-4 h-4" />
+                                                                    </Button>
+                                                                </div>
+                                                            ))}
+                                                            <div className="flex gap-2">
+                                                                <Input id="new-female-avatar" placeholder="Avatar URL (Dicebear, etc.)" className="h-9 text-xs" />
+                                                                <Button size="sm" onClick={() => {
+                                                                    const input = document.getElementById('new-female-avatar') as HTMLInputElement
+                                                                    handleAddAvatar('female', input.value)
+                                                                    input.value = ''
+                                                                }}>
+                                                                    <Plus className="w-4 h-4" />
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
 
                                     <Button onClick={handleSaveSchoolSettings} disabled={isSaving || isLoadingSchool} className="w-full h-14 text-lg font-black shadow-xl rounded-2xl">
                                         {isSaving ? <RefreshCw className="w-5 h-5 animate-spin me-2" /> : <Save className="w-5 h-5 me-2" />}

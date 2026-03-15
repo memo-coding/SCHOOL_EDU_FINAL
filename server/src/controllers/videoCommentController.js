@@ -37,9 +37,8 @@ const createComment = asyncHandler(async (req, res) => {
     const material = course.materials.id(materialId);
     if (!material) throw new AppError('Material not found in this course', 404);
 
-    // Teachers auto-approve, students need moderation
-    const isTeacher = [ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(req.user.role);
-    const status = isTeacher ? 'approved' : 'pending';
+    // Comments are now auto-approved for everyone
+    const status = 'approved';
 
     const comment = await VideoComment.create({
         material_id: materialId,
@@ -52,11 +51,11 @@ const createComment = asyncHandler(async (req, res) => {
     });
 
     const populatedComment = await VideoComment.findOne({ _id: comment._id, org_id: req.org_id })
-        .populate('user_id', 'personal_info role');
+        .populate('user_id', 'personal_info role avatar');
 
     res.status(201).json({
         success: true,
-        message: isTeacher ? 'Comment posted' : 'Comment submitted for moderation',
+        message: 'Comment posted successfully',
         data: populatedComment
     });
 });
@@ -107,12 +106,7 @@ const updateComment = asyncHandler(async (req, res) => {
     // Update content
     comment.content = content.trim();
 
-    // If the comment was rejected/approved it might need re-moderation,
-    // but to keep it simple we can just set it back to pending if they are a student
-    const isTeacher = [ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(req.user.role);
-    if (!isTeacher) {
-        comment.status = 'pending';
-    }
+    // Comments remain approved even after editing
 
     await comment.save();
 

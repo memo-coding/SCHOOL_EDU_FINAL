@@ -8,9 +8,11 @@ interface AvatarSelectionProps {
     gender: 'male' | 'female'
     currentAvatar?: string
     onSelect: (avatarUrl: string) => void
+    maleAvatars?: string[]
+    femaleAvatars?: string[]
 }
 
-const MALE_AVATARS = [
+const DEFAULT_MALE_AVATARS = [
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix",
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Aiden",
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Max",
@@ -19,7 +21,7 @@ const MALE_AVATARS = [
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Mason"
 ]
 
-const FEMALE_AVATARS = [
+const DEFAULT_FEMALE_AVATARS = [
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka",
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Jade",
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Luna",
@@ -28,8 +30,10 @@ const FEMALE_AVATARS = [
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Willow"
 ]
 
-export function AvatarSelection({ gender, currentAvatar, onSelect }: AvatarSelectionProps) {
-    const avatars = gender === 'female' ? FEMALE_AVATARS : MALE_AVATARS
+export function AvatarSelection({ gender, currentAvatar, onSelect, maleAvatars, femaleAvatars }: AvatarSelectionProps) {
+    const avatars = gender === 'female'
+        ? (femaleAvatars && femaleAvatars.length > 0 ? femaleAvatars : DEFAULT_FEMALE_AVATARS)
+        : (maleAvatars && maleAvatars.length > 0 ? maleAvatars : DEFAULT_MALE_AVATARS)
 
     return (
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-4">

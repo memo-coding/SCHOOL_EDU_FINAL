@@ -7,7 +7,7 @@ import api from "@/lib/axios"
 import {
     ArrowLeft, FileText, Video, Link as LinkIcon, Download, X,
     Plus, PlayCircle, File as FileIcon, MoreVertical, Trash, FileCheck, Lock,
-    ListVideo, ChevronUp, ChevronDown, Edit, Loader2, Award, CheckCircle, SkipForward, ClipboardCheck
+    ListVideo, ChevronUp, ChevronDown, Edit, Loader2, Award, CheckCircle, SkipForward, ClipboardCheck, Unlock
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -96,6 +96,9 @@ export default function CourseDetailsPage() {
     const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null)
     const [isDeleting, setIsDeleting] = useState<string | null>(null)
 
+    // Purchase Dialog State
+    const [isPurchaseOpen, setIsPurchaseOpen] = useState(false)
+
     useEffect(() => {
         if (id) {
             fetchCourseDetails()
@@ -130,20 +133,18 @@ export default function CourseDetailsPage() {
 
     const fetchCourseDetails = async () => {
         try {
-            // Since our getCourses endpoint is list-based, we might need a specific GET /courses/:id
-            // Or we just filter from list if we didn't implement getById.
-            // Oh, I only implemented getCourses (list). I should update backend to support GET /:id or just filter client side if list is small.
-            // Wait, for scalability, GET /:id is better. I'll modify backend or adding a quick route right now?
-            // Actually, I can just use the list endpoint and find it client side for now, 
-            // BUT wait, I need the materials which might not be fully populated in the list view?
-            // The list view populated everything. So I can just re-use GET /courses and find by ID.
-            // Wait, I can't rely on getting ALL courses if I'm a student (I only get my classes).
-            // Yes, I get my classes courses. So fetching all my courses and filtering by ID works.
-
             const res = await api.get('/courses')
             if (res.data.success) {
                 const found = res.data.data.find((c: Course) => c._id === id)
-                if (found) setCourse(found)
+                if (found) {
+                    // Redirect students who don't have access to paid courses
+                    const isStudentLocked = user?.role === 'student' && !found.is_free && found.has_access === false;
+                    if (isStudentLocked) {
+                        router.replace('/dashboard/courses')
+                        return;
+                    }
+                    setCourse(found)
+                }
                 else toast.error("Course not found")
             }
         } catch (error) {
@@ -294,7 +295,12 @@ export default function CourseDetailsPage() {
                     )}
                     <h1 className="text-4xl font-bold tracking-tight">{course.title}</h1>
                     <p className="text-muted-foreground max-w-2xl text-lg">{course.description}</p>
-                    {!course.is_free && (
+                    {course.is_free ? (
+                        <Badge variant="outline" className="mt-2 bg-green-500/10 text-green-600 border-green-500/20 text-sm">
+                            <Unlock className="w-3.5 h-3.5 me-1" />
+                            {t('freeCourse')}
+                        </Badge>
+                    ) : (
                         <Badge variant="outline" className="mt-2 bg-amber-500/10 text-amber-600 border-amber-500/20 text-sm">
                             <Lock className="w-3.5 h-3.5 me-1" />
                             {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
@@ -436,9 +442,32 @@ export default function CourseDetailsPage() {
                         <h2 className="text-2xl font-bold">{t('courseLockedTitle')}</h2>
                         <p className="text-muted-foreground">{t('courseLockedDesc')}</p>
                     </div>
-                    <div className="px-6 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 text-lg font-bold">
-                        {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
-                    </div>
+                    <Dialog open={isPurchaseOpen} onOpenChange={setIsPurchaseOpen}>
+                        <DialogTrigger asChild>
+                            <Button size="lg" className="gap-2 bg-amber-600 hover:bg-amber-700 text-white font-bold px-8 py-6 rounded-xl shadow-lg shadow-amber-600/20 text-lg transition-all hover:scale-105">
+                                <Lock className="w-5 h-5" />
+                                {t('buyCourse')} - {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
+                            </Button>
+                        </DialogTrigger>
+                        <DialogContent className="sm:max-w-md text-center">
+                            <DialogHeader>
+                                <DialogTitle className="text-2xl font-bold text-center">{t('purchaseCourseTitle')}</DialogTitle>
+                            </DialogHeader>
+                            <div className="py-6 space-y-4">
+                                <div className="w-16 h-16 rounded-full bg-amber-500/10 flex items-center justify-center mx-auto mb-4">
+                                    <Award className="w-8 h-8 text-amber-600" />
+                                </div>
+                                <p className="text-muted-foreground text-lg leading-relaxed">
+                                    {t('purchaseInstructions')}
+                                </p>
+                            </div>
+                            <DialogFooter className="sm:justify-center flex-col sm:flex-row gap-2">
+                                <Button onClick={() => setIsPurchaseOpen(false)} className="w-full sm:w-auto px-8" size="lg">
+                                    {t('close')}
+                                </Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
                 </div>
             ) : (
 

@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const mime = require('mime-types');
 const jwt = require('jsonwebtoken');
-const { User } = require('../models');
+const { User, Course, Student } = require('../models');
 
 // Custom middleware to protect download routes with token in query param support
 const protectDownload = async (req, res, next) => {
@@ -48,6 +48,48 @@ const protectDownload = async (req, res, next) => {
 // Apply auth middleware
 router.use(protectDownload);
 
+/**
+ * Check if a student has access to a material file.
+ * If the file belongs to a paid course the student hasn't purchased, deny access.
+ */
+const checkMaterialAccess = async (req, relativePath) => {
+    const user = req.user;
+    // Only enforce for students
+    if (!user || user.role !== 'student') return true;
+
+    // Only check files inside the materials folder
+    if (!relativePath.includes('materials/')) return true;
+
+    try {
+        const student = await Student.findOne({ user_id: user._id });
+        if (!student) return false;
+
+        // Find which course this material belongs to
+        const course = await Course.findOne({
+            'materials.url': { $regex: relativePath.replace(/^\/?/, '') },
+            is_free: false
+        });
+
+        // Also check by file_path
+        const courseByFilePath = await Course.findOne({
+            'materials.file_path': { $regex: relativePath.replace(/^\/?/, '') },
+            is_free: false
+        });
+
+        const paidCourse = course || courseByFilePath;
+        if (!paidCourse) return true; // Material is from a free course or not found, allow
+
+        // Check if student has paid
+        const hasPaid = paidCourse.paid_students?.some(
+            ps => ps.student_id?.toString() === student._id?.toString()
+        );
+        return !!hasPaid;
+    } catch (err) {
+        console.error('[Access Check] Error checking material access:', err.message);
+        return false;
+    }
+};
+
 // Helper to safely get file path
 const getSafeFilePath = (relativePath) => {
     const uploadsDir = path.join(__dirname, '../../public/uploads');
@@ -90,6 +132,12 @@ router.get('/view/*filepath', async (req, res) => {
 
         if (!filePath) {
             return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+
+        // Check course material access for students
+        const hasAccess = await checkMaterialAccess(req, relativePath);
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: 'Purchase this course to access its content' });
         }
 
         if (!fs.existsSync(filePath)) {
@@ -165,6 +213,12 @@ router.get('/*filepath', async (req, res) => {
         const filePath = getSafeFilePath(relativePath);
         if (!filePath) {
             return res.status(403).json({ success: false, message: 'Access denied' });
+        }
+
+        // Check course material access for students
+        const hasAccess = await checkMaterialAccess(req, relativePath);
+        if (!hasAccess) {
+            return res.status(403).json({ success: false, message: 'Purchase this course to access its content' });
         }
 
         if (!fs.existsSync(filePath)) {

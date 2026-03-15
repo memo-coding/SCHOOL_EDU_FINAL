@@ -79,7 +79,11 @@ const userSchema = new mongoose.Schema({
     default: new Date(0) // Default to 1970-01-01
   },
   resetPasswordToken: String,
-  resetPasswordExpire: Date
+  resetPasswordExpire: Date,
+  avatar: {
+    type: String,
+    default: ''
+  }
 }, {
   timestamps: true,
   toJSON: { virtuals: true },

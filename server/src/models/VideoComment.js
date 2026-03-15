@@ -43,7 +43,7 @@ const videoCommentSchema = new mongoose.Schema({
     status: {
         type: String,
         enum: ['pending', 'approved', 'rejected'],
-        default: 'pending'
+        default: 'approved'
     },
     // Teacher can pin important comments
     is_pinned: {
@@ -107,7 +107,7 @@ videoCommentSchema.statics.getCommentsForMaterial = async function (materialId, 
                 foreignField: '_id',
                 as: 'author',
                 pipeline: [
-                    { $project: { 'personal_info.first_name': 1, 'personal_info.last_name': 1, role: 1 } }
+                    { $project: { 'personal_info.first_name': 1, 'personal_info.last_name': 1, role: 1, avatar: 1 } }
                 ]
             }
         },
@@ -129,7 +129,7 @@ videoCommentSchema.statics.getCommentsForMaterial = async function (materialId, 
                             foreignField: '_id',
                             as: 'author',
                             pipeline: [
-                                { $project: { 'personal_info.first_name': 1, 'personal_info.last_name': 1, role: 1 } }
+                                { $project: { 'personal_info.first_name': 1, 'personal_info.last_name': 1, role: 1, avatar: 1 } }
                             ]
                         }
                     },

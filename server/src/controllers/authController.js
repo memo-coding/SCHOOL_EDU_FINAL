@@ -178,7 +178,7 @@ const getMe = asyncHandler(async (req, res) => {
 });
 
 const updateProfile = asyncHandler(async (req, res) => {
-  const allowedFields = ['personal_info'];
+  const allowedFields = ['personal_info', 'avatar'];
   const updates = {};
 
   Object.keys(req.body).forEach(key => {
@@ -186,6 +186,11 @@ const updateProfile = asyncHandler(async (req, res) => {
       updates[key] = req.body[key];
     }
   });
+
+  // Handle avatar update if a file was uploaded
+  if (req.file) {
+    updates.avatar = `/uploads/profiles/${req.file.filename}`;
+  }
 
   const user = await User.findByIdAndUpdate(
     req.user._id,

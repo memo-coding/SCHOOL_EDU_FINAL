@@ -7,7 +7,9 @@ interface User {
     email: string;
     role: string;
     name?: string;
+    avatar?: string;
     personal_info?: {
+        gender?: string;
         first_name: string;
         last_name: string;
         phones?: { number: string; type: string }[];
@@ -86,6 +88,12 @@ const authSlice = createSlice({
                 localStorage.removeItem("user");
             }
         },
+        updateUser: (state, action: PayloadAction<User>) => {
+            state.user = action.payload;
+            if (typeof window !== "undefined") {
+                localStorage.setItem("user", JSON.stringify(action.payload));
+            }
+        },
     },
     extraReducers: (builder) => {
         builder
@@ -118,5 +126,5 @@ const authSlice = createSlice({
     },
 });
 
-export const { initialize, logout } = authSlice.actions;
+export const { initialize, logout, updateUser } = authSlice.actions;
 export default authSlice.reducer;

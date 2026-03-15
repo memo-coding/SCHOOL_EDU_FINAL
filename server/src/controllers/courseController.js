@@ -6,14 +6,16 @@ const Teacher = require('../models/Teacher');
 const Student = require('../models/Student');
 const { ROLES } = require('../config/constants');
 const { getIO } = require('../socket');
+const logger = require('../utils/logger');
 
 // @desc    Create a new course
 // @route   POST /api/courses
 // @access  Teacher
 const createCourse = asyncHandler(async (req, res) => {
     const { class_subject_id, title, description, is_free, price } = req.body;
-    console.log('[DEBUG-COURSE] Creating Course. User:', req.user?._id, 'Role:', req.user?.role);
-    console.log('[DEBUG-COURSE] Class Subject ID:', class_subject_id);
+    const thumbnail = req.file ? `/uploads/materials/${req.file.filename}` : null;
+    logger.info(`[DEBUG-COURSE] Creating Course. User: ${req.user?._id} Role: ${req.user?.role}`);
+    logger.info(`[DEBUG-COURSE] Class Subject ID: ${class_subject_id}`);
     let teacherIdToAssign;
 
     if (req.user.role === ROLES.TEACHER) {
@@ -54,7 +56,7 @@ const createCourse = asyncHandler(async (req, res) => {
         throw new AppError('Unauthorized', 403);
     }
 
-    const thumbnail = req.file ? `/uploads/materials/${req.file.filename}` : null;
+    const isFreeValue = is_free === 'true' || is_free === true;
 
     const course = await Course.create({
         org_id: req.org_id,
@@ -62,8 +64,8 @@ const createCourse = asyncHandler(async (req, res) => {
         title,
         description,
         teacher_id: teacherIdToAssign,
-        is_free: is_free !== undefined ? is_free : true,
-        price: (!is_free && price) ? price : 0,
+        is_free: isFreeValue,
+        price: (!isFreeValue && price) ? Number(price) : 0,
         thumbnail
     });
 
@@ -361,36 +363,106 @@ const recordCoursePayment = asyncHandler(async (req, res) => {
 // @access  Teacher/Admin
 const updateCourse = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { title, description, is_free, price } = req.body;
+    const { title, description, is_free, price, class_subject_id } = req.body;
 
     let course = await Course.findOne({ _id: id, org_id: req.org_id });
     if (!course) throw new AppError('Course not found', 404);
 
-    // Verify ownership
+    const oldClassSubjectId = course.class_subject_id;
+
+    // Verify ownership/authorization for the course
     if (req.user.role === ROLES.TEACHER) {
         const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
-        if (!teacherRecord || course.teacher_id.toString() !== teacherRecord._id.toString()) {
+        if (!teacherRecord || !course.teacher_id || course.teacher_id.toString() !== teacherRecord._id.toString()) {
+            logger.warn(`[DEBUG-COURSE] Unauthorized course update attempt by teacher ${req.user._id}. Course teacher_id: ${course.teacher_id}`);
             throw new AppError('Unauthorized', 403);
         }
     } else if (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.SUPER_ADMIN) {
         throw new AppError('Unauthorized', 403);
     }
 
+    // If class_subject_id is changing, verify authorization for the new one
+    if (class_subject_id && class_subject_id.toString() !== (course.class_subject_id ? course.class_subject_id.toString() : '')) {
+        logger.info(`[DEBUG-COURSE] ClassSubject changing from ${course.class_subject_id} to ${class_subject_id}`);
+        if (req.user.role === ROLES.TEACHER) {
+            const teacherRecord = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
+            const classSubject = await ClassSubject.findOne({
+                _id: class_subject_id,
+                org_id: req.org_id,
+                $or: [
+                    { 'teachers.teacher_id': teacherRecord._id },
+                    { subject_id: { $in: teacherRecord.subjects || [] } }
+                ]
+            });
+            if (!classSubject) {
+                logger.warn(`[DEBUG-COURSE] Teacher not authorized for target ClassSubject: ${class_subject_id}`);
+                throw new AppError('You are not authorized to move this course to the target subject', 403);
+            }
+        } else {
+            const classSubject = await ClassSubject.findOne({ _id: class_subject_id, org_id: req.org_id });
+            if (!classSubject) throw new AppError('Target Class Subject not found', 404);
+        }
+        course.class_subject_id = class_subject_id;
+    }
+
     // Update fields
     if (title) course.title = title;
     if (description !== undefined) course.description = description;
-    if (is_free !== undefined) course.is_free = is_free === 'true' || is_free === true;
-    if (price !== undefined) course.price = course.is_free ? 0 : price;
+
+    // Explicitly log the updates
+    logger.info(`[DEBUG-COURSE] Updating course ${id}. Title: ${title}, ClassSubject: ${class_subject_id}`);
+
+    if (is_free !== undefined) {
+        course.is_free = String(is_free) === 'true';
+        course.price = course.is_free ? 0 : (price !== undefined ? Number(price) : course.price);
+    } else if (price !== undefined) {
+        course.price = course.is_free ? 0 : Number(price);
+    }
 
     if (req.file) {
         course.thumbnail = `/uploads/materials/${req.file.filename}`;
     }
 
     await course.save();
+    logger.info('[DEBUG-COURSE] Course saved successfully');
+
+    // Notify new class room if class_subject_id changed
+    if (class_subject_id && class_subject_id !== oldClassSubjectId.toString()) {
+        const io = getIO();
+        if (io) {
+            const classSubject = await ClassSubject.findOne({ _id: class_subject_id, org_id: req.org_id });
+            if (classSubject && classSubject.class_id) {
+                io.to(`class_${classSubject.class_id.toString()}`).emit('new_course', {
+                    title: course.title,
+                    courseId: course._id,
+                    moved: true
+                });
+            }
+        }
+    }
+
+    // Refetch with population to ensure frontend gets updated nested data
+    const updatedCourse = await Course.findById(id)
+        .populate({
+            path: 'class_subject_id',
+            populate: [
+                { path: 'subject_id', select: 'subject_name text' }, // Added text just in case it's used elsewhere
+                { path: 'class_id', select: 'class_name grade section' }
+            ]
+        })
+        .populate({
+            path: 'teacher_id',
+            populate: {
+                path: 'user_id',
+                select: 'personal_info.first_name personal_info.last_name'
+            }
+        });
+
+    console.log('[DEBUG-COURSE] Returning updated populated course');
 
     res.status(200).json({
         success: true,
-        data: course
+        data: updatedCourse
     });
 });
 

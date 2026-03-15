@@ -325,8 +325,12 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                 {user ? (
                     <div className="space-y-4">
                         <div className="flex items-center gap-3 px-2">
-                            <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold">
-                                {user.name?.charAt(0).toUpperCase() || "U"}
+                            <div className="h-10 w-10 rounded-full border-2 border-primary/20 bg-primary/10 flex items-center justify-center text-primary font-bold overflow-hidden shadow-sm">
+                                {user.avatar ? (
+                                    <img src={user.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                                ) : (
+                                    <span>{user.personal_info?.first_name?.charAt(0).toUpperCase() || user.username?.charAt(0).toUpperCase() || "U"}</span>
+                                )}
                             </div>
                             <div className="flex flex-col overflow-hidden">
                                 <span className="text-sm font-semibold truncate">{user.username || "User"}</span>

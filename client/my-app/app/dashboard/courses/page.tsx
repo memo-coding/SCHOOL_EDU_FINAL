@@ -76,118 +76,167 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
     onDelete: (course: Course) => void;
     canManage: boolean;
 }) {
-    return (
-        <Link href={`/dashboard/courses/${course._id}`}>
-            <Card className={cn(
-                "h-full hover:shadow-xl hover:scale-[1.02] transition-all duration-300 overflow-hidden border-border/50 group relative",
-                !course.is_free && course.has_access === false && "opacity-75"
-            )}>
-                <div className={cn(
-                    "h-2 bg-gradient-to-r",
-                    course.is_free
-                        ? "from-green-500 via-emerald-500 to-teal-500"
-                        : "from-primary via-blue-500 to-purple-500"
-                )} />
-                {course.thumbnail && (
-                    <div className="aspect-video w-full overflow-hidden">
-                        <img
-                            src={`/api/download/view/${course.thumbnail.replace(/^\/?uploads\//, '')}${token ? `?token=${encodeURIComponent(token)}` : ''}`}
-                            alt={course.title}
-                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                        />
-                    </div>
-                )}
-                <CardHeader>
-                    <div className="flex justify-between items-start mb-2">
-                        <div className="flex flex-col gap-1">
-                            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary w-fit">
-                                {course.class_subject_id?.subject_id?.subject_name || 'General'}
-                            </span>
-                            {course.class_subject_id?.class_id && (
-                                <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary text-secondary-foreground w-fit">
-                                    {course.class_subject_id?.class_id?.class_name}
-                                </span>
-                            )}
+    const isLocked = !course.is_free && course.has_access === false;
+    const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
+
+    const cardContent = (
+        <Card className={cn(
+            "h-full hover:shadow-xl hover:scale-[1.02] transition-all duration-300 overflow-hidden border-border/50 group relative",
+            isLocked && "opacity-90"
+        )}>
+            <div className={cn(
+                "h-2 bg-gradient-to-r",
+                course.is_free
+                    ? "from-green-500 via-emerald-500 to-teal-500"
+                    : "from-primary via-blue-500 to-purple-500"
+            )} />
+            {course.thumbnail && (
+                <div className="aspect-video w-full overflow-hidden relative">
+                    <img
+                        src={`/api/download/view/${course.thumbnail.replace(/^\/?uploads\//, '')}${token ? `?token=${encodeURIComponent(token)}` : ''}`}
+                        alt={course.title}
+                        className={cn("w-full h-full object-cover group-hover:scale-110 transition-transform duration-500", isLocked && "blur-[2px]")}
+                    />
+                    {isLocked && (
+                        <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                            <Lock className="w-10 h-10 text-white/80" />
                         </div>
-                        <div className="flex flex-col items-end gap-1">
-                            {canManage && (
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 -mt-1 -mr-1"
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                            }}
-                                        >
-                                            <MoreVertical className="h-4 w-4" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-                                        <DropdownMenuItem onClick={(e) => {
+                    )}
+                </div>
+            )}
+            <CardHeader>
+                <div className="flex justify-between items-start mb-2">
+                    <div className="flex flex-col gap-1">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary w-fit">
+                            {course.class_subject_id?.subject_id?.subject_name || 'General'}
+                        </span>
+                        {course.class_subject_id?.class_id && (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary text-secondary-foreground w-fit">
+                                {course.class_subject_id?.class_id?.class_name}
+                            </span>
+                        )}
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                        {canManage && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8 -mt-1 -mr-1"
+                                        onClick={(e) => {
                                             e.preventDefault();
                                             e.stopPropagation();
-                                            onEdit(course);
-                                        }}>
-                                            <Edit className="h-4 w-4 mr-2" />
-                                            {t('edit') || 'Edit'}
-                                        </DropdownMenuItem>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                onDelete(course);
-                                            }}
-                                            className="text-destructive focus:text-destructive"
-                                        >
-                                            <Trash2 className="h-4 w-4 mr-2" />
-                                            {t('delete') || 'Delete'}
-                                        </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            )}
-                            {course.is_free ? (
-                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-500/10 text-green-600 border border-green-500/20 flex items-center gap-1">
-                                    <Unlock className="w-3 h-3" />
-                                    {t('freeCourse')}
-                                </span>
-                            ) : (
-                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center gap-1">
-                                    <Lock className="w-3 h-3" />
-                                    {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
-                                </span>
-                            )}
-                            <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
-                                <Calendar className="w-3 h-3" />
-                                {format(new Date(course.createdAt), 'MMM d, yyyy')}
+                                        }}
+                                    >
+                                        <MoreVertical className="h-4 w-4" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                                    <DropdownMenuItem onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        onEdit(course);
+                                    }}>
+                                        <Edit className="h-4 w-4 mr-2" />
+                                        {t('edit') || 'Edit'}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            onDelete(course);
+                                        }}
+                                        className="text-destructive focus:text-destructive"
+                                    >
+                                        <Trash2 className="h-4 w-4 mr-2" />
+                                        {t('delete') || 'Delete'}
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        )}
+                        {course.is_free ? (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-500/10 text-green-600 border border-green-500/20 flex items-center gap-1">
+                                <Unlock className="w-3 h-3" />
+                                {t('freeCourse')}
                             </span>
-                        </div>
+                        ) : (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center gap-1">
+                                <Lock className="w-3 h-3" />
+                                {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
+                            </span>
+                        )}
+                        <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
+                            <Calendar className="w-3 h-3" />
+                            {format(new Date(course.createdAt), 'MMM d, yyyy')}
+                        </span>
                     </div>
-                    <CardTitle className="line-clamp-2 group-hover:text-primary transition-colors">{course.title}</CardTitle>
-                    <CardDescription className="line-clamp-2">{course.description}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <GraduationCap className="w-4 h-4" />
-                        <span>{course.class_subject_id?.academic_year} Academic Year</span>
+                </div>
+                <CardTitle className="line-clamp-2 group-hover:text-primary transition-colors">{course.title}</CardTitle>
+                <CardDescription className="line-clamp-2">{course.description}</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <GraduationCap className="w-4 h-4" />
+                    <span>{course.class_subject_id?.academic_year} Academic Year</span>
+                </div>
+                {course.teacher_id?.user_id?.personal_info && (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2 italic">
+                        <span>Led by: {course.teacher_id.user_id.personal_info.first_name} {course.teacher_id.user_id.personal_info.last_name}</span>
                     </div>
-                    {course.teacher_id?.user_id?.personal_info && (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2 italic">
-                            <span>Led by: {course.teacher_id.user_id.personal_info.first_name} {course.teacher_id.user_id.personal_info.last_name}</span>
+                )}
+                {isLocked && (
+                    <Button
+                        className="w-full mt-3 gap-2 bg-amber-600 hover:bg-amber-700 text-white font-bold shadow-md"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsPurchaseOpen(true);
+                        }}
+                    >
+                        <Lock className="w-4 h-4" />
+                        {t('buyCourse')} - {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
+                    </Button>
+                )}
+            </CardContent>
+        </Card>
+    );
+
+    return (
+        <>
+            {isLocked ? (
+                <div className="cursor-default">{cardContent}</div>
+            ) : (
+                <Link href={`/dashboard/courses/${course._id}`}>{cardContent}</Link>
+            )}
+
+            {/* Purchase Dialog */}
+            <Dialog open={isPurchaseOpen} onOpenChange={setIsPurchaseOpen}>
+                <DialogContent className="sm:max-w-md text-center">
+                    <DialogHeader>
+                        <DialogTitle className="text-xl font-bold text-center">{t('purchaseCourseTitle')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="py-4 space-y-3">
+                        <div className="w-14 h-14 rounded-full bg-amber-500/10 flex items-center justify-center mx-auto">
+                            <Lock className="w-7 h-7 text-amber-600" />
                         </div>
-                    )}
-                    {!course.is_free && course.has_access === false && (
-                        <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-2">
-                            <Lock className="w-3.5 h-3.5" />
-                            {t('requiresPayment')}
+                        <h3 className="text-lg font-bold">{course.title}</h3>
+                        <div className="text-2xl font-bold text-amber-600">
+                            {course.price} {dir === 'rtl' ? 'ج.م' : 'LE'}
                         </div>
-                    )}
-                </CardContent>
-            </Card>
-        </Link>
+                        <p className="text-muted-foreground text-sm leading-relaxed">
+                            {t('purchaseInstructions')}
+                        </p>
+                    </div>
+                    <DialogFooter className="sm:justify-center">
+                        <Button onClick={() => setIsPurchaseOpen(false)} className="px-8">
+                            {t('close')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </>
     );
 });
 
@@ -334,6 +383,7 @@ export default function CoursesPage() {
         setCourseToEdit(course)
         setTitle(course.title)
         setDescription(course.description)
+        setSelectedClassSubject(course.class_subject_id?._id || "")
         setIsFree(course.is_free)
         setCoursePrice(String(course.price))
         setThumbnailFile(null) // Only update if new one selected
@@ -345,6 +395,7 @@ export default function CoursesPage() {
         try {
             setIsUpdating(true)
             const formData = new FormData();
+            formData.append('class_subject_id', selectedClassSubject);
             formData.append('title', title);
             formData.append('description', description);
             formData.append('is_free', String(isFree));
@@ -365,7 +416,7 @@ export default function CoursesPage() {
         } finally {
             setIsUpdating(false)
         }
-    }, [courseToEdit, title, description, isFree, coursePrice, thumbnailFile, fetchCoursesData])
+    }, [courseToEdit, selectedClassSubject, title, description, isFree, coursePrice, thumbnailFile, fetchCoursesData])
 
     const handleDelete = useCallback((course: Course) => {
         setCourseToDelete(course)
@@ -581,6 +632,21 @@ export default function CoursesPage() {
                         <DialogTitle>{t('editCourse') || 'Edit Course'}</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
+                        <div className="space-y-2">
+                            <Label>{t('classSubject') || 'Class & Subject'}</Label>
+                            <Select value={selectedClassSubject} onValueChange={setSelectedClassSubject} disabled={isSubjectsLoading}>
+                                <SelectTrigger icon={isSubjectsLoading ? <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin opacity-50" /> : undefined}>
+                                    <SelectValue placeholder={isSubjectsLoading ? "Loading subjects..." : "Select a subject"} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {classSubjects.map((cs) => (
+                                        <SelectItem key={cs._id} value={cs._id}>
+                                            {cs.subject_id?.subject_name} - {cs.class_id?.class_name} <span className="text-muted-foreground text-xs ml-1">{cs.academic_year}</span>
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
                         <div className="space-y-2">
                             <Label>{t('courseTitle')}</Label>
                             <Input value={title || ""} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Advanced Mathematics" />
