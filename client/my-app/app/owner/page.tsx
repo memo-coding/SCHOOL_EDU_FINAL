@@ -21,7 +21,7 @@ import {
     Users, School, CreditCard, Plus, Building2, ShieldCheck,
     Trash2, RotateCcw, DollarSign, CheckCircle2, XCircle,
     AlertTriangle, Search, RefreshCw, Wallet, Ban, Eye,
-    MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone
+    MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone, Download
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid } from "recharts"
@@ -37,6 +37,68 @@ const CHART_DATA = [
   { name: "May", revenue: 2800 },
   { name: "Jun", revenue: 3100 },
 ]
+
+function BroadcastDialog({ open, onOpenChange }) {
+    const [form, setForm] = useState({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info" });
+    const [sending, setSending] = useState(false);
+
+    const handleSend = async () => {
+        setSending(true);
+        try {
+            await api.post("/notifications/system", { ...form, org_id: "all" });
+            onOpenChange(false);
+            setForm({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info" });
+        } catch (err) {
+            console.error(err);
+        } finally {
+            setSending(false);
+        }
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:rounded-3xl border-0 shadow-2xl">
+                <form onSubmit={(e) => { e.preventDefault(); handleSend(); }}>
+                    <DialogHeader>
+                        <DialogTitle className="text-xl">Send Global Announcement</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        <div>
+                            <label className="text-xs font-semibold text-muted-foreground mb-1 block">Title</label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Input required className="rounded-xl" placeholder="English Title" value={form.titleEn} onChange={e => setForm({...form, titleEn: e.target.value})} />
+                                <Input required className="rounded-xl" placeholder="Arabic Title" value={form.titleAr} onChange={e => setForm({...form, titleAr: e.target.value})} />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="text-xs font-semibold text-muted-foreground mb-1 block">Message</label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Input required className="rounded-xl" placeholder="English Message" value={form.messageEn} onChange={e => setForm({...form, messageEn: e.target.value})} />
+                                <Input required className="rounded-xl" placeholder="Arabic Message" value={form.messageAr} onChange={e => setForm({...form, messageAr: e.target.value})} />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="text-xs font-semibold text-muted-foreground mb-1 block">Type</label>
+                            <Select value={form.type} onValueChange={v => setForm({...form, type: v})}>
+                                <SelectTrigger className="rounded-xl"><SelectValue/></SelectTrigger>
+                                <SelectContent className="rounded-xl">
+                                    <SelectItem value="info" className="rounded-lg">Info</SelectItem>
+                                    <SelectItem value="success" className="rounded-lg">Success</SelectItem>
+                                    <SelectItem value="warning" className="rounded-lg">Warning</SelectItem>
+                                    <SelectItem value="error" className="rounded-lg">Error</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button type="button" variant="ghost" className="rounded-xl" onClick={() => onOpenChange(false)}>Cancel</Button>
+                        <Button type="submit" className="rounded-xl bg-primary hover:bg-primary/90" disabled={sending}>{sending ? "Sending..." : "Send Announcement"}</Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
 
 function ConfirmDeleteDialog({ org, open, onOpenChange, onConfirm }) {
     const [confirmName, setConfirmName] = useState("")
@@ -224,7 +286,7 @@ function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentReco
     useEffect(() => {
         if (open && orgId) {
             api.get(`/subscriptions/org/${orgId}/history`).then(r => {
-                if (r.data.success) setSubs(r.data.data.filter(s => s.status === "active"))
+                if (r.data.success) setSubs(r.data.data.filter(s => ["active", "expired", "suspended"].includes(s.status)))
             }).catch(() => {})
         }
     }, [open, orgId])
@@ -347,13 +409,25 @@ function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentReco
 }
 
 function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }) {
-    const [method, setMethod] = useState("cash")
+    const [form, setForm] = useState({ payment_method: "cash", receipt_image: "" })
     const [renewing, setRenewing] = useState(false)
+
+    const handleFileChange = (e) => {
+        const file = e.target.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onloadend = () => setForm({ ...form, receipt_image: reader.result });
+            reader.readAsDataURL(file);
+        }
+    }
 
     const handleRenew = async () => {
         setRenewing(true)
         try {
-            const res = await api.post(`/subscriptions/${subscription._id}/renew`, { payment_method: method })
+            const res = await api.post(`/subscriptions/${subscription._id}/renew`, { 
+                payment_method: form.payment_method,
+                receipt_image: form.receipt_image
+            })
             if (res.data.success) {
                 onRenewed(res.data.data)
                 onOpenChange(false)
@@ -366,7 +440,7 @@ function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }
     }
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
+        <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setForm({ payment_method: "cash", receipt_image: "" }) }}>
             <DialogContent className="sm:rounded-3xl border-0 shadow-2xl">
                 <form onSubmit={(e) => { e.preventDefault(); handleRenew(); }}>
                 <DialogHeader>
@@ -391,16 +465,25 @@ function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }
                     </div>
                     <div>
                         <label className="text-xs font-semibold text-muted-foreground mb-1 block">Payment Method</label>
-                        <Select value={method} onValueChange={setMethod}>
+                        <Select value={form.payment_method} onValueChange={(v) => setForm({ ...form, payment_method: v })}>
                             <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
                             <SelectContent className="rounded-xl">
-                                <SelectItem value="credit_card" className="rounded-lg">Credit Card</SelectItem>
-                                <SelectItem value="digital_wallet" className="rounded-lg">Digital Wallet</SelectItem>
-                                <SelectItem value="cash" className="rounded-lg">Cash</SelectItem>
-                                <SelectItem value="bank_transfer" className="rounded-lg">Bank Transfer</SelectItem>
-                                <SelectItem value="instapay" className="rounded-lg">InstaPay</SelectItem>
+                                <SelectItem value="credit_card" className="rounded-lg"><div className="flex items-center gap-2"><CreditCard className="h-4 w-4" /> Credit Card</div></SelectItem>
+                                <SelectItem value="digital_wallet" className="rounded-lg"><div className="flex items-center gap-2"><Wallet className="h-4 w-4" /> Digital Wallet</div></SelectItem>
+                                <SelectItem value="cash" className="rounded-lg"><div className="flex items-center gap-2"><DollarSign className="h-4 w-4" /> Cash</div></SelectItem>
+                                <SelectItem value="bank_transfer" className="rounded-lg"><div className="flex items-center gap-2"><Building2 className="h-4 w-4" /> Bank Transfer</div></SelectItem>
+                                <SelectItem value="instapay" className="rounded-lg"><div className="flex items-center gap-2"><Smartphone className="h-4 w-4" /> InstaPay</div></SelectItem>
                             </SelectContent>
                         </Select>
+                    </div>
+                    <div>
+                        <label className="text-xs font-semibold text-muted-foreground mb-1 block">Receipt Image (Optional)</label>
+                        <Input type="file" accept="image/*" className="rounded-xl" onChange={handleFileChange} />
+                        {form.receipt_image && (
+                            <div className="mt-2 text-xs text-emerald-500 flex items-center gap-1">
+                                <CheckCircle2 className="h-3 w-3" /> Image attached
+                            </div>
+                        )}
                     </div>
                 </div>
                 <DialogFooter>
@@ -474,6 +557,7 @@ export default function OwnerDashboardPage() {
     const [actionLoading, setActionLoading] = useState(null)
     const [deleteTarget, setDeleteTarget] = useState(null)
     const [addOrgOpen, setAddOrgOpen] = useState(false)
+    const [broadcastOpen, setBroadcastOpen] = useState(false)
     const [payTarget, setPayTarget] = useState(null)
     const [renewTarget, setRenewTarget] = useState(null)
     const [searchQuery, setSearchQuery] = useState("")
@@ -620,6 +704,63 @@ export default function OwnerDashboardPage() {
         setTimeout(() => setCopiedId(null), 2000)
     }
 
+    const exportToCSV = (data, filename) => {
+        if (!data || !data.length) return;
+        const keys = Object.keys(data[0]);
+        const csvContent = [
+            keys.join(","),
+            ...data.map(row => keys.map(k => `"${(row[k] || "").toString().replace(/"/g, '""')}"`).join(","))
+        ].join("\n");
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", filename);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const handleExportOrgs = () => {
+        const exportData = filteredOrgs.map(o => ({
+            ID: o._id,
+            Name: o.name,
+            Slug: o.slug,
+            Status: o.status,
+            Plan: o.subscription_plan,
+            PlanStatus: o.subscription_status,
+            CreatedAt: new Date(o.createdAt).toLocaleDateString()
+        }));
+        exportToCSV(exportData, 'organizations_export.csv');
+    };
+
+    const handleExportSubs = () => {
+        const exportData = filteredSubscriptions.map(s => ({
+            ID: s._id,
+            Organization: s.organization?.name || 'N/A',
+            Plan: s.plan_name,
+            Price: s.price,
+            Status: s.status,
+            StartDate: new Date(s.start_date).toLocaleDateString(),
+            EndDate: new Date(s.end_date).toLocaleDateString()
+        }));
+        exportToCSV(exportData, 'subscriptions_export.csv');
+    };
+
+    const handleExportPayments = () => {
+        const exportData = filteredPayments.map(p => ({
+            ID: p._id,
+            Reference: p.reference_number || 'N/A',
+            Organization: p.organization?.name || 'N/A',
+            Amount: p.amount,
+            Method: p.payment_method,
+            Status: p.status,
+            Date: new Date(p.created_at || p.createdAt).toLocaleDateString()
+        }));
+        exportToCSV(exportData, 'payments_export.csv');
+    };
+
     const filteredOrgs = organizations.filter(o => {
         const matchesSearch = o.name.toLowerCase().includes(searchQuery.toLowerCase()) || o.slug.toLowerCase().includes(searchQuery.toLowerCase())
         const matchesPlan = selectedPlan === "all" || o.subscription_plan === selectedPlan
@@ -705,6 +846,9 @@ export default function OwnerDashboardPage() {
                     <div className="flex items-center gap-3">
                         <Button variant="outline" className="rounded-xl bg-background/50 backdrop-blur border-dashed hover:bg-muted" onClick={fetchData}>
                             <RefreshCw className="h-4 w-4 mr-2" /> Refresh
+                        </Button>
+                        <Button variant="secondary" className="rounded-xl shadow-sm border border-border" onClick={() => setBroadcastOpen(true)}>
+                            Send Announcement
                         </Button>
                         <Button className="rounded-xl shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-shadow" onClick={() => setAddOrgOpen(true)}>
                             <Plus className="h-4 w-4 mr-2" /> New Organization
@@ -836,6 +980,9 @@ export default function OwnerDashboardPage() {
                             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
                                     <SectionHeader title="Organizations" description="Manage all registered organizations.">
+                                        <Button variant="outline" className="rounded-xl" onClick={handleExportOrgs}>
+                                            <Download className="h-4 w-4 mr-2" /> Export CSV
+                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -977,6 +1124,9 @@ export default function OwnerDashboardPage() {
                             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
                                     <SectionHeader title="Subscriptions" description="Manage organization plans.">
+                                        <Button variant="outline" className="rounded-xl" onClick={handleExportSubs}>
+                                            <Download className="h-4 w-4 mr-2" /> Export CSV
+                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -1083,6 +1233,9 @@ export default function OwnerDashboardPage() {
                             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
                                     <SectionHeader title="Payment Ledger" description="Comprehensive record of all transactions.">
+                                        <Button variant="outline" className="rounded-xl" onClick={handleExportPayments}>
+                                            <Download className="h-4 w-4 mr-2" /> Export CSV
+                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -1306,6 +1459,7 @@ export default function OwnerDashboardPage() {
                 setOrganizations(prev => [org, ...prev])
                 fetchData()
             }} />
+            <BroadcastDialog open={broadcastOpen} onOpenChange={setBroadcastOpen} />
             <ConfirmDeleteDialog
                 open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}
                 org={deleteTarget} onConfirm={handleDelete}

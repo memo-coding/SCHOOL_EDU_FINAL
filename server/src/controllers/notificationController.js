@@ -10,10 +10,20 @@ exports.getMyNotifications = asyncHandler(async (req, res, next) => {
     // Fetch individual notifications for this user OR global notifications (recipient = null)
     // For global notifications, we need to check if the user is in the 'read_by' array
     const notifications = await Notification.find({
-        org_id: req.org_id,
-        $or: [
-            { recipient: userId },
-            { recipient: null }
+        $and: [
+            {
+                $or: [
+                    { org_id: req.org_id },
+                    { org_id: null },
+                    { org_id: { $exists: false } }
+                ]
+            },
+            {
+                $or: [
+                    { recipient: userId },
+                    { recipient: null }
+                ]
+            }
         ]
     }).sort({ createdAt: -1 }).limit(50);
 
@@ -68,11 +78,41 @@ exports.sendNotification = asyncHandler(async (req, res, next) => {
     });
 });
 
+// @desc    Send a system-wide notification (Owner only)
+// @route   POST /api/notifications/system
+// @access  Private (System Owner)
+exports.sendSystemNotification = asyncHandler(async (req, res, next) => {
+    const { org_id, titleEn, titleAr, messageEn, messageAr, type } = req.body;
+
+    const notification = await Notification.create({
+        recipient: null,
+        sender: req.user.id,
+        org_id: org_id === 'all' ? null : org_id,
+        titleEn,
+        titleAr,
+        messageEn,
+        messageAr,
+        type: type || 'info'
+    });
+
+    res.status(201).json({
+        success: true,
+        data: notification
+    });
+});
+
 // @desc    Mark notification as read
 // @route   PATCH /api/notifications/:id/read
 // @access  Private
 exports.markAsRead = asyncHandler(async (req, res, next) => {
-    const notification = await Notification.findOne({ _id: req.params.id, org_id: req.org_id });
+    const notification = await Notification.findOne({ 
+        _id: req.params.id,
+        $or: [
+            { org_id: req.org_id },
+            { org_id: null },
+            { org_id: { $exists: false } }
+        ]
+    });
     if (!notification) {
         return res.status(404).json({ success: false, message: 'Notification not found' });
     }
@@ -102,7 +142,14 @@ exports.markAsRead = asyncHandler(async (req, res, next) => {
 // @route   DELETE /api/notifications/:id
 // @access  Private
 exports.deleteNotification = asyncHandler(async (req, res, next) => {
-    const notification = await Notification.findOne({ _id: req.params.id, org_id: req.org_id });
+    const notification = await Notification.findOne({ 
+        _id: req.params.id,
+        $or: [
+            { org_id: req.org_id },
+            { org_id: null },
+            { org_id: { $exists: false } }
+        ]
+    });
     if (!notification) {
         return res.status(404).json({ success: false, message: 'Notification not found' });
     }
@@ -114,8 +161,17 @@ exports.deleteNotification = asyncHandler(async (req, res, next) => {
     if (notification.recipient && notification.recipient.toString() !== req.user.id && !['super_admin', 'admin'].includes(req.user.role)) {
         return res.status(403).json({ success: false, message: 'Not authorized' });
     }
+    
+    if (!notification.recipient) {
+        if (!notification.org_id && req.user.role !== 'system_owner') {
+             return res.status(403).json({ success: false, message: 'Only system owner can delete system notifications' });
+        }
+        if (notification.org_id && !['super_admin', 'admin'].includes(req.user.role)) {
+             return res.status(403).json({ success: false, message: 'Not authorized' });
+        }
+    }
 
-    await Notification.findOneAndDelete({ _id: req.params.id, org_id: req.org_id });
+    await Notification.findOneAndDelete({ _id: req.params.id });
 
     res.status(200).json({
         success: true,
@@ -139,7 +195,15 @@ exports.markAllAsRead = asyncHandler(async (req, res, next) => {
 
     // 2. Mark global notifications as read (add user to read_by)
     await Notification.updateMany(
-        { recipient: null, org_id: orgId, read_by: { $ne: userId } },
+        { 
+            recipient: null, 
+            $or: [
+                { org_id: orgId },
+                { org_id: null },
+                { org_id: { $exists: false } }
+            ],
+            read_by: { $ne: userId } 
+        },
         { $addToSet: { read_by: userId } }
     );
 

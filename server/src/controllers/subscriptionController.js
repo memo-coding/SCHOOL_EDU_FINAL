@@ -102,7 +102,7 @@ const getOrgSubscriptionHistory = asyncHandler(async (req, res) => {
 });
 
 const renewSubscription = asyncHandler(async (req, res) => {
-    const { payment_method, notes } = req.body;
+    const { payment_method, notes, receipt_image } = req.body;
     const oldSub = await Subscription.findById(req.params.id).populate('plan');
     if (!oldSub) throw new AppError('Subscription not found', 404);
 
@@ -143,6 +143,7 @@ const renewSubscription = asyncHandler(async (req, res) => {
             paid_by: req.user._id,
             paid_at: new Date(),
             notes: `Renewal: ${plan.label} plan`,
+            receipt_image,
             reference_number: `REN-${newSub._id.toString().slice(-8).toUpperCase()}`
         });
     }
