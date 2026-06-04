@@ -127,11 +127,12 @@ export function CertificateView({ certificate }: CertificateViewProps) {
         downloadWindow.document.close()
     }
 
+    const studentObj = certificate.student_id as { first_name?: string; last_name?: string; username?: string }
     const studentName = certificate.student_id?.personal_info
         ? `${certificate.student_id.personal_info.first_name} ${certificate.student_id.personal_info.last_name}`
-        : (certificate.student_id as any)?.first_name
-            ? `${(certificate.student_id as any).first_name} ${(certificate.student_id as any).last_name || ''}`
-            : (certificate.student_id as any)?.username || 'N/A'
+        : studentObj?.first_name
+            ? `${studentObj.first_name} ${studentObj.last_name || ''}`
+            : studentObj?.username || 'N/A'
 
     // Explicit styles for the preview container to ensure it matches the printed version
     const previewStyles = {

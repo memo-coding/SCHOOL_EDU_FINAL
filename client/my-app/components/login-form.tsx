@@ -15,7 +15,7 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useParams } from "next/navigation"
 import { AlertCircle } from "lucide-react"
 import { useAppDispatch } from "@/store/hooks"
 import { login } from "@/store/slices/authSlice"
@@ -33,6 +33,8 @@ export function LoginForm({
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  const { slug } = useParams() || {}
+  const slugPrefix = slug ? `/${slug}` : ""
   const dispatch = useAppDispatch()
 
   const form = useForm<LoginFormValues>({
@@ -50,7 +52,19 @@ export function LoginForm({
     try {
       const resultAction = await dispatch(login(data))
       if (login.fulfilled.match(resultAction)) {
-        router.push("/dashboard")
+        const user = resultAction.payload.user;
+        const orgSlug = user.org_id?.subdomain || user.org_id?.slug;
+
+        if (user.role === 'system_owner') {
+          router.push('/owner');
+          return;
+        }
+
+        if (orgSlug) {
+          router.push(`/${orgSlug}/dashboard`);
+          return;
+        }
+        router.push(`${slugPrefix}/dashboard`)
       } else {
         setError(resultAction.payload as string || "Login failed")
       }
@@ -60,6 +74,8 @@ export function LoginForm({
       setLoading(false)
     }
   }
+
+
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -99,12 +115,14 @@ export function LoginForm({
               <FormItem>
                 <div className="flex items-center justify-between">
                   <FormLabel>Password</FormLabel>
-                  <a
-                    href="/forgot-password"
-                    className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-                  >
-                    Forgot password?
-                  </a>
+                  {slug && (
+                    <a
+                      href={`${slugPrefix}/forgot-password`}
+                      className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      Forgot password?
+                    </a>
+                  )}
                 </div>
                 <FormControl>
                   <Input type="password" {...field} />
@@ -132,9 +150,13 @@ export function LoginForm({
           </Button>
           <div className="text-center text-sm">
             Don&apos;t have an account?{" "}
-            <a href="/signup" className="underline underline-offset-4">
-              Sign up
-            </a>
+            {slug ? (
+              <a href={`${slugPrefix}/signup`} className="underline underline-offset-4">
+                Sign up
+              </a>
+            ) : (
+              <span className="text-muted-foreground">Contact your school admin</span>
+            )}
           </div>
         </form>
       </Form>

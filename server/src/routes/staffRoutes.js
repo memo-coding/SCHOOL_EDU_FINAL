@@ -18,7 +18,8 @@ const {
     applyAdjustment,
     generatePayroll,
     getPayrollHistory,
-    updatePayrollStatus
+    updatePayrollStatus,
+    getUnpaidSalariesSummary
 } = require('../controllers/staffPayrollController');
 
 // All staff routes require authentication and Admin/Super Admin role
@@ -39,6 +40,7 @@ router.post('/attendance/record', recordStaffAttendance);
 
 // Payroll & Adjustments (Restrict to Super Admin)
 router.get('/payroll/history', authorize(ROLES.SUPER_ADMIN), getPayrollHistory);
+router.get('/payroll/unpaid-summary', authorize(ROLES.SUPER_ADMIN), getUnpaidSalariesSummary);
 router.post('/payroll/generate', authorize(ROLES.SUPER_ADMIN), generatePayroll);
 router.put('/payroll/:id', authorize(ROLES.SUPER_ADMIN), updatePayrollStatus);
 router.post('/adjustments', authorize(ROLES.SUPER_ADMIN), applyAdjustment);

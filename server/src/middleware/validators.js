@@ -1,4 +1,5 @@
 const { body, param, query, validationResult } = require('express-validator');
+const { ROLES, FEE_TYPES, FEE_STATUS, ACADEMIC_STATUS, TEACHER_STATUS, CLASS_STATUS, ABSENCE_STATUS, ABSENCE_REASONS, PAYMENT_METHODS, PAYMENT_SCHEDULE, SUBJECT_CATEGORIES, TERMS, SESSIONS, PERIODS, DAYS } = require('../config/constants');
 
 const validate = (req, res, next) => {
   const errors = validationResult(req);
@@ -62,7 +63,7 @@ const studentValidators = {
       .escape(),
     body('payment_method')
       .optional()
-      .isIn(['monthly', 'per_session'])
+      .isIn(Object.values(PAYMENT_SCHEDULE))
       .withMessage('Invalid payment method'),
     validate
   ],
@@ -74,15 +75,15 @@ const studentValidators = {
       .isMongoId().withMessage('Invalid Class ID'),
     body('academic_status')
       .optional()
-      .isIn(['active', 'transferred', 'graduated', 'suspended'])
+      .isIn(Object.values(ACADEMIC_STATUS))
       .withMessage('Invalid academic status'),
     body('fee_status')
       .optional()
-      .isIn(['paid', 'pending', 'overdue', 'partial'])
+      .isIn(Object.values(FEE_STATUS))
       .withMessage('Invalid fee status'),
     body('payment_method')
       .optional()
-      .isIn(['monthly', 'per_session'])
+      .isIn(Object.values(PAYMENT_SCHEDULE))
       .withMessage('Invalid payment method'),
     validate
   ]
@@ -104,7 +105,7 @@ const teacherValidators = {
       .isMongoId().withMessage('Invalid teacher ID'),
     body('status')
       .optional()
-      .isIn(['active', 'inactive', 'on_leave', 'terminated'])
+      .isIn(Object.values(TEACHER_STATUS))
       .withMessage('Invalid status'),
     validate
   ]
@@ -147,7 +148,7 @@ const classValidators = {
       .isMongoId().withMessage('Invalid class ID'),
     body('status')
       .optional()
-      .isIn(['active', 'inactive'])
+      .isIn(Object.values(CLASS_STATUS))
       .withMessage('Invalid status'),
     body('monthly_tuition_fee')
       .optional()
@@ -180,7 +181,7 @@ const subjectValidators = {
       .isInt({ min: 0 }).withMessage('Credits must be non-negative'),
     body('category')
       .optional()
-      .isIn(['core', 'elective', 'extracurricular'])
+      .isIn(Object.values(SUBJECT_CATEGORIES))
       .withMessage('Invalid category'),
     validate
   ],
@@ -202,10 +203,10 @@ const feeValidators = {
       .escape(),
     body('term')
       .notEmpty().withMessage('Term is required')
-      .isIn(['first', 'second', 'third']).withMessage('Invalid term'),
+      .isIn(Object.values(TERMS)).withMessage('Invalid term'),
     body('fee_type')
       .notEmpty().withMessage('Fee type is required')
-      .isIn(['tuition', 'transportation', 'books', 'uniform', 'activities', 'other'])
+      .isIn(Object.values(FEE_TYPES))
       .withMessage('Invalid fee type'),
     body('amount')
       .notEmpty().withMessage('Amount is required')
@@ -224,7 +225,7 @@ const feeValidators = {
       .isFloat({ min: 0.01 }).withMessage('Payment amount must be greater than 0'),
     body('payment_method')
       .notEmpty().withMessage('Payment method is required')
-      .isIn(['cash', 'bank_transfer', 'credit_card', 'check', 'online'])
+      .isIn([...Object.values(PAYMENT_METHODS), 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet'])
       .withMessage('Invalid payment method'),
     validate
   ]
@@ -243,15 +244,15 @@ const absenceValidators = {
       .isISO8601().withMessage('Invalid date format'),
     body('session')
       .optional()
-      .isIn(['morning', 'afternoon'])
+      .isIn(Object.values(SESSIONS))
       .withMessage('Invalid session'),
     body('period')
       .optional()
-      .isIn(['full_day', 'first_period', 'second_period', 'third_period', 'fourth_period', 'fifth_period'])
+      .isIn(Object.values(PERIODS))
       .withMessage('Invalid period'),
     body('reason')
       .optional()
-      .isIn(['sickness', 'family', 'vacation', 'other'])
+      .isIn(Object.values(ABSENCE_REASONS))
       .withMessage('Invalid reason'),
     body('reason_details')
       .optional()
@@ -264,7 +265,7 @@ const absenceValidators = {
       .isMongoId().withMessage('Invalid absence ID'),
     body('status')
       .optional()
-      .isIn(['pending', 'approved', 'rejected'])
+      .isIn(Object.values(ABSENCE_STATUS))
       .withMessage('Invalid status'),
     validate
   ]
@@ -283,7 +284,7 @@ const scheduleValidators = {
       .isMongoId().withMessage('Invalid Teacher ID'),
     body('day')
       .notEmpty().withMessage('Day is required')
-      .isIn(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'])
+      .isIn(Object.values(DAYS))
       .withMessage('Invalid day'),
     body('start_time')
       .notEmpty().withMessage('Start time is required')
@@ -306,7 +307,7 @@ const scheduleValidators = {
       .isMongoId().withMessage('Invalid schedule ID'),
     body('day')
       .optional()
-      .isIn(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']),
+      .isIn(Object.values(DAYS)),
     body('start_time')
       .optional()
       .matches(/^([01]\d|2[0-3]):?([0-5]\d)$/),

@@ -406,7 +406,7 @@ export default function AgoraLivePlayer({
                     className="flex-1 overflow-y-auto p-3 space-y-2 scrollbar-none"
                 >
                     {comments.length === 0 ? (
-                        <div className="h-full flex items-center justify-center text-gray-500 text-[10px] italic">
+                        <div className="h-full flex items-center justify-center text-muted-foreground text-[10px] italic">
                             No messages yet. Be the first to say hello!
                         </div>
                     ) : (
@@ -482,7 +482,7 @@ export default function AgoraLivePlayer({
                             onChange={(e) => setCommentInput(e.target.value)}
                             onKeyPress={(e) => e.key === 'Enter' && handleSendComment()}
                             placeholder="Type a message..."
-                            className="w-full bg-white/10 border-0 rounded-full py-2 px-4 text-xs text-white placeholder:text-gray-500 focus:ring-1 focus:ring-primary outline-none transition-all"
+                            className="w-full bg-white/10 border-0 rounded-full py-2 px-4 text-xs text-white placeholder:text-muted-foreground focus:ring-1 focus:ring-primary outline-none transition-all"
                         />
                         <button
                             onClick={handleSendComment}

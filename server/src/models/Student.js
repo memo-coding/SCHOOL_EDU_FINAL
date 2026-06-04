@@ -50,8 +50,7 @@ const studentSchema = new mongoose.Schema({
   },
   whatsapp_notification_phone: {
     type: String,
-    trim: true,
-    required: [true, 'Parent WhatsApp phone is required for notifications']
+    trim: true
   },
   parent_info: parentInfoSchema,
   academic_status: {
@@ -62,7 +61,7 @@ const studentSchema = new mongoose.Schema({
   fee_status: {
     type: String,
     enum: ['paid', 'pending', 'overdue', 'partial'],
-    default: 'overdue'
+    default: 'pending'
   },
   payment_method: {
     type: String,

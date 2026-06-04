@@ -30,7 +30,8 @@ router.post('/upload', chatUpload.array('files', 5), (req, res, next) => {
             data: files
         });
     } catch (error) {
-        console.error('Chat upload route error:', error);
+        const logger = require('../utils/logger');
+        logger.error('Chat upload route error:', error);
         res.status(500).json({
             success: false,
             message: 'Error processing uploaded files',

@@ -25,7 +25,7 @@ export function ClassStats({ stats }: ClassStatsProps) {
                 <CardContent>
                     <div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{stats.totalClasses}</div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400 dark:from-blue-600 dark:to-blue-500" />
             </Card>
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/20 dark:to-background">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -39,7 +39,7 @@ export function ClassStats({ stats }: ClassStatsProps) {
                 <CardContent>
                     <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-300">{stats.activeClasses}</div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500 to-emerald-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500 to-emerald-400 dark:from-emerald-600 dark:to-emerald-500" />
             </Card>
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/20 dark:to-background">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -53,7 +53,7 @@ export function ClassStats({ stats }: ClassStatsProps) {
                 <CardContent>
                     <div className="text-2xl font-bold text-amber-700 dark:text-amber-300">{stats.totalStudents}</div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-amber-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-amber-400 dark:from-amber-600 dark:to-amber-500" />
             </Card>
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-violet-50 to-white dark:from-violet-950/20 dark:to-background">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -67,7 +67,7 @@ export function ClassStats({ stats }: ClassStatsProps) {
                 <CardContent>
                     <div className="text-2xl font-bold text-violet-700 dark:text-violet-300">{stats.totalCapacity}</div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-violet-500 to-violet-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-violet-500 to-violet-400 dark:from-violet-600 dark:to-violet-500" />
             </Card>
         </div>
     )

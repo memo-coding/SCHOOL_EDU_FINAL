@@ -13,13 +13,15 @@ const {
     getMyResults,
     getExamResults,
     sendResultToWhatsApp,
-    sendBulkResultsToWhatsApp
+    sendBulkResultsToWhatsApp,
+    markExamsViewed
 } = require('../controllers/examController');
 
 router.use(protect);
 
 router.post('/', authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), createExam);
 router.get('/independent', getIndependentExams);
+router.post('/mark-viewed', markExamsViewed);
 router.get('/course/:courseId', getExamsByCourse);
 router.get('/results/me', getMyResults);
 router.get('/:id/results', authorize(ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN), getExamResults);

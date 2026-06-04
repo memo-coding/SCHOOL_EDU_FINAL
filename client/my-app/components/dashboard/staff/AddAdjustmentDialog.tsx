@@ -98,7 +98,7 @@ export function AddAdjustmentDialog({ onSuccess, onCancel }: AddAdjustmentDialog
             {/* @ts-ignore */}
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                 <FormField
-                    control={form.control}
+                    control={form.control as any}
                     name="staff_id"
                     render={({ field }) => (
                         <FormItem>
@@ -126,7 +126,7 @@ export function AddAdjustmentDialog({ onSuccess, onCancel }: AddAdjustmentDialog
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="type"
                         render={({ field }) => (
                             <FormItem>
@@ -148,7 +148,7 @@ export function AddAdjustmentDialog({ onSuccess, onCancel }: AddAdjustmentDialog
                     />
 
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="amount"
                         render={({ field }) => (
                             <FormItem>
@@ -163,7 +163,7 @@ export function AddAdjustmentDialog({ onSuccess, onCancel }: AddAdjustmentDialog
                 </div>
 
                 <FormField
-                    control={form.control}
+                    control={form.control as any}
                     name="date"
                     render={({ field }) => (
                         <FormItem>
@@ -177,7 +177,7 @@ export function AddAdjustmentDialog({ onSuccess, onCancel }: AddAdjustmentDialog
                 />
 
                 <FormField
-                    control={form.control}
+                    control={form.control as any}
                     name="reason"
                     render={({ field }) => (
                         <FormItem>

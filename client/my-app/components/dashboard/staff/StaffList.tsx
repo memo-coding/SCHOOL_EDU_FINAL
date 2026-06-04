@@ -140,11 +140,11 @@ export function StaffList() {
 
     const getStatusColor = (status: string) => {
         switch (status) {
-            case 'active': return 'bg-green-500/10 text-green-500'
-            case 'on_leave': return 'bg-orange-500/10 text-orange-500'
-            case 'terminated': return 'bg-red-500/10 text-red-500'
-            case 'resigned': return 'bg-gray-500/10 text-gray-500'
-            default: return 'bg-blue-500/10 text-blue-500'
+            case 'active': return 'bg-green-500/10 text-green-500 dark:text-green-400'
+            case 'on_leave': return 'bg-orange-500/10 text-orange-500 dark:text-orange-400'
+            case 'terminated': return 'bg-red-500/10 text-red-500 dark:text-red-400'
+            case 'resigned': return 'bg-muted/10 text-muted-foreground'
+            default: return 'bg-blue-500/10 text-blue-500 dark:text-blue-400'
         }
     }
 

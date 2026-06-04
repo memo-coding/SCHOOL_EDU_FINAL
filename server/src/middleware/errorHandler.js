@@ -1,8 +1,7 @@
 const logger = require('../utils/logger');
 
 const errorHandler = (err, req, res, next) => {
-  let error = { ...err };
-  error.message = err.message;
+  const error = err;
 
   logger.error(`${err.name}: ${err.message}`, { stack: err.stack, url: req.originalUrl, method: req.method });
 

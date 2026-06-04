@@ -1,4 +1,5 @@
 const ActivityLog = require('../models/ActivityLog');
+const logger = require('./logger');
 
 /**
  * Logs a system activity.
@@ -11,7 +12,7 @@ const ActivityLog = require('../models/ActivityLog');
 const logActivity = async (req, action, target, details = {}, extraDetails = {}) => {
     try {
         if (!req.user) {
-            console.warn('Attempted to log activity without authenticated user.');
+            logger.warn('Attempted to log activity without authenticated user.');
             return;
         }
 
@@ -28,13 +29,12 @@ const logActivity = async (req, action, target, details = {}, extraDetails = {})
             finalDetails = { ...finalDetails, ...extraDetails };
         }
 
-        // SANITIZATION: Remove any Mongoose-internal or function properties
-        // This prevents the "leaked function" issue (e.g. $model)
-        Object.keys(finalDetails).forEach(key => {
+        // SANITIZATION: Remove Mongoose-internal or function properties
+        for (const key of Object.keys(finalDetails)) {
             if (key.startsWith('$') || typeof finalDetails[key] === 'function') {
                 delete finalDetails[key];
             }
-        });
+        }
 
         let model = 'System';
 
@@ -84,12 +84,12 @@ const logActivity = async (req, action, target, details = {}, extraDetails = {})
             model,
             model_id,
             details: finalDetails,
-            ip: req.ip || req.connection.remoteAddress,
+            ip: req.ip || req.socket?.remoteAddress,
             user_agent: req.headers['user-agent']
         });
 
     } catch (error) {
-        console.error('Failed to create activity log:', error);
+        logger.error('Failed to create activity log:', error);
     }
 };
 

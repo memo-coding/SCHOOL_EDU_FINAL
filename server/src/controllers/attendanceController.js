@@ -1,5 +1,6 @@
 const { Attendance, Student, Class, Fee, ClassSubject } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
+const { ROLES } = require('../config/constants');
 
 /**
  * @desc    Record attendance for a student and trigger per-session billing if applicable

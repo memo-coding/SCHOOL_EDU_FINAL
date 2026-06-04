@@ -85,10 +85,10 @@ export function StaffAttendance() {
 
     const getStatusBadge = (status: string) => {
         switch (status) {
-            case 'present': return <Badge className="bg-green-500/10 text-green-500 hover:bg-green-500/20">{t("present") || "Present"}</Badge>
-            case 'absent': return <Badge className="bg-red-500/10 text-red-500 hover:bg-red-500/20">{t("absent") || "Absent"}</Badge>
-            case 'late': return <Badge className="bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20">{t("late") || "Late"}</Badge>
-            case 'early_leave': return <Badge className="bg-orange-500/10 text-orange-500 hover:bg-orange-500/20">{t("earlyLeave") || "Early Leave"}</Badge>
+            case 'present': return <Badge className="bg-green-500/10 text-green-500 dark:text-green-400 hover:bg-green-500/20">{t("present") || "Present"}</Badge>
+            case 'absent': return <Badge className="bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-500/20">{t("absent") || "Absent"}</Badge>
+            case 'late': return <Badge className="bg-yellow-500/10 text-yellow-500 dark:text-yellow-400 hover:bg-yellow-500/20">{t("late") || "Late"}</Badge>
+            case 'early_leave': return <Badge className="bg-orange-500/10 text-orange-500 dark:text-orange-400 hover:bg-orange-500/20">{t("earlyLeave") || "Early Leave"}</Badge>
             default: return <Badge variant="outline">{status}</Badge>
         }
     }

@@ -9,6 +9,7 @@ const Message = require('./models/Message');
 const LiveSession = require('./models/LiveSession');
 const { ROLES } = require('./config/constants');
 const { getContactsForUser, checkChatPermission } = require('./controllers/chatController');
+const logger = require('./utils/logger');
 
 let ioInstance;
 const activeSessions = new Map(); // sessionId -> { hostSocketIds: Set, timeout: NodeTimer }
@@ -17,6 +18,22 @@ const activeSessions = new Map(); // sessionId -> { hostSocketIds: Set, timeout:
 const userCache = new Map();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+const RATE_LIMIT_WINDOW = 1000;
+const RATE_LIMIT_MAX = 10;
+const rateLimitMap = new Map();
+
+const isRateLimited = (socketId, event) => {
+    const key = `${socketId}:${event}`;
+    const now = Date.now();
+    const entry = rateLimitMap.get(key);
+    if (!entry || now - entry.timestamp > RATE_LIMIT_WINDOW) {
+        rateLimitMap.set(key, { count: 1, timestamp: now });
+        return false;
+    }
+    entry.count++;
+    return entry.count > RATE_LIMIT_MAX;
+};
+
 const getCachedUser = async (userId) => {
     const cached = userCache.get(userId);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
@@ -24,6 +41,10 @@ const getCachedUser = async (userId) => {
     }
     const user = await User.findById(userId).lean();
     if (user) {
+        if (userCache.size >= 10000) {
+            const oldestKey = userCache.keys().next().value;
+            userCache.delete(oldestKey);
+        }
         userCache.set(userId, { data: user, timestamp: Date.now() });
     }
     return user;
@@ -74,14 +95,14 @@ const initializeSocket = (server) => {
         }
     });
 
-    io.on('connection', (socket) => {
+    io.on('connection', async (socket) => {
         if (!socket.user) {
-            console.error('Socket connection without user data. Disconnecting.');
+            logger.error('Socket connection without user data. Disconnecting.');
             return socket.disconnect(true);
         }
 
         const userId = socket.user._id.toString();
-        console.log(`User connected: ${socket.user.username} (${socket.user.role}) - ID: ${userId}`);
+        logger.info(`User connected: ${socket.user.username} (${socket.user.role}) - ID: ${userId}`);
 
         // Join user-specific room
         socket.join(`user_${userId}`);
@@ -110,14 +131,18 @@ const initializeSocket = (server) => {
                     }
                 }
             } catch (err) {
-                console.error(`Error joining rooms for user ${userId}:`, err);
+                logger.error(`Error joining rooms for user ${userId}:`, err);
             }
         };
 
-        joinRooms();
+        await joinRooms();
 
-        // Broadcast online status
-        socket.broadcast.emit('user_online', { userId: socket.user._id });
+        // Broadcast online status (org-scoped)
+        if (socket.user.org_id) {
+            socket.to(`org_${socket.user.org_id}`).emit('user_online', { userId: socket.user._id, org_id: socket.user.org_id });
+        } else {
+            socket.broadcast.emit('user_online', { userId: socket.user._id });
+        }
 
         // Handle fetching contacts
         socket.on('get_contacts', async (callback) => {
@@ -126,7 +151,7 @@ const initializeSocket = (server) => {
                 const contacts = await getContactsForUser(socket.user);
                 callback({ success: true, data: contacts });
             } catch (err) {
-                console.error(`Error fetching contacts for user ${userId}:`, err);
+                logger.error(`Error fetching contacts for user ${userId}:`, err);
                 if (typeof callback === 'function') {
                     callback({ success: false, error: 'Failed to fetch contacts' });
                 }
@@ -135,6 +160,10 @@ const initializeSocket = (server) => {
 
         // Handle sending private messages
         socket.on('send_message', async (data, callback) => {
+            if (isRateLimited(socket.id, 'send_message')) {
+                if (typeof callback === 'function') return callback({ success: false, error: 'Rate limit exceeded' });
+                return;
+            }
             try {
                 const { recipientId, content, attachments } = data;
 
@@ -184,7 +213,7 @@ const initializeSocket = (server) => {
                 }
 
             } catch (err) {
-                console.error(`Error sending message from ${userId}:`, err);
+                logger.error(`Error sending message from ${userId}:`, err);
                 if (typeof callback === 'function') {
                     callback({ success: false, error: 'Failed to send message' });
                 }
@@ -193,6 +222,10 @@ const initializeSocket = (server) => {
 
         // Edit a private message
         socket.on('edit_message', async (data, callback) => {
+            if (isRateLimited(socket.id, 'edit_message')) {
+                if (typeof callback === 'function') return callback({ success: false, error: 'Rate limit exceeded' });
+                return;
+            }
             try {
                 const { messageId, newContent } = data;
                 if (!messageId || !newContent?.trim()) {
@@ -220,13 +253,17 @@ const initializeSocket = (server) => {
 
                 if (typeof callback === 'function') callback({ success: true, data: message });
             } catch (err) {
-                console.error(`Error editing message:`, err);
+                logger.error(`Error editing message:`, err);
                 if (typeof callback === 'function') callback({ success: false, error: 'Failed to edit message' });
             }
         });
 
         // Delete a private message
         socket.on('delete_message', async (data, callback) => {
+            if (isRateLimited(socket.id, 'delete_message')) {
+                if (typeof callback === 'function') return callback({ success: false, error: 'Rate limit exceeded' });
+                return;
+            }
             try {
                 const { messageId } = data;
                 if (!messageId) {
@@ -254,7 +291,7 @@ const initializeSocket = (server) => {
 
                 if (typeof callback === 'function') callback({ success: true, data: message });
             } catch (err) {
-                console.error(`Error deleting message:`, err);
+                logger.error(`Error deleting message:`, err);
                 if (typeof callback === 'function') callback({ success: false, error: 'Failed to delete message' });
             }
         });
@@ -276,6 +313,7 @@ const initializeSocket = (server) => {
 
         // Live Session Handlers
         socket.on('join_live_session', async (data) => {
+            if (isRateLimited(socket.id, 'join_live_session')) return;
             const { sessionId } = data;
             if (sessionId) {
                 const sessionRoom = `live_session_${sessionId}`;
@@ -293,7 +331,7 @@ const initializeSocket = (server) => {
                     if (sessionData.timeout) {
                         clearTimeout(sessionData.timeout);
                         sessionData.timeout = null;
-                        console.log(`Auto-close cancelled for session ${sessionId} as host joined.`);
+                        logger.info(`Auto-close cancelled for session ${sessionId} as host joined.`);
                     }
                 }
 
@@ -304,7 +342,7 @@ const initializeSocket = (server) => {
                     count: viewerCount
                 });
 
-                console.log(`User ${userId} joined live session: ${sessionId}. Total viewers: ${viewerCount}`);
+                logger.info(`User ${userId} joined live session: ${sessionId}. Total viewers: ${viewerCount}`);
             }
         });
 
@@ -316,7 +354,7 @@ const initializeSocket = (server) => {
 
             if (sessionData.hostSocketIds.size === 0) {
                 // No hosts left, start auto-close timer (30 seconds)
-                console.log(`No hosts left in session ${sessionId}. Starting 30s auto-close timer...`);
+                logger.info(`No hosts left in session ${sessionId}. Starting 30s auto-close timer...`);
                 sessionData.timeout = setTimeout(async () => {
                     try {
                         const session = await LiveSession.findById(sessionId);
@@ -339,17 +377,18 @@ const initializeSocket = (server) => {
                                 });
                             }
 
-                            console.log(`Session ${sessionId} auto-closed due to host inactivity.`);
+                            logger.info(`Session ${sessionId} auto-closed due to host inactivity.`);
                         }
                         activeSessions.delete(sessionId);
                     } catch (err) {
-                        console.error(`Error auto-closing session ${sessionId}:`, err);
+                        logger.error(`Error auto-closing session ${sessionId}:`, err);
                     }
                 }, 30000);
             }
         };
 
         socket.on('leave_live_session', async (data) => {
+            if (isRateLimited(socket.id, 'leave_live_session')) return;
             const { sessionId } = data;
             if (sessionId) {
                 const sessionRoom = `live_session_${sessionId}`;
@@ -365,11 +404,12 @@ const initializeSocket = (server) => {
                     count: viewerCount
                 });
 
-                console.log(`User ${userId} left live session: ${sessionId}. Total viewers: ${viewerCount}`);
+                logger.info(`User ${userId} left live session: ${sessionId}. Total viewers: ${viewerCount}`);
             }
         });
 
         socket.on('send_live_comment', (data) => {
+            if (isRateLimited(socket.id, 'send_live_comment')) return;
             const { sessionId, content, tempId } = data;
             if (sessionId && content) {
                 const sessionRoom = `live_session_${sessionId}`;
@@ -425,6 +465,7 @@ const initializeSocket = (server) => {
 
         // OPTIMIZED: Mark messages as read with bulk update
         socket.on('mark_read', async (data) => {
+            if (isRateLimited(socket.id, 'mark_read')) return;
             try {
                 const { messageId, senderId } = data;
                 if (messageId) {
@@ -436,35 +477,39 @@ const initializeSocket = (server) => {
                     );
                 }
             } catch (error) {
-                console.error(`Error marking read for user ${userId}:`, error);
+                logger.error(`Error marking read for user ${userId}:`, error);
             }
         });
 
-        socket.on('disconnecting', () => {
+        socket.on('disconnecting', async () => {
             // Check if user was a host in any active sessions
             for (const [sessionId, sessionData] of activeSessions.entries()) {
                 if (sessionData.hostSocketIds.has(socket.id)) {
-                    handleHostLeave(sessionId);
+                    await handleHostLeave(sessionId);
                 }
             }
         });
 
         socket.on('disconnect', () => {
             if (socket.user) {
-                console.log(`User disconnected: ${socket.user.username}`);
-                socket.broadcast.emit('user_offline', { userId: socket.user._id });
+                logger.info(`User disconnected: ${socket.user.username}`);
+                if (socket.user.org_id) {
+                    socket.to(`org_${socket.user.org_id}`).emit('user_offline', { userId: socket.user._id, org_id: socket.user.org_id });
+                } else {
+                    socket.broadcast.emit('user_offline', { userId: socket.user._id });
+                }
             }
         });
 
         // Error boundary for individual socket
         socket.on('error', (err) => {
-            console.error(`Socket error for user ${userId}:`, err);
+            logger.error(`Socket error for user ${userId}:`, err);
         });
     });
 
     // Global io error handler
     io.on('error', (err) => {
-        console.error('Socket.io global error:', err);
+        logger.error('Socket.io global error:', err);
     });
 };
 

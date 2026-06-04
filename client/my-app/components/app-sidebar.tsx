@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useParams } from "next/navigation"
 import { cn } from "@/lib/utils"
 import {
     Calendar,
@@ -31,7 +31,9 @@ import {
     Award,
     Video,
     AlertCircle,
-    ShoppingBag
+    ShoppingBag,
+    Receipt,
+    Shield
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -169,6 +171,12 @@ const sidebarItems = [
         allowedRoles: ["super_admin", "admin"],
     },
     {
+        title: "studentExpenses",
+        href: "/dashboard/fees/expenses",
+        icon: Receipt,
+        allowedRoles: ["super_admin", "admin"],
+    },
+    {
         title: "certificates",
         href: "/dashboard/certificates",
         icon: Award,
@@ -198,12 +206,20 @@ const sidebarItems = [
         icon: Settings,
         allowedRoles: ["super_admin", "admin", "teacher", "student"],
     },
+    {
+        title: "ownerPanel",
+        href: "/owner",
+        icon: Shield,
+        allowedRoles: ["system_owner"],
+        noSlugPrefix: true,
+    },
 ]
 
 import { NotificationBadge } from "./ui/notification-badge"
 
 export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
     const pathname = usePathname()
+    const { slug } = useParams()
     const router = useRouter()
     const { t, dir } = useLanguage()
     const { theme, toggleTheme } = useTheme()
@@ -214,8 +230,8 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
     const handleLogout = useCallback(() => {
         dispatch(clearAllNotifications())
         dispatch(logout())
-        router.push("/login")
-    }, [dispatch, router])
+        router.push(slug ? `/${slug}/login` : "/login")
+    }, [dispatch, router, slug])
 
     const filteredSidebarItems = useMemo(() =>
         sidebarItems.filter((item) => !user?.role || item.allowedRoles.includes(user.role)),
@@ -227,19 +243,19 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
             case "chat":
                 return unreadMessages > 0 ? { count: unreadMessages } : null
             case "exams":
-                return newExams > 0 ? { dot: true } : null
+                return newExams > 0 ? { count: newExams } : null
             case "courses":
-                return newCourses > 0 ? { dot: true } : null
+                return newCourses > 0 ? { count: newCourses } : null
             case "uploads":
-                return newMaterials > 0 ? { dot: true } : null
+                return newMaterials > 0 ? { count: newMaterials } : null
             case "schedule":
-                return hasScheduleReminder ? { dot: true } : null
+                return hasScheduleReminder ? { dot: true } : null // Schedule is a bit special, keeping dot or can use count if we have one
             case "notifications":
                 return unreadNotifications > 0 ? { count: unreadNotifications } : null
             default:
                 return null
         }
-    }, [unreadMessages, newExams, newCourses, newMaterials, hasScheduleReminder])
+    }, [unreadMessages, newExams, newCourses, newMaterials, hasScheduleReminder, unreadNotifications])
 
     const handleLinkClick = useCallback((title: string) => {
         switch (title) {
@@ -268,7 +284,7 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
     }, [dispatch])
 
     return (
-        <div className={cn("flex flex-col w-64 border-e bg-background h-screen", className)} {...props}>
+        <div className={cn("flex flex-col w-64 bg-background h-screen border-r border-border/50", className)} {...props}>
             <div className="flex-1 space-y-2 pt-2 pb-2 overflow-y-auto">
                 <div className="px-3 py-1">
                     <div className="flex items-center justify-between mb-2 px-4">
@@ -291,15 +307,18 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                             .filter((item) => !user?.role || item.allowedRoles.includes(user.role))
                             .map((item) => {
                                 const badgeProps = getBadgeProps(item.title)
+                                const slugPrefix = slug ? `/${slug}` : ""
+                                const fullHref = (item as any).noSlugPrefix ? item.href : `${slugPrefix}${item.href}`
+
                                 return (
                                     <Link
                                         key={item.href}
-                                        href={item.href}
+                                        href={fullHref}
                                         prefetch={false}
                                         onClick={() => handleLinkClick(item.title)}
                                         className={cn(
-                                            "flex items-center justify-between rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground group",
-                                            pathname === item.href ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+                                            "flex items-center justify-between rounded-2xl px-4 py-3 text-sm font-bold transition-all duration-300 group",
+                                            pathname === fullHref ? "bg-primary text-primary-foreground shadow-lg shadow-primary/25 scale-[1.02]" : "text-muted-foreground hover:bg-white/5 hover:text-foreground",
                                             dir === "rtl" ? "flex-row-reverse text-right" : ""
                                         )}
                                     >
@@ -307,7 +326,7 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                                             <item.icon className={cn(
                                                 dir === "rtl" ? "ml-3" : "mr-3",
                                                 "h-5 w-5 transition-colors",
-                                                pathname === item.href ? "text-primary" : "text-muted-foreground group-hover:text-accent-foreground"
+                                                pathname === fullHref ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"
                                             )} />
                                             {t(item.title)}
                                         </div>

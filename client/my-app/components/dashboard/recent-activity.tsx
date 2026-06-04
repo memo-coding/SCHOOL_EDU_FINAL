@@ -29,7 +29,7 @@ export function RecentActivity({ activities }: RecentActivityProps) {
         switch (type) {
             case 'new_student': return <UserPlus className="h-4 w-4 text-blue-500" />
             case 'absence_report': return <AlertCircle className="h-4 w-4 text-orange-500" />
-            default: return <Activity className="h-4 w-4 text-gray-500" />
+            default: return <Activity className="h-4 w-4 text-muted-foreground" />
         }
     }
 

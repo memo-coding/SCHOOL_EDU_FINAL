@@ -69,7 +69,7 @@ export default function OrganizationLandingPage() {
                     </Button>
                     <p className="text-sm text-muted-foreground">
                         {language === 'ar' ? "لديك حساب بالفعل؟ " : "Already have an account? "}
-                        <a href="/login" className="text-primary hover:underline font-medium">
+                        <a href={`/${slug}/login`} className="text-primary hover:underline font-medium">
                             {language === 'ar' ? "تسجيل الدخول" : "Login"}
                         </a>
                     </p>

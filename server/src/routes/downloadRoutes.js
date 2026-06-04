@@ -5,6 +5,7 @@ const fs = require('fs');
 const mime = require('mime-types');
 const jwt = require('jsonwebtoken');
 const { User, Course, Student } = require('../models');
+const logger = require('../utils/logger');
 
 // Custom middleware to protect download routes with token in query param support
 const protectDownload = async (req, res, next) => {
@@ -17,7 +18,7 @@ const protectDownload = async (req, res, next) => {
     }
 
     if (!token) {
-        console.log('Download access denied: No token provided');
+        logger.info('Download access denied: No token provided');
         return res.status(401).json({
             success: false,
             message: 'Not authorized to access this route'
@@ -29,7 +30,7 @@ const protectDownload = async (req, res, next) => {
         req.user = await User.findById(decoded.id);
 
         if (!req.user) {
-            console.log('Download access denied: User not found');
+            logger.info('Download access denied: User not found');
             return res.status(401).json({
                 success: false,
                 message: 'User not found'
@@ -37,7 +38,7 @@ const protectDownload = async (req, res, next) => {
         }
         next();
     } catch (error) {
-        console.log('Download access denied: Invalid token', error.message);
+        logger.info('Download access denied: Invalid token', error.message);
         return res.status(401).json({
             success: false,
             message: 'Not authorized to access this route'
@@ -85,7 +86,7 @@ const checkMaterialAccess = async (req, relativePath) => {
         );
         return !!hasPaid;
     } catch (err) {
-        console.error('[Access Check] Error checking material access:', err.message);
+        logger.error('[Access Check] Error checking material access:', err.message);
         return false;
     }
 };
@@ -108,7 +109,7 @@ const getSafeFilePath = (relativePath) => {
 
     // Security check: ensure the file is inside the uploads directory
     if (!resolvedPath.startsWith(uploadsDir)) {
-        console.warn(`Security alert: Attempted access outside uploads directory: ${resolvedPath}`);
+        logger.warn(`Security alert: Attempted access outside uploads directory: ${resolvedPath}`);
         return null;
     }
     return resolvedPath;
@@ -153,7 +154,7 @@ router.get('/view/*filepath', async (req, res) => {
         const fileSize = stat.size;
         const range = req.headers.range;
 
-        console.log(`[DOWNLOAD] View request for: ${relativePath} | Range: ${range || 'none'} | Size: ${fileSize}`);
+        logger.info(`[DOWNLOAD] View request for: ${relativePath} | Range: ${range || 'none'} | Size: ${fileSize}`);
 
         if (range) {
             const parts = range.replace(/bytes=/, "").split("-");
@@ -191,7 +192,7 @@ router.get('/view/*filepath', async (req, res) => {
         }
 
     } catch (error) {
-        console.error('View error:', error);
+        logger.error('View error:', error);
         if (!res.headersSent) res.status(500).json({ success: false, message: 'Server error' });
     }
 });
@@ -238,12 +239,12 @@ router.get('/*filepath', async (req, res) => {
         fileStream.pipe(res);
 
         fileStream.on('error', (error) => {
-            console.error('Download stream error:', error);
+            logger.error('Download stream error:', error);
             if (!res.headersSent) res.status(500).end();
         });
 
     } catch (error) {
-        console.error('Download error:', error);
+        logger.error('Download error:', error);
         if (!res.headersSent) res.status(500).json({ success: false, message: 'Server error' });
     }
 });

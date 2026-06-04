@@ -55,6 +55,10 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
     const [users, setUsers] = useState<any[]>([])
     const [isLoadingUsers, setIsLoadingUsers] = useState(false)
     const [isSubmitting, setIsSubmitting] = useState(false)
+    const [departments, setDepartments] = useState<string[]>(["Academic", "Administration", "Finance", "HR", "IT Support", "Maintenance", "Security", "Transportation"])
+    const [jobTitles, setJobTitles] = useState<string[]>([])
+    const [isLoadingDepts, setIsLoadingDepts] = useState(false)
+    const [isLoadingJobTitles, setIsLoadingJobTitles] = useState(false)
 
     // Initial values
     const defaultValues = {
@@ -78,15 +82,18 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
         defaultValues,
     })
 
-    // Fetch users for selection (only for new staff or if needed)
+    // Fetch users, departments AND job titles
     useEffect(() => {
-        const fetchUsers = async () => {
-            if (initialData) return // In edit mode, we might not need to re-select user, or maybe we do but handled differently
+        const fetchData = async () => {
             setIsLoadingUsers(true)
+            setIsLoadingDepts(true)
+            setIsLoadingJobTitles(true)
             try {
-                const [usersRes, staffRes] = await Promise.all([
+                const [usersRes, staffRes, deptRes, jobTitleRes] = await Promise.all([
                     api.get("/users?role=user,admin,teacher,super_admin"),
-                    api.get("/staff")
+                    api.get("/staff"),
+                    api.get("/departments"),
+                    api.get("/job-titles")
                 ])
 
                 if (usersRes.data.success && staffRes.data.success) {
@@ -94,13 +101,27 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                     const filteredUsers = usersRes.data.data.filter((user: any) => !existingStaffUserIds.has(user._id))
                     setUsers(filteredUsers)
                 }
+
+                if (deptRes.data.success && deptRes.data.data && Array.isArray(deptRes.data.data)) {
+                    const deptNames = deptRes.data.data.map((d: any) => d.name)
+                    if (deptNames.length > 0) {
+                        setDepartments(deptNames)
+                    }
+                }
+
+                if (jobTitleRes.data.success && jobTitleRes.data.data && Array.isArray(jobTitleRes.data.data)) {
+                    const titles = jobTitleRes.data.data.map((jt: any) => jt.name)
+                    setJobTitles(titles)
+                }
             } catch (error) {
-                console.error("Failed to fetch users or staff", error)
+                console.error("Failed to fetch form data", error)
             } finally {
                 setIsLoadingUsers(false)
+                setIsLoadingDepts(false)
+                setIsLoadingJobTitles(false)
             }
         }
-        fetchUsers()
+        fetchData()
     }, [initialData])
 
     const onSubmit = async (values: z.infer<typeof formSchema>) => {
@@ -135,7 +156,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                 {/* User Selection - Only show if creating new */}
                 {!initialData && (
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="user_id"
                         render={({ field }) => (
                             <FormItem>
@@ -162,28 +183,50 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="job_title"
                         render={({ field }) => (
                             <FormItem>
                                 <FormLabel>{t("jobTitle") || "Job Title"}</FormLabel>
-                                <FormControl>
-                                    <Input {...field} />
-                                </FormControl>
+                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                    <FormControl>
+                                        <SelectTrigger disabled={isLoadingJobTitles}>
+                                            <SelectValue placeholder={isLoadingJobTitles ? "Loading..." : (t("selectJobTitle") || "Select Job Title")} />
+                                        </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                        {jobTitles.map((title) => (
+                                            <SelectItem key={title} value={title}>
+                                                {title}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                                 <FormMessage />
                             </FormItem>
                         )}
                     />
 
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="department"
                         render={({ field }) => (
                             <FormItem>
                                 <FormLabel>{t("department") || "Department"}</FormLabel>
-                                <FormControl>
-                                    <Input {...field} />
-                                </FormControl>
+                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                    <FormControl>
+                                        <SelectTrigger disabled={isLoadingDepts}>
+                                            <SelectValue placeholder={isLoadingDepts ? "Loading..." : (t("selectDepartment") || "Select Department")} />
+                                        </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                        {departments.map((dept) => (
+                                            <SelectItem key={dept} value={dept}>
+                                                {dept}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -192,7 +235,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="basic_salary"
                         render={({ field }) => (
                             <FormItem>
@@ -206,7 +249,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                     />
 
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="allowances"
                         render={({ field }) => (
                             <FormItem>
@@ -222,7 +265,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="employment_date"
                         render={({ field }) => (
                             <FormItem>
@@ -236,7 +279,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                     />
 
                     <FormField
-                        control={form.control}
+                        control={form.control as any}
                         name="contract_type"
                         render={({ field }) => (
                             <FormItem>
@@ -288,7 +331,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                     <h4 className="text-sm font-medium mb-3">{t("bankInfo") || "Bank Information"}</h4>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <FormField
-                            control={form.control}
+                            control={form.control as any}
                             name="bank_info.bank_name"
                             render={({ field }) => (
                                 <FormItem>
@@ -301,7 +344,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                             )}
                         />
                         <FormField
-                            control={form.control}
+                            control={form.control as any}
                             name="bank_info.account_number"
                             render={({ field }) => (
                                 <FormItem>
@@ -314,7 +357,7 @@ export function StaffForm({ initialData, onSuccess, onCancel }: StaffFormProps) 
                             )}
                         />
                         <FormField
-                            control={form.control}
+                            control={form.control as any}
                             name="bank_info.branch"
                             render={({ field }) => (
                                 <FormItem>

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const logger = require('../utils/logger');
 
 const connectDB = async () => {
   // Try to connect to MongoDB Atlas first
@@ -7,57 +8,57 @@ const connectDB = async () => {
 
   try {
     if (!mongoURI) {
-      console.warn('MONGODB_URI is not defined, using local MongoDB');
+      logger.warn('MONGODB_URI is not defined, using local MongoDB');
       return await connectToMongoDB(localMongoURI, 'Local');
     }
 
-    console.log('Attempting to connect to MongoDB Atlas...');
+    logger.info('Attempting to connect to MongoDB Atlas...');
     return await connectToMongoDB(mongoURI, 'Atlas');
 
   } catch (error) {
-    console.error('Error connecting to MongoDB Atlas:', error.message);
-    console.log('Falling back to local MongoDB...');
+    logger.error('Error connecting to MongoDB Atlas:', error.message);
+    logger.info('Falling back to local MongoDB...');
 
     try {
       return await connectToMongoDB(localMongoURI, 'Local');
     } catch (localError) {
-      console.error('Error connecting to local MongoDB:', localError.message);
-      console.error('\nPlease ensure MongoDB is installed and running locally:');
-      console.error('  - Install: https://www.mongodb.com/docs/manual/installation/');
-      console.error('  - Start: sudo systemctl start mongod (Linux)');
+      logger.error('Error connecting to local MongoDB:', localError.message);
+      logger.error('\nPlease ensure MongoDB is installed and running locally:');
+      logger.error('  - Install: https://www.mongodb.com/docs/manual/installation/');
+      logger.error('  - Start: sudo systemctl start mongod (Linux)');
       process.exit(1);
     }
   }
 };
 
-const connectToMongoDB = async (uri, label) => {
+const connectToMongoDB = async (uri, label, attempt = 0) => {
   const options = {
     maxPoolSize: 50,
     serverSelectionTimeoutMS: 5000,
     socketTimeoutMS: 45000,
-    family: 4, // Force IPv4 to avoid some resolution issues
+    family: 4,
   };
 
   const conn = await mongoose.connect(uri, options);
 
-  console.log(`MongoDB ${label} Connected: ${conn.connection.host}`);
+  logger.info(`MongoDB ${label} Connected: ${conn.connection.host}`);
 
-  // Setup persistent retry logic
-  mongoose.connection.on('error', (err) => {
-    console.error(`MongoDB ${label} connection error:`, err);
+  mongoose.connection.once('error', (err) => {
+    logger.error(`MongoDB ${label} connection error:`, err);
     if (err.message.includes('ECONNREFUSED')) {
-      console.log('Attempting to reconnect...');
-      setTimeout(() => connectToMongoDB(uri, label), 5000);
+      const backoff = Math.min(1000 * Math.pow(2, attempt), 30000);
+      logger.info(`Reconnecting in ${backoff}ms (attempt ${attempt + 1})...`);
+      setTimeout(() => connectToMongoDB(uri, label, attempt + 1), backoff);
     }
   });
 
   mongoose.connection.on('disconnected', () => {
-    console.log(`MongoDB ${label} disconnected`);
+    logger.info(`MongoDB ${label} disconnected`);
   });
 
   process.on('SIGINT', async () => {
     await mongoose.connection.close();
-    console.log('MongoDB connection closed through app termination');
+    logger.info('MongoDB connection closed through app termination');
     process.exit(0);
   });
 

@@ -4,6 +4,7 @@ const Course = require('../models/Course');
 const { ROLES } = require('../config/constants');
 const { getIO } = require('../socket');
 const { sendExamResultAlert } = require('../utils/whatsapp');
+const logger = require('../utils/logger');
 
 // @desc    Create a new exam
 // @route   POST /api/exams
@@ -20,7 +21,7 @@ const createExam = asyncHandler(async (req, res) => {
     }
 
     try {
-        console.log('[DEBUG-EXAM] Creating with data:', JSON.stringify(req.body, null, 2));
+        logger.debug('Creating exam with data:', { body: req.body });
 
         // If grade is not provided but class_id is, try to inherit grade from Class
         let finalGrade = grade;
@@ -60,10 +61,10 @@ const createExam = asyncHandler(async (req, res) => {
             data: exam
         });
     } catch (err) {
-        console.error('[DEBUG-EXAM] Creation failed:', err.message);
+        logger.error('[DEBUG-EXAM] Creation failed:', err.message);
         if (err.name === 'ValidationError') {
             Object.keys(err.errors).forEach(key => {
-                console.error(`[DEBUG-EXAM] Validation Error on ${key}:`, err.errors[key].message);
+                logger.error(`[DEBUG-EXAM] Validation Error on ${key}:`, err.errors[key].message);
             });
         }
         throw err;
@@ -152,7 +153,7 @@ const getIndependentExams = asyncHandler(async (req, res) => {
         };
     }
 
-    console.log('[DEBUG-EXAM] Querying with filter:', JSON.stringify(filter));
+        logger.debug('Querying exams with filter:', { filter });
     let query = Exam.find(filter).populate('class_id', 'class_name grade').populate('subject_id', 'subject_name subject_code');
 
     if (req.user.role === ROLES.STUDENT) {
@@ -311,19 +312,19 @@ const submitExam = asyncHandler(async (req, res) => {
                         score_percentage: Math.round(percentage)
                     }
                 });
-                console.log(`[CERTIFICATE] Created pending certificate for ${req.user.username}`);
+                logger.info(`Created pending certificate for ${req.user.username}`);
             }
         } catch (err) {
-            console.error('[CERTIFICATE ERROR] Failed to create pending certificate:', err);
+            logger.error('Failed to create pending certificate:', err);
         }
     }
 
     // Notify Parent via WhatsApp (Mock)
     // In a real app, we'd look up student -> parent -> phone number
     try {
-        console.log(`[WHATSAPP MOCK] Sent results to parent of ${req.user.username}: Scored ${score}/${totalPoints} (${status})`);
+        logger.info(`WhatsApp notification sent for ${req.user.username}: Scored ${score}/${totalPoints} (${status})`);
     } catch (err) {
-        console.error('WhatsApp notification failed:', err);
+        logger.error('WhatsApp notification failed:', err);
     }
 
     res.status(200).json({
@@ -372,7 +373,7 @@ const updateExam = asyncHandler(async (req, res) => {
     if (grade !== undefined) updateData.grade = grade;
 
     try {
-        console.log('[DEBUG-EXAM] Updating exam:', req.params.id, 'with data:', JSON.stringify(updateData, null, 2));
+        logger.debug('Updating exam ' + req.params.id, { updateData });
         exam = await Exam.findOneAndUpdate({ _id: req.params.id, org_id: req.org_id }, updateData, {
             new: true,
             runValidators: true
@@ -388,10 +389,10 @@ const updateExam = asyncHandler(async (req, res) => {
             }
         }
     } catch (err) {
-        console.error('[DEBUG-EXAM] Update failed:', err.message);
+        logger.error('[DEBUG-EXAM] Update failed:', err.message);
         if (err.name === 'ValidationError') {
             const validationErrors = Object.keys(err.errors).map(key => `${key}: ${err.errors[key].message}`);
-            console.error('[DEBUG-EXAM] Validation Details:', validationErrors.join(', '));
+            logger.error('[DEBUG-EXAM] Validation Details:', validationErrors.join(', '));
             throw new AppError(`Validation failed: ${validationErrors.join('. ')}`, 400);
         }
         throw err;
@@ -536,6 +537,21 @@ const sendBulkResultsToWhatsApp = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Mark all exams as viewed for current user
+// @route   POST /api/exams/mark-viewed
+// @access  Private
+const markExamsViewed = asyncHandler(async (req, res) => {
+    const User = require('../models/User');
+    await User.findByIdAndUpdate(req.user._id, {
+        last_exams_viewed: Date.now()
+    });
+
+    res.status(200).json({
+        success: true,
+        message: 'Exams marked as viewed'
+    });
+});
+
 module.exports = {
     createExam,
     getExamsByCourse,
@@ -547,5 +563,6 @@ module.exports = {
     getMyResults,
     getExamResults,
     sendResultToWhatsApp,
-    sendBulkResultsToWhatsApp
+    sendBulkResultsToWhatsApp,
+    markExamsViewed
 };

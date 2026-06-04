@@ -4,6 +4,7 @@ const Homework = require('../models/Homework');
 const HomeworkSubmission = require('../models/HomeworkSubmission');
 const Student = require('../models/Student');
 const Teacher = require('../models/Teacher');
+const logger = require('../utils/logger');
 const ClassSubject = require('../models/ClassSubject');
 const { sendHomeworkAlert, sendHomeworkGradedAlert } = require('../utils/whatsapp');
 const fs = require('fs').promises;
@@ -104,10 +105,10 @@ const createHomework = asyncHandler(async (req, res) => {
                     populated.subject_id.subject_name,
                     homework.title,
                     dueDateFormatted
-                ).catch(err => console.error(`[WHATSAPP-ERROR] Failed to send homework alert to ${studentName}:`, err));
+                ).catch(err => logger.error(`[WHATSAPP-ERROR] Failed to send homework alert to ${studentName}:`, err));
             }
         } catch (err) {
-            console.error('[WHATSAPP-ERROR] Failed to process bulk homework alerts:', err);
+            logger.error('[WHATSAPP-ERROR] Failed to process bulk homework alerts:', err);
         }
     })();
 
@@ -324,7 +325,7 @@ const deleteHomework = asyncHandler(async (req, res) => {
         try {
             await fs.unlink(path.join(uploadDir, attachment.file_path));
         } catch (err) {
-            console.error(`[Homework] Failed to delete attachment: ${attachment.file_path}`);
+            logger.error(`[Homework] Failed to delete attachment: ${attachment.file_path}`);
         }
     }
 
@@ -335,7 +336,7 @@ const deleteHomework = asyncHandler(async (req, res) => {
             try {
                 await fs.unlink(path.join(uploadDir, file.file_path));
             } catch (err) {
-                console.error(`[Homework] Failed to delete submission file: ${file.file_path}`);
+                logger.error(`[Homework] Failed to delete submission file: ${file.file_path}`);
             }
         }
     }
@@ -533,7 +534,7 @@ const gradeSubmission = asyncHandler(async (req, res) => {
             homework.title,
             submission.grade,
             homework.max_points
-        ).catch(err => console.error('[WHATSAPP-ERROR] Failed to send homework graded alert:', err));
+        ).catch(err => logger.error('[WHATSAPP-ERROR] Failed to send homework graded alert:', err));
     }
 
     res.status(200).json({

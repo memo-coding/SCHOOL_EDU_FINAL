@@ -35,11 +35,11 @@ export function FeeStatsCard({ data }: FeeStatsProps) {
                             <p className="text-sm font-medium leading-none">{t("collected") || "Collected"}</p>
                             <p className="text-sm text-muted-foreground">{getPercentage(data.paid)}% {t("ofTotal") || "of total"}</p>
                         </div>
-                        <div className="font-bold text-green-600">{data.paid}</div>
+                        <div className="font-bold text-green-600 dark:text-green-400">{data.paid}</div>
                     </div>
                     <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
                         <div
-                            className="h-full bg-green-500"
+                            className="h-full bg-green-500 dark:bg-green-600"
                             style={{ width: `${getPercentage(data.paid)}%` }}
                         />
                     </div>
@@ -49,11 +49,11 @@ export function FeeStatsCard({ data }: FeeStatsProps) {
                             <p className="text-sm font-medium leading-none">{t("pending") || "Pending"}</p>
                             <p className="text-sm text-muted-foreground">{getPercentage(data.pending)}% {t("ofTotal") || "of total"}</p>
                         </div>
-                        <div className="font-bold text-yellow-600">{data.pending}</div>
+                        <div className="font-bold text-yellow-600 dark:text-yellow-400">{data.pending}</div>
                     </div>
                     <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
                         <div
-                            className="h-full bg-yellow-500"
+                            className="h-full bg-yellow-500 dark:bg-yellow-600"
                             style={{ width: `${getPercentage(data.pending)}%` }}
                         />
                     </div>
@@ -63,11 +63,11 @@ export function FeeStatsCard({ data }: FeeStatsProps) {
                             <p className="text-sm font-medium leading-none">{t("partialFees") || "Partial"}</p>
                             <p className="text-sm text-muted-foreground">{getPercentage(data.partial)}% {t("ofTotal") || "of total"}</p>
                         </div>
-                        <div className="font-bold text-blue-600">{data.partial}</div>
+                        <div className="font-bold text-blue-600 dark:text-blue-400">{data.partial}</div>
                     </div>
                     <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
                         <div
-                            className="h-full bg-blue-500"
+                            className="h-full bg-blue-500 dark:bg-blue-600"
                             style={{ width: `${getPercentage(data.partial)}%` }}
                         />
                     </div>
@@ -77,11 +77,11 @@ export function FeeStatsCard({ data }: FeeStatsProps) {
                             <p className="text-sm font-medium leading-none">{t("overdue") || "Overdue"}</p>
                             <p className="text-sm text-muted-foreground">{getPercentage(data.overdue)}% {t("ofTotal") || "of total"}</p>
                         </div>
-                        <div className="font-bold text-red-600">{data.overdue}</div>
+                        <div className="font-bold text-red-600 dark:text-red-400">{data.overdue}</div>
                     </div>
                     <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
                         <div
-                            className="h-full bg-red-500"
+                            className="h-full bg-red-500 dark:bg-red-600"
                             style={{ width: `${getPercentage(data.overdue)}%` }}
                         />
                     </div>

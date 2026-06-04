@@ -1,19 +1,39 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import api from "@/lib/axios";
 
+export interface UserInfo {
+    _id: string;
+    email: string;
+    username: string;
+    personal_info?: {
+        first_name: string;
+        last_name: string;
+        phones?: Array<{ number: string }>;
+    };
+}
+
+export interface ClassInfo {
+    _id: string;
+    class_name: string;
+    grade: number;
+    section: string;
+}
+
 export interface Student {
     _id: string;
     student_code: string;
-    user_id: any;
-    class_id: any;
+    user_id?: UserInfo;
+    class_id?: ClassInfo;
     academic_status: string;
     fee_status: string;
     enrollment_date: string;
     createdAt: string;
+    total_absences?: number;
+    days_present?: number;
     deletion_request?: {
         status: 'none' | 'pending' | 'approved' | 'rejected';
         reason?: string;
-        requested_by?: any;
+        requested_by?: string | { username: string; _id: string };
         requested_at?: string;
     };
 }
@@ -77,13 +97,14 @@ export const fetchStudents = createAsyncThunk(
 
 export const createStudent = createAsyncThunk(
     "students/createStudent",
-    async ({ userData, studentData }: { userData: any; studentData: any }, { rejectWithValue, dispatch }) => {
+    async ({ userData, studentData }: { userData: any; studentData: any }, { rejectWithValue }) => {
+        const userRes = await api.post("/users", userData);
+        const newUser = userRes.data.data;
         try {
-            const userRes = await api.post("/users", userData);
-            const newUser = userRes.data.data;
             await api.post("/students", { ...studentData, user_id: newUser._id });
             return null;
         } catch (error: any) {
+            await api.delete(`/users/${newUser._id}`).catch(() => {});
             return rejectWithValue(error.response?.data?.message || "Failed to create student");
         }
     }
@@ -172,26 +193,50 @@ const studentSlice = createSlice({
                 state.loading = true;
                 state.error = null;
             })
+            .addCase(createStudent.fulfilled, (state) => {
+                state.loading = false;
+            })
             .addCase(createStudent.rejected, (state, action) => {
                 state.loading = false;
                 state.error = action.payload as string;
             })
             // Update Student
+            .addCase(updateStudent.pending, (state) => {
+                state.loading = true;
+            })
             .addCase(updateStudent.fulfilled, (state, action) => {
                 state.loading = false;
                 state.list = state.list.map((s) => (s._id === action.payload._id ? action.payload : s));
             })
+            .addCase(updateStudent.rejected, (state) => {
+                state.loading = false;
+            })
             // Delete Student
+            .addCase(deleteStudent.pending, (state) => {
+                state.loading = true;
+            })
             .addCase(deleteStudent.fulfilled, (state, action) => {
                 state.loading = false;
                 state.list = state.list.filter((s) => s._id !== action.payload);
             })
+            .addCase(deleteStudent.rejected, (state) => {
+                state.loading = false;
+            })
             // Request Student Deletion
+            .addCase(requestStudentDeletion.pending, (state) => {
+                state.loading = true;
+            })
             .addCase(requestStudentDeletion.fulfilled, (state, action) => {
                 state.loading = false;
                 state.list = state.list.map((s) => (s._id === action.payload._id ? action.payload : s));
             })
+            .addCase(requestStudentDeletion.rejected, (state) => {
+                state.loading = false;
+            })
             // Handle Student Deletion Request
+            .addCase(handleStudentDeletionRequest.pending, (state) => {
+                state.loading = true;
+            })
             .addCase(handleStudentDeletionRequest.fulfilled, (state, action) => {
                 state.loading = false;
                 if (action.payload.action === 'approved') {
@@ -199,6 +244,9 @@ const studentSlice = createSlice({
                 } else {
                     state.list = state.list.map((s) => (s._id === action.payload.id ? action.payload.data : s));
                 }
+            })
+            .addCase(handleStudentDeletionRequest.rejected, (state) => {
+                state.loading = false;
             });
     },
 });

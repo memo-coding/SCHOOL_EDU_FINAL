@@ -89,6 +89,15 @@ const getContactsForUser = async (currentUser) => {
                 },
                 {
                     $lookup: {
+                        from: 'classes',
+                        localField: 'class_id',
+                        foreignField: '_id',
+                        as: 'class_info'
+                    }
+                },
+                { $unwind: '$class_info' },
+                {
+                    $lookup: {
                         from: 'classsubjects',
                         let: { classId: '$class_id' },
                         pipeline: [
@@ -106,7 +115,14 @@ const getContactsForUser = async (currentUser) => {
                         as: 'teacherMatch'
                     }
                 },
-                { $match: { 'teacherMatch.0': { $exists: true } } },
+                {
+                    $match: {
+                        $or: [
+                            { 'teacherMatch.0': { $exists: true } },
+                            { 'class_info.head_teacher': teacherRecord._id }
+                        ]
+                    }
+                },
                 {
                     $lookup: {
                         from: 'users',
@@ -291,14 +307,21 @@ const checkTeacherStudentRelation = async (teacherUserId, studentUserId, org_id)
 
     if (!teacherRecord || !studentRecord) return false;
 
-    // Check if teacher teaches in student's class
-    const relation = await ClassSubject.findOne({
-        'teachers.teacher_id': teacherRecord._id,
-        'class_id': studentRecord.class_id,
-        org_id: org_id
-    }).select('_id').lean();
+    // Check if teacher teaches in student's class or is head teacher
+    const [relation, isHeadTeacher] = await Promise.all([
+        ClassSubject.findOne({
+            'teachers.teacher_id': teacherRecord._id,
+            'class_id': studentRecord.class_id,
+            org_id: org_id
+        }).select('_id').lean(),
+        mongoose.model('Class').findOne({
+            _id: studentRecord.class_id,
+            head_teacher: teacherRecord._id,
+            org_id: org_id
+        }).select('_id').lean()
+    ]);
 
-    return !!relation;
+    return !!(relation || isHeadTeacher);
 };
 
 module.exports = {

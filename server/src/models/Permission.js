@@ -10,7 +10,7 @@ const resourcePermissionSchema = new mongoose.Schema({
 const permissionSchema = new mongoose.Schema({
   role: {
     type: String,
-    enum: ['super_admin', 'admin', 'teacher', 'student'],
+    enum: ['system_owner', 'super_admin', 'admin', 'teacher', 'student'],
     required: [true, 'Role is required'],
     unique: true
   },
@@ -114,7 +114,8 @@ permissionSchema.statics.initializePermissions = async function () {
     );
   }
 
-  console.log('Default permissions initialized');
+  const logger = require('../utils/logger');
+  logger.info('Default permissions initialized');
 };
 
 module.exports = mongoose.model('Permission', permissionSchema);

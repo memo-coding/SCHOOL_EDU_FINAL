@@ -29,9 +29,16 @@ const Counter = require('./Counter');
 const Organization = require('./Organization');
 const Homework = require('./Homework');
 const HomeworkSubmission = require('./HomeworkSubmission');
+const Department = require('./Department');
+const JobTitle = require('./JobTitle');
+const StudentExpense = require('./StudentExpense');
+
 
 const Attendance = require('./Attendance');
 const Product = require('./Product');
+const SubscriptionPlan = require('./SubscriptionPlan');
+const Subscription = require('./Subscription');
+const Payment = require('./Payment');
 
 module.exports = {
   User,
@@ -66,5 +73,11 @@ module.exports = {
   Product,
   Organization,
   Homework,
-  HomeworkSubmission
+  HomeworkSubmission,
+  Department,
+  JobTitle,
+  StudentExpense,
+  SubscriptionPlan,
+  Subscription,
+  Payment
 };

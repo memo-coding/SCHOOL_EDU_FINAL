@@ -3,6 +3,7 @@ const { Absence, Student, ClassSubject, Teacher, Class } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION, ROLES } = require('../config/constants');
 const { sendAbsenceAlert } = require('../utils/whatsapp');
+const logger = require('../utils/logger');
 
 const getAbsences = asyncHandler(async (req, res) => {
   const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
@@ -341,7 +342,7 @@ const createAbsence = asyncHandler(async (req, res) => {
 
     // Non-blocking call
     sendAbsenceAlert(populatedAbsence.student_id.whatsapp_notification_phone, studentName, dateFormatted)
-      .catch(err => console.error('[WHATSAPP-ERROR] Failed to send absence alert:', err));
+      .catch(err => logger.error('[WHATSAPP-ERROR] Failed to send absence alert:', err));
   }
 
   res.status(201).json({

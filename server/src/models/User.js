@@ -78,6 +78,18 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: new Date(0) // Default to 1970-01-01
   },
+  last_exams_viewed: {
+    type: Date,
+    default: new Date(0)
+  },
+  last_courses_viewed: {
+    type: Date,
+    default: new Date(0)
+  },
+  last_materials_viewed: {
+    type: Date,
+    default: new Date(0)
+  },
   resetPasswordToken: String,
   resetPasswordExpire: Date,
   avatar: {
@@ -92,7 +104,6 @@ const userSchema = new mongoose.Schema({
 
 userSchema.index({ role: 1 });
 userSchema.index({ is_active: 1 });
-userSchema.index({ 'personal_info.first_name': 1 });
 userSchema.index({ 'personal_info.first_name': 1 });
 userSchema.index({ 'personal_info.last_name': 1 });
 

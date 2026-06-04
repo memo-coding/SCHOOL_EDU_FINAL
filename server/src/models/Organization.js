@@ -13,6 +13,14 @@ const organizationSchema = new mongoose.Schema({
         lowercase: true,
         trim: true
     },
+    subdomain: {
+        type: String,
+        unique: true,
+        sparse: true,
+        lowercase: true,
+        trim: true,
+        index: true
+    },
     type: {
         type: String,
         enum: ['center', 'organization', 'teacher', 'other'],
@@ -30,9 +38,20 @@ const organizationSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['active', 'suspended', 'cancelled'],
+        enum: ['active', 'suspended', 'blocked', 'cancelled'],
         default: 'active'
     },
+    subscription_status: {
+        type: String,
+        enum: ['active', 'expired', 'suspended', 'none'],
+        default: 'none'
+    },
+    blocked_at: Date,
+    blocked_by: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    },
+    deleted_at: Date,
     settings: {
         logo_url: String,
         primary_color: { type: String, default: '#3b82f6' },

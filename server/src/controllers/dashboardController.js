@@ -1,5 +1,5 @@
 const { PAGINATION, ROLES } = require('../config/constants');
-const { Student, Teacher, Class, User, Absence, Fee, ActivityLog, Shift, Notification, ClassSubject, Product, Attendance } = require('../models');
+const { Student, Teacher, Class, User, Absence, Fee, ActivityLog, Shift, Notification, ClassSubject, Product, Attendance, Exam, Course, Material } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { getCache, setCache } = require('../utils/cache');
 const mongoose = require('mongoose');
@@ -50,6 +50,73 @@ const getDashboardStats = asyncHandler(async (req, res) => {
             }
         }
         return false;
+    };
+
+    const getUnreadCounts = async (req, user) => {
+        if (user.role !== 'student' && user.role !== 'teacher') {
+            return { unreadExams: 0, unreadCourses: 0, unreadMaterials: 0 };
+        }
+
+        const orgMatch = { org_id: req.org_id };
+        let studentClassId = null;
+        let teacherClassIds = [];
+        let teacherSubjectIds = [];
+
+        if (user.role === 'student') {
+            const student = await Student.findOne({ user_id: user._id }).select('class_id').lean();
+            studentClassId = student?.class_id;
+        } else if (user.role === 'teacher') {
+            const teacher = await Teacher.findOne({ user_id: user._id }).select('_id subjects').lean();
+            if (teacher) {
+                teacherSubjectIds = teacher.subjects || [];
+                const classSubjects = await ClassSubject.find({ 'teachers.teacher_id': teacher._id }).select('class_id').lean();
+                teacherClassIds = classSubjects.map(cs => cs.class_id);
+            }
+        }
+
+        const lastExamsViewed = user.last_exams_viewed || new Date(0);
+        const lastCoursesViewed = user.last_courses_viewed || new Date(0);
+        const lastMaterialsViewed = user.last_materials_viewed || new Date(0);
+
+        const examQuery = {
+            ...orgMatch,
+            createdAt: { $gt: lastExamsViewed }
+        };
+        if (user.role === 'student' && studentClassId) {
+            examQuery.class_id = studentClassId;
+        } else if (user.role === 'teacher') {
+            examQuery.class_id = { $in: teacherClassIds };
+        }
+
+        const courseQuery = {
+            ...orgMatch,
+            createdAt: { $gt: lastCoursesViewed }
+        };
+        if (user.role === 'student' && studentClassId) {
+            // Courses are often associated with class_subject which relates to class_id
+            const classSubjects = await ClassSubject.find({ class_id: studentClassId }).select('_id');
+            courseQuery.class_subject_id = { $in: classSubjects.map(cs => cs._id) };
+        } else if (user.role === 'teacher') {
+            courseQuery.teacher_id = user._id; // Or based on subjects
+        }
+
+        const materialQuery = {
+            ...orgMatch,
+            createdAt: { $gt: lastMaterialsViewed }
+        };
+        if (user.role === 'student' && studentClassId) {
+            materialQuery.class_id = studentClassId;
+        } else if (user.role === 'teacher') {
+            materialQuery.class_id = { $in: teacherClassIds };
+        }
+
+        const [unreadExams, unreadCourses, unreadMaterials] = await Promise.all([
+            Exam.countDocuments(examQuery),
+            Course.countDocuments(courseQuery),
+            Material.countDocuments(materialQuery)
+        ]);
+
+        return { unreadExams, unreadCourses, unreadMaterials };
     };
 
 
@@ -227,7 +294,8 @@ const getDashboardStats = asyncHandler(async (req, res) => {
             .populate('actor', 'username personal_info.first_name personal_info.last_name')
             .select('action model target actor createdAt')
             .lean()),
-        wrap('scheduleCheck', checkScheduleUpdate(req.user))
+        wrap('scheduleCheck', checkScheduleUpdate(req.user)),
+        wrap('unreadOtherCounts', getUnreadCounts(req, req.user))
     ];
 
     const start = Date.now();
@@ -254,7 +322,8 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         totalProducts,
         todayAttendanceCount,
         recentLogs,
-        hasScheduleUpdate
+        hasScheduleUpdate,
+        unreadOtherCounts
     ] = results;
 
     const { total: totalStudents, active: activeStudents, paid: paidCount, pending: pendingCount, overdue: overdueCount, partial: partialCount } = studentStats;
@@ -333,6 +402,9 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         recentActivity: activities,
         hasScheduleUpdate,
         unreadNotificationsCount,
+        unreadExamsCount: unreadOtherCounts.unreadExams,
+        unreadCoursesCount: unreadOtherCounts.unreadCourses,
+        unreadMaterialsCount: unreadOtherCounts.unreadMaterials,
         products: { total: totalProducts },
         attendance: { todayCount: todayAttendanceCount }
     };

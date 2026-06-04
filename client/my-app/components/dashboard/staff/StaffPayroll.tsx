@@ -10,10 +10,23 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
+import {
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useLanguage } from "@/context/LanguageContext"
-import { Receipt, Plus, Play, CheckCircle, Clock } from "lucide-react"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
+import { Receipt, Plus, Play, CheckCircle, Clock, AlertTriangle, DollarSign, Users } from "lucide-react"
 import { LoadingSpinner } from "@/components/shared"
 import {
     Dialog,
@@ -54,11 +67,15 @@ export function StaffPayroll() {
     const [isLoading, setIsLoading] = useState(true)
     const [isAdjustmentOpen, setIsAdjustmentOpen] = useState(false)
     const [isGenerateOpen, setIsGenerateOpen] = useState(false)
+    const [statusFilter, setStatusFilter] = useState("")
+    const [unpaidSummary, setUnpaidSummary] = useState<{ total_unpaid: number; count: number } | null>(null)
 
     const fetchPayrolls = useCallback(async () => {
         try {
             setIsLoading(true)
-            const res = await api.get("/staff/payroll/history")
+            const params: Record<string, string> = {}
+            if (statusFilter) params.status = statusFilter
+            const res = await api.get("/staff/payroll/history", { params })
             if (res.data.success) {
                 setPayrolls(res.data.data)
             }
@@ -67,11 +84,21 @@ export function StaffPayroll() {
         } finally {
             setIsLoading(false)
         }
+    }, [statusFilter])
+
+    const fetchUnpaidSummary = useCallback(async () => {
+        try {
+            const res = await api.get("/staff/payroll/unpaid-summary")
+            if (res.data.success) {
+                setUnpaidSummary(res.data.data)
+            }
+        } catch { /* ignore */ }
     }, [])
 
     useEffect(() => {
         fetchPayrolls()
-    }, [fetchPayrolls])
+        fetchUnpaidSummary()
+    }, [fetchPayrolls, fetchUnpaidSummary])
 
     const handleMarkAsPaid = async (id: string) => {
         try {
@@ -88,20 +115,66 @@ export function StaffPayroll() {
 
     const getStatusBadge = (status: string) => {
         switch (status) {
-            case 'paid': return <Badge className="bg-green-500/10 text-green-500 hover:bg-green-500/20">{t("paid")}</Badge>
-            case 'pending': return <Badge className="bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20">{t("unpaid")}</Badge>
+            case 'paid': return <Badge className="bg-green-500/10 text-green-500 dark:text-green-400 hover:bg-green-500/20">{t("paid")}</Badge>
+            case 'pending': return <Badge className="bg-yellow-500/10 text-yellow-500 dark:text-yellow-400 hover:bg-yellow-500/20">{t("unpaid")}</Badge>
             case 'cancelled': return <Badge variant="outline">{status}</Badge>
             default: return <Badge variant="outline">{status}</Badge>
         }
     }
 
-    if (isLoading) return <div className="p-8 flex justify-center"><LoadingSpinner /></div>
+    if (isLoading && payrolls.length === 0) return <div className="p-8 flex justify-center"><LoadingSpinner /></div>
 
     return (
         <div className="space-y-4">
+            {unpaidSummary && unpaidSummary.count > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <Card className="border-yellow-200 bg-yellow-50/50 dark:bg-yellow-950/10 dark:border-yellow-900">
+                        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'الرواتب غير المدفوعة' : 'Unpaid Salaries'}</CardTitle>
+                            <AlertTriangle className="h-4 w-4 text-yellow-600" />
+                        </CardHeader>
+                        <CardContent>
+                            <div className="text-2xl font-bold text-yellow-600">{unpaidSummary.count}</div>
+                            <p className="text-xs text-muted-foreground">{language === 'ar' ? 'موظف بانتظار الدفع' : 'Employees awaiting payment'}</p>
+                        </CardContent>
+                    </Card>
+                    <Card>
+                        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'إجمالي المستحق' : 'Total Due'}</CardTitle>
+                            <DollarSign className="h-4 w-4 text-muted-foreground" />
+                        </CardHeader>
+                        <CardContent>
+                            <div className="text-2xl font-bold">${unpaidSummary.total_unpaid.toLocaleString()}</div>
+                            <p className="text-xs text-muted-foreground">{language === 'ar' ? 'قيمة الرواتب غير المدفوعة' : 'Total unpaid salary amount'}</p>
+                        </CardContent>
+                    </Card>
+                    <Card>
+                        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+                            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'إجمالي الرواتب' : 'Total Payrolls'}</CardTitle>
+                            <Users className="h-4 w-4 text-muted-foreground" />
+                        </CardHeader>
+                        <CardContent>
+                            <div className="text-2xl font-bold">{payrolls.length}</div>
+                            <p className="text-xs text-muted-foreground">{language === 'ar' ? 'سجل رواتب' : 'Payroll records'}</p>
+                        </CardContent>
+                    </Card>
+                </div>
+            )}
+
             <div className="flex justify-between items-center">
                 <h3 className="text-lg font-medium">{t("payrollHistory")}</h3>
                 <div className="flex gap-2">
+                    <Select value={statusFilter} onValueChange={v => setStatusFilter(v)}>
+                        <SelectTrigger className="w-36">
+                            <SelectValue placeholder={language === 'ar' ? 'الكل' : 'All Status'} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="">{language === 'ar' ? 'الكل' : 'All'}</SelectItem>
+                            <SelectItem value="pending">{language === 'ar' ? 'غير مدفوع' : 'Unpaid'}</SelectItem>
+                            <SelectItem value="paid">{language === 'ar' ? 'مدفوع' : 'Paid'}</SelectItem>
+                            <SelectItem value="cancelled">{language === 'ar' ? 'ملغي' : 'Cancelled'}</SelectItem>
+                        </SelectContent>
+                    </Select>
                     <Button variant="outline" onClick={() => setIsAdjustmentOpen(true)}>
                         <Plus className="w-4 h-4 mr-2" />
                         {t("addAdjustment")}

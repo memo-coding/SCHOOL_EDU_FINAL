@@ -406,7 +406,7 @@ export function VideoCommentSection({ courseId, materialId }: VideoCommentSectio
                         {user?.avatar && (
                             <AvatarImage
                                 src={user.avatar.startsWith('http') ? user.avatar : user.avatar}
-                                alt={`${user.personal_info.first_name} ${user.personal_info.last_name}`}
+                                alt={`${user?.personal_info?.first_name ?? ''} ${user?.personal_info?.last_name ?? ''}`}
                                 className="object-cover"
                             />
                         )}

@@ -13,17 +13,19 @@ const hpp = require('hpp');
 const compression = require('compression');
 const logger = require('./src/utils/logger');
 const { errorHandler } = require('./src/middleware/errorHandler');
+const { identifyOrganization } = require('./src/middleware/orgSubdomain');
 const { initializeData, seedDemoData } = require('./src/utils/initData');
 const { initScheduledTasks } = require('./src/utils/scheduledTasks');
 const { getSystemHealth } = require('./src/utils/health');
 const { sendSecurityAlert } = require('./src/utils/securityAlert');
 const { protect, authorize } = require('./src/middleware/auth');
+const { ROLES } = require('./src/config/constants');
 
 const app = express();
 const server = http.createServer(app);
 const { initializeSocket } = require('./src/socket');
 
-initializeSocket(server);
+let isSocketInitialized = false;
 
 const allowedOrigins = process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : ['*'];
 
@@ -59,7 +61,9 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   validate: { default: false },
   handler: (req, res, next, options) => {
-    sendSecurityAlert('Auth Brute-Force Attempt', { ip: req.ip, target: req.originalUrl });
+    try {
+      sendSecurityAlert('Auth Brute-Force Attempt', { ip: req.ip, target: req.originalUrl });
+    } catch (_) { /* ignore if security alert fails */ }
     res.status(options.statusCode).send(options.message);
   }
 });
@@ -68,15 +72,6 @@ const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 1000, // Generous: 1000 requests per windowMs
   keyGenerator: (req) => {
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      try {
-        const token = req.headers.authorization.split(' ')[1];
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        return decoded.id;
-      } catch (err) {
-        return req.ip;
-      }
-    }
     return req.ip;
   },
   message: {
@@ -87,8 +82,9 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
   validate: { default: false },
   handler: (req, res, next, options) => {
-    const userId = req.headers.authorization ? 'Authenticated User' : 'Guest';
-    sendSecurityAlert('High Traffic/DDoS Attempt', { ip: req.ip, userId, target: req.originalUrl });
+    try {
+      sendSecurityAlert('High Traffic/DDoS Attempt', { ip: req.ip, target: req.originalUrl });
+    } catch (_) { /* ignore if security alert fails */ }
     res.status(options.statusCode).send(options.message);
   }
 });
@@ -101,8 +97,11 @@ app.use('/api', (req, res, next) => {
   apiLimiter(req, res, next);
 });
 
-app.use(express.json({ limit: '500mb' }));
-app.use(express.urlencoded({ extended: true, limit: '500mb' }));
+// Identify Organization from Subdomain
+app.use(identifyOrganization);
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Data Sanitization
 app.use(mongoSanitize); // Prevent NoSQL injection
@@ -150,7 +149,7 @@ app.get('/', (req, res) => {
   });
 });
 
-app.get('/api/system/health', protect, authorize('super_admin', 'admin'), (req, res) => {
+app.get('/api/system/health', protect, authorize(ROLES.SUPER_ADMIN, ROLES.ADMIN), (req, res) => {
   res.json({
     success: true,
     data: getSystemHealth()
@@ -160,7 +159,7 @@ app.get('/api/system/health', protect, authorize('super_admin', 'admin'), (req, 
 app.use('/api', routes);
 
 app.use((req, res) => {
-  console.log(`[404] Route not found: ${req.method} ${req.originalUrl}`);
+  logger.warn(`Route not found: ${req.method} ${req.originalUrl}`);
   res.status(404).json({
     success: false,
     message: 'Route not found',
@@ -176,6 +175,12 @@ const startServer = async () => {
   try {
     await connectDB();
 
+    // Initialize Socket.io AFTER DB connection is ready
+    if (!isSocketInitialized) {
+      initializeSocket(server);
+      isSocketInitialized = true;
+    }
+
     await initializeData();
 
     if (process.env.SEED_DEMO_DATA === 'true') {
@@ -186,29 +191,23 @@ const startServer = async () => {
     initScheduledTasks();
 
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+      logger.info(`Server running on port ${PORT}`);
+      logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
     });
   } catch (error) {
-    console.error('Failed to start server:', error.message);
+    logger.error('Failed to start server:', error.message);
     process.exit(1);
   }
 };
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {
-  console.log('UNHANDLED REJECTION! Shutting down...');
-  console.log(err.name, err.message);
-  server.close(() => {
-    process.exit(1);
-  });
+  logger.error('UNHANDLED REJECTION!', { name: err?.name, message: err?.message, stack: err?.stack });
 });
 
 // Handle uncaught exceptions
-process.on('uncaughtException', (err ) => {
-  console.log('UNCAUGHT EXCEPTION! Shutting down...');
-  console.log(err.name, err.message);
-  process.exit(1);
+process.on('uncaughtException', (err) => {
+  logger.error('UNCAUGHT EXCEPTION!', { name: err?.name, message: err?.message, stack: err?.stack });
 });
 
 startServer();

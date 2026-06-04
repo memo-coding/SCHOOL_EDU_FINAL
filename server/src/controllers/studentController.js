@@ -4,6 +4,45 @@ const { getIO } = require('../socket');
 const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION, ROLES } = require('../config/constants');
+const logger = require('../utils/logger');
+
+let cachedWeekendDays = null;
+let weekendDaysCacheTime = 0;
+const WEEKEND_CACHE_TTL = 5 * 60 * 1000;
+
+function getCachedWeekendDays() {
+  if (cachedWeekendDays && Date.now() - weekendDaysCacheTime < WEEKEND_CACHE_TTL) {
+    return cachedWeekendDays;
+  }
+  return null;
+}
+
+function cacheWeekendDays(days) {
+  cachedWeekendDays = days;
+  weekendDaysCacheTime = Date.now();
+}
+
+async function getTeacherClassIds(teacher, orgId) {
+  const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
+    ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: orgId }).select('class_id').lean(),
+    Class.find({ head_teacher: teacher._id, org_id: orgId }).select('_id').lean(),
+    ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: orgId }).select('class_id').lean()
+  ]);
+
+  return [...new Set([
+    ...classSubjects.map(cs => cs.class_id.toString()),
+    ...ledClasses.map(c => c._id.toString()),
+    ...subjectClasses.map(cs => cs.class_id.toString())
+  ])];
+}
+
+async function getTeacherAndValidate(req) {
+  const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id }).lean();
+  if (!teacher) return null;
+  const teacherClassIds = await getTeacherClassIds(teacher, req.org_id);
+  if (teacherClassIds.length === 0) return null;
+  return { teacher, teacherClassIds };
+}
 
 const getStudents = asyncHandler(async (req, res) => {
   const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
@@ -13,46 +52,29 @@ const getStudents = asyncHandler(async (req, res) => {
   const mongoFilter = { org_id: req.org_id };
 
   // Teacher Restricted Access
+  const teacherConstraint = req.user.role === ROLES.TEACHER
+    ? await getTeacherAndValidate(req)
+    : null;
+
   if (req.user.role === ROLES.TEACHER) {
-    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
-    if (!teacher) {
+    if (!teacherConstraint) {
       return res.status(200).json({
         success: true,
         data: { students: [], stats: null, pagination: { current_page: page, total_pages: 0, total_records: 0, per_page: limit } }
       });
     }
-
-    const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
-      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
-      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
-      ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
-    ]);
-
-    const teacherClassIds = [...new Set([
-      ...classSubjects.map(cs => cs.class_id.toString()),
-      ...ledClasses.map(c => c._id.toString()),
-      ...subjectClasses.map(cs => cs.class_id.toString())
-    ])];
-
-    if (teacherClassIds.length === 0) {
-      return res.status(200).json({
-        success: true,
-        data: { students: [], stats: null, pagination: { current_page: page, total_pages: 0, total_records: 0, per_page: limit } }
-      });
-    }
-
-    mongoFilter.class_id = { $in: teacherClassIds.map(id => new mongoose.Types.ObjectId(id)) };
+    mongoFilter.class_id = { $in: teacherConstraint.teacherClassIds.map(id => new mongoose.Types.ObjectId(id)) };
   }
 
   try {
-    const studentUsers = await User.find({ role: ROLES.STUDENT, org_id: req.org_id }).select('_id personal_info');
-    const existingProfiles = await Student.find({ org_id: req.org_id }).select('user_id');
+    const studentUsers = await User.find({ role: ROLES.STUDENT, org_id: req.org_id }).select('_id personal_info').lean();
+    const existingProfiles = await Student.find({ org_id: req.org_id }).select('user_id').lean();
     const existingUserIds = new Set(existingProfiles.map(p => p.user_id.toString()));
 
     const missingProfiles = studentUsers.filter(u => !existingUserIds.has(u._id.toString()));
 
     if (missingProfiles.length > 0) {
-      console.log(`[Sync] Found ${missingProfiles.length} student users without profiles. Creating...`);
+      logger.info(`[Sync] Found ${missingProfiles.length} student users without profiles. Creating...`);
       for (const user of missingProfiles) {
         try {
           const studentCode = await Student.generateStudentCode();
@@ -60,22 +82,29 @@ const getStudents = asyncHandler(async (req, res) => {
             user_id: user._id,
             org_id: req.org_id,
             student_code: studentCode,
-            whatsapp_notification_phone: user.personal_info?.phones?.[0]?.number || '0000000000',
             class_id: null,
             academic_status: 'active',
             fee_status: 'pending'
           });
-        } catch (e) { console.error('Error creating profile:', e); }
+        } catch (e) { logger.error('Error creating profile:', e); }
       }
     }
   } catch (err) {
-    console.error('[Sync] Error checking profiles:', err);
+    logger.error('[Sync] Error checking profiles:', err);
   }
 
-
-  if (req.query.class_id) {
-    mongoFilter.class_id = new mongoose.Types.ObjectId(req.query.class_id);
+  // Apply query filters AFTER teacher constraint to prevent override
+  const filterClassId = req.query.class_id;
+  const finalClassFilter = {};
+  if (filterClassId) {
+    finalClassFilter.class_id = new mongoose.Types.ObjectId(filterClassId);
+  } else if (mongoFilter.class_id) {
+    finalClassFilter.class_id = mongoFilter.class_id;
   }
+  if (Object.keys(finalClassFilter).length > 0) {
+    Object.assign(mongoFilter, finalClassFilter);
+  }
+
   if (req.query.academic_status) {
     mongoFilter.academic_status = req.query.academic_status;
   }
@@ -184,14 +213,18 @@ const getStudents = asyncHandler(async (req, res) => {
     }
   ];
 
+  const statsFilter = { org_id: req.org_id };
+  if (mongoFilter.class_id) statsFilter.class_id = mongoFilter.class_id;
+  if (mongoFilter.academic_status) statsFilter.academic_status = mongoFilter.academic_status;
+  if (mongoFilter.fee_status) statsFilter.fee_status = mongoFilter.fee_status;
+
   // Optimization: Fetch total count parallel with aggregation
   const [students, total, globalStats] = await Promise.all([
     Student.aggregate(pipeline),
     Student.countDocuments(mongoFilter),
     req.query.include_stats === 'true' ?
       Student.aggregate([
-        { $match: { org_id: req.org_id } },
-        { $match: mongoFilter },
+        { $match: statsFilter },
         {
           $group: {
             _id: null,
@@ -204,14 +237,15 @@ const getStudents = asyncHandler(async (req, res) => {
       ]) : Promise.resolve([])
   ]);
 
-
   const stats = globalStats[0] || (req.query.include_stats === 'true' ? { total: 0, active: 0, graduated: 0, suspended: 0 } : null);
 
-  console.log(`[DEBUG] getStudents: Found ${students.length} students out of ${total} total`);
-
   // Calculate days present in backend to improve performance
-  const weekendDaysSetting = await Setting.findOne({ key: 'weekend_days' });
-  const weekendDays = weekendDaysSetting ? weekendDaysSetting.value : [0, 6];
+  let weekendDays = getCachedWeekendDays();
+  if (!weekendDays) {
+    const weekendDaysSetting = await Setting.findOne({ key: 'weekend_days' }).lean();
+    weekendDays = weekendDaysSetting ? weekendDaysSetting.value : [0, 6];
+    cacheWeekendDays(weekendDays);
+  }
   const now = new Date();
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
@@ -268,28 +302,15 @@ const getStudent = asyncHandler(async (req, res) => {
   const query = { _id: req.params.id, org_id: req.org_id };
 
   if (req.user.role === ROLES.TEACHER) {
-    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
-    if (!teacher) {
+    const teacherConstraint = await getTeacherAndValidate(req);
+    if (!teacherConstraint) {
       return res.status(404).json({
         success: false,
         message: 'Student not found',
         errors: ['No student found within your authorized scope']
       });
     }
-
-    const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
-      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
-      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
-      ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
-    ]);
-
-    const teacherClassIds = [...new Set([
-      ...classSubjects.map(cs => cs.class_id.toString()),
-      ...ledClasses.map(c => c._id.toString()),
-      ...subjectClasses.map(cs => cs.class_id.toString())
-    ])];
-
-    query.class_id = { $in: teacherClassIds };
+    query.class_id = { $in: teacherConstraint.teacherClassIds };
   }
 
   const student = await Student.findOne(query)
@@ -317,28 +338,15 @@ const getStudentDetails = asyncHandler(async (req, res) => {
   const studentQuery = { _id: studentId, org_id: req.org_id };
 
   if (req.user.role === ROLES.TEACHER) {
-    const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
-    if (!teacher) {
+    const teacherConstraint = await getTeacherAndValidate(req);
+    if (!teacherConstraint) {
       return res.status(404).json({
         success: false,
         message: 'Student not found',
         errors: ['No student found within your authorized scope']
       });
     }
-
-    const [classSubjects, ledClasses, subjectClasses] = await Promise.all([
-      ClassSubject.find({ 'teachers.teacher_id': teacher._id, org_id: req.org_id }).select('class_id'),
-      Class.find({ head_teacher: teacher._id, org_id: req.org_id }).select('_id'),
-      ClassSubject.find({ subject_id: { $in: teacher.subjects || [] }, org_id: req.org_id }).select('class_id')
-    ]);
-
-    const teacherClassIds = [...new Set([
-      ...classSubjects.map(cs => cs.class_id.toString()),
-      ...ledClasses.map(c => c._id.toString()),
-      ...subjectClasses.map(cs => cs.class_id.toString())
-    ])];
-
-    studentQuery.class_id = { $in: teacherClassIds };
+    studentQuery.class_id = { $in: teacherConstraint.teacherClassIds };
   }
 
   const [student, absenceCount, absenceBySubject, feeSummary, recentFees] = await Promise.all([
@@ -799,7 +807,7 @@ const requestStudentDeletion = asyncHandler(async (req, res) => {
       }
     }
   } catch (error) {
-    console.error('Failed to send deletion request notifications:', error);
+    logger.error('Failed to send deletion request notifications:', error);
   }
 
   await logActivity(req, 'DELETE_REQUEST', 'Student', student, { reason });
@@ -852,7 +860,7 @@ const handleStudentDeletionRequest = asyncHandler(async (req, res) => {
         }
       }
     } catch (error) {
-      console.error('Failed to send deletion rejection notification:', error);
+      logger.error('Failed to send deletion rejection notification:', error);
     }
 
     await logActivity(req, 'DELETE_REJECTED', 'Student', student);
@@ -897,7 +905,7 @@ const handleStudentDeletionRequest = asyncHandler(async (req, res) => {
       }
     }
   } catch (error) {
-    console.error('Failed to send deletion approval notification:', error);
+    logger.error('Failed to send deletion approval notification:', error);
   }
 
   const classDoc = await Class.findById(classId);

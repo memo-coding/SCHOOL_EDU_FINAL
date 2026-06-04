@@ -1,6 +1,7 @@
 const { Setting } = require('../models');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { encrypt, decrypt } = require('../utils/encryption');
+const path = require('path');
 
 const SENSITIVE_KEYS = ['whatsapp_token', 'paymob_api_key', 'smtp_password'];
 
@@ -49,6 +50,10 @@ const getSetting = asyncHandler(async (req, res) => {
                     "https://api.dicebear.com/7.x/avataaars/svg?seed=Willow"
                 ]
             };
+        } else if (key === 'manual_payment_vodafone_cash') {
+            setting = { key: 'manual_payment_vodafone_cash', value: '010 1234 5678' };
+        } else if (key === 'manual_payment_instapay') {
+            setting = { key: 'manual_payment_instapay', value: 'school@instapay' };
         }
     }
 
@@ -103,8 +108,30 @@ const updateSetting = asyncHandler(async (req, res) => {
     });
 });
 
+/**
+ * @desc    Upload avatar for settings
+ * @route   POST /api/dashboard/settings/upload
+ * @access  Private/Admin
+ */
+const uploadSettingAvatar = asyncHandler(async (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({
+            success: false,
+            message: 'Please upload an image file'
+        });
+    }
+
+    res.status(200).json({
+        success: true,
+        data: {
+            url: `/uploads/profiles/${req.file.filename}`
+        }
+    });
+});
+
 module.exports = {
     getSetting,
     updateSetting,
+    uploadSettingAvatar,
     SENSITIVE_KEYS
 };

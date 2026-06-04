@@ -22,6 +22,12 @@ const homeworkRoutes = require('./homeworkRoutes');
 const certificateRoutes = require('./certificateRoutes');
 const liveRoutes = require('./liveRoutes');
 const downloadRoutes = require('./downloadRoutes');
+const departmentRoutes = require('./departmentRoutes');
+const jobTitleRoutes = require('./jobTitleRoutes');
+const studentExpenseRoutes = require('./studentExpenseRoutes');
+const subscriptionRoutes = require('./subscriptionRoutes');
+const paymentRoutes = require('./paymentRoutes');
+
 
 const { standaloneRouter: videoCommentStandaloneRouter } = require('./videoCommentRoutes');
 
@@ -51,9 +57,15 @@ router.use('/live', liveRoutes);
 router.use('/comments', videoCommentStandaloneRouter);
 router.use('/payments/paymob', paymobRoutes);
 router.use('/download', downloadRoutes);
+router.use('/departments', departmentRoutes);
+router.use('/job-titles', jobTitleRoutes);
+
 router.use('/attendance', require('./attendanceRoutes'));
 router.use('/products', require('./productRoutes'));
 router.use('/organizations', require('./organizationRoutes'));
+router.use('/student-expenses', studentExpenseRoutes);
+router.use('/subscriptions', subscriptionRoutes);
+router.use('/payments', paymentRoutes);
 
 router.get('/health', (req, res) => {
   res.status(200).json({

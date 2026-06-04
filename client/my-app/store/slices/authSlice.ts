@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
-import api from "@/lib/axios";
+import api, { getToken, setToken, getUser, setUser, clearAuth } from "@/lib/axios";
 
 interface User {
     _id: string;
@@ -13,6 +13,11 @@ interface User {
         first_name: string;
         last_name: string;
         phones?: { number: string; type: string }[];
+    };
+    org_id?: {
+        _id: string;
+        subdomain: string;
+        name: string;
     };
 }
 
@@ -36,17 +41,16 @@ const initialState: AuthState = {
 
 export const login = createAsyncThunk(
     "auth/login",
-    async (credentials: any, { rejectWithValue }) => {
+    async (credentials: { email: string; password: string }, { rejectWithValue }) => {
         try {
             const response = await api.post("/auth/login", credentials);
             const { data } = response.data;
-            if (typeof window !== "undefined") {
-                localStorage.setItem("token", data.token);
-                localStorage.setItem("user", JSON.stringify(data.user));
-            }
+            setToken(data.token);
+            setUser(data.user);
             return data;
         } catch (error: any) {
-            return rejectWithValue(error.response?.data?.message || "Login failed");
+            const message = error.response?.data?.message || error.response?.data?.errors?.[0] || "Login failed";
+            return rejectWithValue(message);
         }
     }
 );
@@ -68,13 +72,11 @@ const authSlice = createSlice({
     initialState,
     reducers: {
         initialize: (state) => {
-            if (typeof window !== "undefined") {
-                const token = localStorage.getItem("token");
-                const user = localStorage.getItem("user");
-                if (token && user) {
-                    state.token = token;
-                    state.user = JSON.parse(user);
-                }
+            const token = getToken();
+            const user = getUser();
+            if (token && user) {
+                state.token = token;
+                state.user = user as unknown as User;
             }
             state.initialized = true;
         },
@@ -83,16 +85,11 @@ const authSlice = createSlice({
             state.token = null;
             state.student = null;
             state.teacher = null;
-            if (typeof window !== "undefined") {
-                localStorage.removeItem("token");
-                localStorage.removeItem("user");
-            }
+            clearAuth();
         },
         updateUser: (state, action: PayloadAction<User>) => {
             state.user = action.payload;
-            if (typeof window !== "undefined") {
-                localStorage.setItem("user", JSON.stringify(action.payload));
-            }
+            setUser(action.payload as unknown as Record<string, unknown>);
         },
     },
     extraReducers: (builder) => {
@@ -115,7 +112,9 @@ const authSlice = createSlice({
             })
             .addCase(fetchMe.fulfilled, (state, action: PayloadAction<any>) => {
                 state.loading = false;
-                state.user = action.payload.data.user;
+                const fetchedUser = action.payload.data.user;
+                state.user = fetchedUser;
+                setUser(fetchedUser);
                 if (action.payload.data.student) state.student = action.payload.data.student;
                 if (action.payload.data.teacher) state.teacher = action.payload.data.teacher;
             })

@@ -4,8 +4,8 @@ import React, { createContext, useContext, useEffect, useRef, useCallback, useMe
 import { useAppSelector, useAppDispatch } from '@/store/hooks';
 import { useChat } from './ChatContext';
 import {
+    setAllCounts,
     incrementUnreadNotifications,
-    setUnreadNotifications,
     incrementUnreadMessages,
     addNewExam,
     addNewCourse,
@@ -32,16 +32,18 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             await registerServiceWorker();
         }
 
-        // Check for offline schedule updates or other notifications on mount
+        // Check for offline updates or other notifications on mount
         try {
             const res = await api.get('/dashboard/stats');
             if (res.data.success) {
-                if (res.data.data.hasScheduleUpdate) {
-                    dispatch(setScheduleReminder(true));
-                }
-                if (res.data.data.unreadNotificationsCount !== undefined) {
-                    dispatch(setUnreadNotifications(res.data.data.unreadNotificationsCount));
-                }
+                const stats = res.data.data;
+                dispatch(setAllCounts({
+                    unreadNotifications: stats.unreadNotificationsCount,
+                    newExams: stats.unreadExamsCount,
+                    newCourses: stats.unreadCoursesCount,
+                    newMaterials: stats.unreadMaterialsCount,
+                    hasScheduleReminder: stats.hasScheduleUpdate
+                }));
             }
         } catch (error: any) {
             // Silence 401 errors as they are handled by the global axios interceptor

@@ -157,44 +157,38 @@ hr {
 }
 
 .dark {
-  --background: #0a0a0a;
-  /* أسود Next.js الداكن */
-  --foreground: #ededed;
-  /* رمادي فاتح جداً */
-  --card: #0a0a0a;
-  --card-foreground: #ededed;
-  --popover: #0a0a0a;
-  --popover-foreground: #ededed;
-  --primary: #0070f3;
-  /* الأزرق المميز لـ Next.js */
+  --background: #0B0C10; /* Deep pure dark */
+  --foreground: #F3F4F6;
+  --card: rgba(18, 18, 18, 0.4); /* Glassy dark card */
+  --card-foreground: #F3F4F6;
+  --popover: #0B0C10;
+  --popover-foreground: #F3F4F6;
+  --primary: #0066FF; /* Electric Blue */
   --primary-foreground: #ffffff;
-  --secondary: #1a1a1a;
-  /* رمادي داكن */
-  --secondary-foreground: #ededed;
-  --muted: #1a1a1a;
-  --muted-foreground: #a0a0a0;
-  /* رمادي متوسط */
-  --accent: #1a1a1a;
-  --accent-foreground: #ededed;
-  --destructive: #ff3333;
+  --secondary: rgba(255, 255, 255, 0.05);
+  --secondary-foreground: #F3F4F6;
+  --muted: rgba(255, 255, 255, 0.05);
+  --muted-foreground: #9CA3AF;
+  --accent: rgba(255, 255, 255, 0.05);
+  --accent-foreground: #F3F4F6;
+  --destructive: #EF4444;
   --destructive-foreground: #ffffff;
-  --border: #262626;
-  /* رمادي داكن للحدود */
-  --input: #262626;
-  --ring: #0070f3;
+  --border: rgba(255, 255, 255, 0.05); /* Extremely subtle borders */
+  --input: rgba(255, 255, 255, 0.05);
+  --ring: #0066FF;
   --chart-1: #3b82f6;
   --chart-2: #10b981;
   --chart-3: #f59e0b;
   --chart-4: #8b5cf6;
   --chart-5: #ef4444;
-  --sidebar: #0a0a0a;
-  --sidebar-foreground: #ededed;
-  --sidebar-primary: #0070f3;
+  --sidebar: #0B0C10;
+  --sidebar-foreground: #F3F4F6;
+  --sidebar-primary: #0066FF;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1a1a1a;
-  --sidebar-accent-foreground: #ededed;
-  --sidebar-border: #262626;
-  --sidebar-ring: #0070f3;
+  --sidebar-accent: rgba(255, 255, 255, 0.05);
+  --sidebar-accent-foreground: #F3F4F6;
+  --sidebar-border: rgba(255, 255, 255, 0.05);
+  --sidebar-ring: #0066FF;
 }
 
 @layer base {

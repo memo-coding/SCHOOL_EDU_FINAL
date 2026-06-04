@@ -1,4 +1,4 @@
-const { User, Permission, Class, Subject, Teacher, Student, ClassSubject, Fee } = require('../models');
+const { User, Permission, Class, Subject, Teacher, Student, ClassSubject, Fee, SubscriptionPlan } = require('../models');
 const { ROLES } = require('../config/constants');
 
 const initializeData = async () => {
@@ -6,6 +6,22 @@ const initializeData = async () => {
     console.log('Initializing default data...');
 
     await Permission.initializePermissions();
+
+    const plans = [
+        { name: 'free', label: 'Free', price: 0, duration_days: 30, max_students: 50, max_classes: 3, max_products: 5, features: ['Basic Management', 'Up to 50 Students', '3 Classes'] },
+        { name: 'basic', label: 'Basic', price: 29, duration_days: 30, max_students: 300, max_classes: 15, max_products: 30, features: ['Advanced Management', 'Up to 300 Students', '15 Classes', 'Reports'] },
+        { name: 'premium', label: 'Premium', price: 79, duration_days: 30, max_students: 1000, max_classes: 50, max_products: 150, features: ['Full Features', 'Up to 1000 Students', '50 Classes', 'Priority Support', 'Custom Branding'] },
+        { name: 'unlimited', label: 'Unlimited', price: 199, duration_days: 30, max_students: Infinity, max_classes: Infinity, max_products: Infinity, features: ['Everything Unlimited', 'Unlimited Students', 'Unlimited Classes', 'Dedicated Support', 'White Label'] }
+    ];
+
+    for (const planData of plans) {
+        await SubscriptionPlan.findOneAndUpdate(
+            { name: planData.name },
+            planData,
+            { upsert: true, new: true }
+        );
+    }
+    console.log('Subscription plans initialized');
 
     const superAdminExists = await User.findOne({ role: ROLES.SUPER_ADMIN });
 
@@ -22,7 +38,11 @@ const initializeData = async () => {
           gender: 'male'
         }
       });
-      console.log('Super Admin created:', superAdmin.email);
+      if (process.env.NODE_ENV !== 'production') {
+        console.log('Super Admin created:', superAdmin.email, '/', 'Admin@123');
+      } else {
+        console.log('Super Admin created:', superAdmin.email);
+      }
     } else {
       console.log('Super Admin already exists');
     }
@@ -232,16 +252,10 @@ const seedDemoData = async () => {
     console.log('Fees created: 3');
 
     console.log('Demo data seeding complete!');
-    console.log('\n=== Demo Accounts ===');
-    console.log('Super Admin: admin@school.com / Admin@123');
-    console.log('Teacher 1: teacher1@school.com / Teacher@123');
-    console.log('Teacher 2: teacher2@school.com / Teacher@123');
-    console.log('Student 1: student1@school.com / Student@123');
-    console.log('Student 2: student2@school.com / Student@123');
-    console.log('=====================\n');
 
   } catch (error) {
     console.error('Error seeding demo data:', error.message);
+    throw error;
   }
 };
 

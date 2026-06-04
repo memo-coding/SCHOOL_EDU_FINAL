@@ -151,7 +151,7 @@ export function ClassDialogs({
                                                 else next.delete(subject._id)
                                                 setSelectedSubjectIds(next)
                                             }}
-                                            className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                                            className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
                                         />
                                         <Label
                                             htmlFor={`subject-${subject._id}`}

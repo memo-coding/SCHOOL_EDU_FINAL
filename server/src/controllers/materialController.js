@@ -1,5 +1,6 @@
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const Material = require('../models/Material');
+const logger = require('../utils/logger');
 
 // @desc    Upload general material
 // @route   POST /api/materials
@@ -53,7 +54,7 @@ const getMaterials = asyncHandler(async (req, res) => {
         const student = await require('../models/Student').findOne({ user_id: req.user._id, org_id: req.org_id }).populate('class_id');
         if (!student || !student.class_id) {
             // Return empty array if student profile or class not found
-            console.log('[DEBUG-MATERIAL] Student profile or class not found for user:', req.user._id);
+            logger.debug('Student profile or class not found for user:', req.user._id);
             return res.status(200).json({ success: true, data: [] });
         }
 
@@ -158,9 +159,25 @@ const updateMaterial = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Mark all materials as viewed for current user
+// @route   POST /api/materials/mark-viewed
+// @access  Private
+const markMaterialsViewed = asyncHandler(async (req, res) => {
+    const User = require('../models/User');
+    await User.findByIdAndUpdate(req.user._id, {
+        last_materials_viewed: Date.now()
+    });
+
+    res.status(200).json({
+        success: true,
+        message: 'Materials marked as viewed'
+    });
+});
+
 module.exports = {
     uploadMaterial,
     getMaterials,
     deleteMaterial,
-    updateMaterial
+    updateMaterial,
+    markMaterialsViewed
 };

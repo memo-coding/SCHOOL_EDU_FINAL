@@ -183,7 +183,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // Optimistic update
             const tempMessage: Message = {
                 _id: Date.now().toString(),
-                sender: (user as any)?._id || '',
+                sender: user?._id || '',
                 recipient: recipientId,
                 content,
                 read: false,

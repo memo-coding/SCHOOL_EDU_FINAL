@@ -65,7 +65,7 @@ export function StatsCards({ stats }: { stats: Stats | null }) {
                         {stats?.students?.active || 0} {t("active") || "active"}
                     </p>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400 dark:from-blue-600 dark:to-blue-500" />
             </Card>
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950/20 dark:to-background">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -82,7 +82,7 @@ export function StatsCards({ stats }: { stats: Stats | null }) {
                         {t("registeredTeachers") || "+0 new this month"}
                     </p>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-indigo-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-indigo-400 dark:from-indigo-600 dark:to-indigo-500" />
             </Card>
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/20 dark:to-background">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -99,7 +99,7 @@ export function StatsCards({ stats }: { stats: Stats | null }) {
                         {t("acrossAllGrades") || "Across all grades"}
                     </p>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-amber-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-amber-400 dark:from-amber-600 dark:to-amber-500" />
             </Card>
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-violet-50 to-white dark:from-violet-950/20 dark:to-background">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -116,7 +116,7 @@ export function StatsCards({ stats }: { stats: Stats | null }) {
                         {t("systemAdministrators") || "System administrators"}
                     </p>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-violet-500 to-violet-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-violet-500 to-violet-400 dark:from-violet-600 dark:to-violet-500" />
             </Card>
         </div>
     )

@@ -1,7 +1,9 @@
+const mongoose = require('mongoose');
 const { Staff, StaffPayroll, StaffAdjustment, StaffAttendance, Notification, Setting } = require('../models');
 const { getIO } = require('../socket');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const { ADJUSTMENT_TYPES } = require('../config/constants');
+const logger = require('../utils/logger');
 
 // @desc    Apply a bonus or penalty to staff
 // @route   POST /api/staff/adjustments
@@ -51,7 +53,7 @@ const applyAdjustment = asyncHandler(async (req, res) => {
             }
         }
     } catch (error) {
-        console.error('Failed to send adjustment notification:', error);
+        logger.error('Failed to send adjustment notification:', error);
     }
 
     res.status(201).json({
@@ -144,14 +146,19 @@ const generatePayroll = asyncHandler(async (req, res) => {
             // Notify staff member
             try {
                 const io = getIO();
+                const isCleanPayroll = total_bonuses === 0 && total_penalties === 0 && absent_deductions === 0;
                 const notificationData = {
                     recipient: staff.user_id,
                     sender: req.user.id,
-                    titleEn: 'Payroll Generated',
-                    titleAr: 'تم إصدار كشف الراتب',
-                    messageEn: `Your payroll for ${month}/${year} has been generated. Net Salary: ${net_salary}`,
-                    messageAr: `تم إصدار كشف الراتب الخاص بك لشهر ${month}/${year}. الراتب الصافي: ${net_salary}`,
-                    type: 'info',
+                    titleEn: isCleanPayroll ? '🎉 Full Salary — No Deductions!' : 'Payroll Generated',
+                    titleAr: isCleanPayroll ? '🎉 راتب كامل — بدون خصومات!' : 'تم إصدار كشف الراتب',
+                    messageEn: isCleanPayroll
+                        ? `Great news! Your payroll for ${month}/${year} has been generated with no bonuses, penalties, or absent deductions. Full Net Salary: ${net_salary}`
+                        : `Your payroll for ${month}/${year} has been generated. Net Salary: ${net_salary}`,
+                    messageAr: isCleanPayroll
+                        ? `بشرى سارة! تم إصدار كشف راتبك لشهر ${month}/${year} بدون مكافآت أو خصومات أو استقطاعات غياب. الراتب الصافي: ${net_salary}`
+                        : `تم إصدار كشف الراتب الخاص بك لشهر ${month}/${year}. الراتب الصافي: ${net_salary}`,
+                    type: isCleanPayroll ? 'success' : 'info',
                     org_id: req.org_id
                 };
 
@@ -166,10 +173,10 @@ const generatePayroll = asyncHandler(async (req, res) => {
                     });
                 }
             } catch (notifyErr) {
-                console.error(`Failed to notify staff ${staff.staff_code} about payroll:`, notifyErr.message);
+                logger.error(`Failed to notify staff ${staff.staff_code} about payroll:`, notifyErr.message);
             }
         } catch (err) {
-            console.error(`Failed to generate payroll for staff ${staff.staff_code}:`, err.message);
+            logger.error(`Failed to generate payroll for staff ${staff.staff_code}:`, err.message);
         }
     }
 
@@ -232,9 +239,44 @@ const updatePayrollStatus = asyncHandler(async (req, res) => {
     });
 });
 
+const getUnpaidSalariesSummary = asyncHandler(async (req, res) => {
+    const filter = { org_id: req.org_id, status: 'pending' };
+
+    const summary = await StaffPayroll.aggregate([
+        { $match: { org_id: new mongoose.Types.ObjectId(req.org_id), status: 'pending' } },
+        {
+            $group: {
+                _id: null,
+                total_unpaid: { $sum: '$net_salary' },
+                count: { $sum: 1 }
+            }
+        }
+    ]);
+
+    const recent = await StaffPayroll.find(filter)
+        .populate({
+            path: 'staff_id',
+            select: 'staff_code job_title department',
+            populate: { path: 'user_id', select: 'personal_info' }
+        })
+        .sort({ year: -1, month: -1 })
+        .limit(20)
+        .lean();
+
+    res.status(200).json({
+        success: true,
+        data: {
+            total_unpaid: summary[0]?.total_unpaid || 0,
+            count: summary[0]?.count || 0,
+            recent
+        }
+    });
+});
+
 module.exports = {
     applyAdjustment,
     generatePayroll,
     getPayrollHistory,
-    updatePayrollStatus
+    updatePayrollStatus,
+    getUnpaidSalariesSummary
 };

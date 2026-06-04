@@ -428,7 +428,7 @@ const getSubjectsWithStudents = asyncHandler(async (req, res) => {
   ]);
 
   if (subjectsWithStudents.length > 0) {
-    console.log('[DEBUG-SUBJECTS] First subject:', JSON.stringify(subjectsWithStudents[0], null, 2));
+    logger.debug('[DEBUG-SUBJECTS] First subject:', JSON.stringify(subjectsWithStudents[0], null, 2));
   }
 
   res.status(200).json({

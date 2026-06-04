@@ -122,3 +122,29 @@ exports.deleteNotification = asyncHandler(async (req, res, next) => {
         message: 'Notification deleted'
     });
 });
+
+// @desc    Mark all notifications as read for current user
+// @route   PATCH /api/notifications/read-all
+// @access  Private
+exports.markAllAsRead = asyncHandler(async (req, res, next) => {
+    // Handling both individual and global notifications
+    const userId = req.user.id;
+    const orgId = req.org_id;
+
+    // 1. Mark individual notifications as read
+    await Notification.updateMany(
+        { recipient: userId, org_id: orgId, is_read: false },
+        { $set: { is_read: true } }
+    );
+
+    // 2. Mark global notifications as read (add user to read_by)
+    await Notification.updateMany(
+        { recipient: null, org_id: orgId, read_by: { $ne: userId } },
+        { $addToSet: { read_by: userId } }
+    );
+
+    res.status(200).json({
+        success: true,
+        message: 'All notifications marked as read'
+    });
+});

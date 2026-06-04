@@ -6,7 +6,12 @@ const {
     getAllOrganizations,
     getOrganization,
     updateOrganization,
-    deleteOrganization
+    deleteOrganization,
+    createOrganization,
+    blockOrganization,
+    unblockOrganization,
+    getMyOrganization,
+    updateMyOrganization
 } = require('../controllers/organizationController');
 
 const { protect, authorize } = require('../middleware/auth');
@@ -16,10 +21,19 @@ router.get('/global-stats', protect, authorize('system_owner'), getGlobalStats);
 
 // Management Routes
 router.use(protect);
+
+router.get('/my-organization', authorize('super_admin', 'admin'), getMyOrganization);
+router.patch('/my-organization', authorize('super_admin', 'admin'), updateMyOrganization);
+
+// System Owner Routes
 router.use(authorize('system_owner'));
 
 router.route('/')
-    .get(getAllOrganizations);
+    .get(getAllOrganizations)
+    .post(createOrganization);
+
+router.patch('/:id/block', blockOrganization);
+router.patch('/:id/unblock', unblockOrganization);
 
 router.route('/:id')
     .get(getOrganization)

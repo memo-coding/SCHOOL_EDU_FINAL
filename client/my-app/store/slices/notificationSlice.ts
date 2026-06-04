@@ -73,6 +73,21 @@ const notificationSlice = createSlice({
         resetScheduleReminder: (state) => {
             state.hasScheduleReminder = false;
         },
+        setAllCounts: (state, action: PayloadAction<{
+            unreadMessages?: number;
+            unreadNotifications?: number;
+            newExams?: number;
+            newCourses?: number;
+            newMaterials?: number;
+            hasScheduleReminder?: boolean;
+        }>) => {
+            if (action.payload.unreadMessages !== undefined) state.unreadMessages = action.payload.unreadMessages;
+            if (action.payload.unreadNotifications !== undefined) state.unreadNotifications = action.payload.unreadNotifications;
+            if (action.payload.newExams !== undefined) state.newExams = action.payload.newExams;
+            if (action.payload.newCourses !== undefined) state.newCourses = action.payload.newCourses;
+            if (action.payload.newMaterials !== undefined) state.newMaterials = action.payload.newMaterials;
+            if (action.payload.hasScheduleReminder !== undefined) state.hasScheduleReminder = action.payload.hasScheduleReminder;
+        },
         clearAllNotifications: (state) => {
             return initialState;
         },
@@ -97,6 +112,7 @@ export const {
     resetNewMaterials,
     setScheduleReminder,
     resetScheduleReminder,
+    setAllCounts,
     clearAllNotifications,
 } = notificationSlice.actions;
 

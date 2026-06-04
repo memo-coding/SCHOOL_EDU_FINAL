@@ -4,6 +4,7 @@ const ClassSubject = require('../models/ClassSubject');
 const Class = require('../models/Class');
 const Teacher = require('../models/Teacher');
 const Student = require('../models/Student');
+const Fee = require('../models/Fee');
 const { ROLES } = require('../config/constants');
 const { getIO } = require('../socket');
 const logger = require('../utils/logger');
@@ -102,7 +103,7 @@ const getCourses = asyncHandler(async (req, res) => {
         const studentRecord = await Student.findOne({ user_id: _id, org_id: req.org_id });
         if (!studentRecord) {
             // Return empty array if student profile not found
-            console.log('[DEBUG-COURSE] Student profile not found for user:', _id);
+            logger.debug('Student profile not found for user:', _id);
             return res.status(200).json({ success: true, data: [] });
         }
 
@@ -139,6 +140,15 @@ const getCourses = asyncHandler(async (req, res) => {
     let coursesData = courses.map(c => c.toObject());
     if (role === ROLES.STUDENT) {
         const studentRecord = await Student.findOne({ user_id: _id, org_id: req.org_id });
+
+        // Fetch all fees for this student related to courses in the list
+        const courseIds = courses.map(c => c._id);
+        const fees = await Fee.find({
+            student_id: studentRecord?._id,
+            related_course_id: { $in: courseIds },
+            org_id: req.org_id
+        }).lean();
+
         coursesData = coursesData.map(course => {
             if (course.is_free) {
                 course.has_access = true;
@@ -146,6 +156,19 @@ const getCourses = asyncHandler(async (req, res) => {
                 course.has_access = course.paid_students?.some(
                     ps => ps.student_id?.toString() === studentRecord?._id?.toString()
                 ) || false;
+
+                // If no access, check for a pending fee
+                if (!course.has_access) {
+                    const courseFee = fees.find(f => f.related_course_id.toString() === course._id.toString());
+                    if (courseFee) {
+                        course.pending_fee_status = courseFee.status;
+                        course.pending_fee_id = courseFee._id;
+                    }
+                }
+
+                if (!course.has_access) {
+                    course.materials = [];
+                }
             }
             // Remove paid_students list from student view
             delete course.paid_students;
@@ -458,7 +481,7 @@ const updateCourse = asyncHandler(async (req, res) => {
             }
         });
 
-    console.log('[DEBUG-COURSE] Returning updated populated course');
+    logger.debug('Returning updated populated course');
 
     res.status(200).json({
         success: true,
@@ -493,6 +516,90 @@ const deleteCourse = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Mark all courses as viewed for current user
+// @route   POST /api/courses/mark-viewed
+// @access  Private
+const markCoursesViewed = asyncHandler(async (req, res) => {
+    const User = require('../models/User');
+    await User.findByIdAndUpdate(req.user._id, {
+        last_courses_viewed: Date.now()
+    });
+
+    res.status(200).json({
+        success: true,
+        message: 'Courses marked as viewed'
+    });
+});
+
+const checkoutCourse = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    const course = await Course.findOne({ _id: id, org_id: req.org_id });
+    if (!course || !course.is_active) {
+        throw new AppError('Course not found or inactive', 404);
+    }
+
+    if (course.is_free) {
+        throw new AppError('This course is free, no payment needed', 400);
+    }
+
+    const student = await Student.findOne({ user_id: req.user._id, org_id: req.org_id });
+    if (!student) {
+        throw new AppError('Student profile not found', 404);
+    }
+
+    // Check if student already owns it or is in paid_students
+    const hasAccess = course.paid_students.some(
+        ps => ps.student_id?.toString() === student._id.toString()
+    );
+    if (hasAccess) {
+        throw new AppError('You already have access to this course', 400);
+    }
+
+    // Check for existing pending fee
+    const existingFee = await Fee.findOne({
+        student_id: student._id,
+        related_course_id: course._id,
+        status: { $in: ['pending', 'pending_approval', 'partial', 'overdue'] },
+        org_id: req.org_id
+    });
+
+    if (existingFee) {
+        return res.status(200).json({
+            success: true,
+            message: 'A payment is already pending for this course.',
+            data: {
+                feeId: existingFee._id,
+                amount: existingFee.amount
+            }
+        });
+    }
+
+    // Create a Fee instance for this course
+    const fee = await Fee.create({
+        student_id: student._id,
+        academic_year: course.class_subject_id ? (await ClassSubject.findById(course.class_subject_id)).academic_year : '2025/2026',
+        term: 'first', // Default or derived
+        fee_type: 'activities', // Or another appropriate type
+        description: `Course Purchase: ${course.title}`,
+        amount: course.price,
+        due_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Due in 7 days
+        status: 'pending',
+        related_course_id: course._id,
+        created_by: req.user._id,
+        org_id: req.org_id
+    });
+
+    res.status(201).json({
+        success: true,
+        message: 'Fee generated successfully. Please proceed to payment.',
+        data: {
+            feeId: fee._id,
+            amount: fee.amount
+        }
+    });
+});
+
 module.exports = {
     createCourse,
     getCourses,
@@ -501,5 +608,7 @@ module.exports = {
     deleteMaterial,
     recordCoursePayment,
     updateCourse,
-    deleteCourse
+    deleteCourse,
+    markCoursesViewed,
+    checkoutCourse
 };

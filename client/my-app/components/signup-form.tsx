@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { signupSchema, type SignupFormValues } from "@/lib/schemas"
-import { useRouter } from "next/navigation"
+import { useRouter, useParams } from "next/navigation"
 import { useState } from "react"
 import {
   Form,
@@ -23,6 +23,7 @@ export function SignupForm({
   ...props
 }: React.ComponentProps<"div">) {
   const router = useRouter()
+  const { slug } = useParams()
   const [serverError, setServerError] = useState<string | null>(null)
 
   const form = useForm<SignupFormValues>({
@@ -87,7 +88,8 @@ export function SignupForm({
       }
 
       // Successful registration
-      router.push("/login?registered=true")
+      const slugPrefix = slug ? `/${slug}` : ""
+      router.push(`${slugPrefix}/login?registered=true`)
     } catch (error) {
       if (error instanceof Error) {
         setServerError(error.message)
@@ -301,7 +303,7 @@ export function SignupForm({
           </Button>
           <div className="text-center text-sm">
             Already have an account?{" "}
-            <a href="/login" className="underline underline-offset-4">
+            <a href={`${slug ? `/${slug}` : ""}/login`} className="underline underline-offset-4">
               Sign in
             </a>
           </div>

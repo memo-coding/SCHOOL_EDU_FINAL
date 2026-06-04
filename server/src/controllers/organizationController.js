@@ -1,4 +1,4 @@
-const { Organization, User } = require('../models');
+const { Organization, User, SubscriptionPlan, Subscription, Payment } = require('../models');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 
 // @desc    Get global platform stats for system owner
@@ -9,18 +9,35 @@ const getGlobalStats = asyncHandler(async (req, res) => {
         throw new AppError('Not authorized to access global stats', 403);
     }
 
-    const [totalOrgs, totalUsers, recentOrgs] = await Promise.all([
+    const [totalOrgs, activeOrgs, totalUsers, recentOrgs, paidSubs, unpaidSubs, totalRevenue] = await Promise.all([
         Organization.countDocuments(),
+        Organization.countDocuments({ status: 'active' }),
         User.countDocuments(),
-        Organization.find().sort({ createdAt: -1 }).limit(5).select('name slug status createdAt')
+        Organization.find().sort({ createdAt: -1 }).limit(5).select('name slug status createdAt subscription_plan'),
+        Subscription.countDocuments({ payment_method: { $ne: 'free' }, status: 'active' }),
+        Subscription.countDocuments({ $or: [{ payment_method: 'free', status: 'active' }, { status: 'expired' }] }),
+        Payment.aggregate([
+            { $match: { status: 'completed' } },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+        ])
     ]);
+
+    const blockedOrgs = await Organization.countDocuments({ status: 'blocked' });
 
     res.status(200).json({
         success: true,
         data: {
             totalOrgs,
+            activeOrgs,
+            blockedOrgs,
             totalUsers,
-            recentOrgs
+            recentOrgs,
+            subscriptions: {
+                paid: paidSubs,
+                unpaid: unpaidSubs,
+                total: paidSubs + unpaidSubs
+            },
+            revenue: totalRevenue[0]?.total || 0
         }
     });
 });
@@ -121,13 +138,213 @@ const deleteOrganization = asyncHandler(async (req, res) => {
         throw new AppError('Organization not found', 404);
     }
 
-    // Instead of hard delete, we might want to deactivate it
-    organization.status = 'suspended';
+    if (organization.status === 'active') {
+        throw new AppError('Cannot delete an active organization. Please block it first.', 400);
+    }
+
+    const { confirm_name } = req.body;
+    if (!confirm_name || confirm_name !== organization.name) {
+        throw new AppError('Please type the organization name exactly to confirm deletion', 400);
+    }
+
+    await Subscription.updateMany(
+        { organization: organization._id },
+        { status: 'cancelled' }
+    );
+
+    organization.deleted_at = new Date();
+    organization.status = 'cancelled';
     await organization.save();
 
     res.status(200).json({
         success: true,
-        message: 'Organization suspended successfully'
+        message: 'Organization deleted successfully'
+    });
+});
+
+// @desc    Create organization
+// @route   POST /api/organizations
+// @access  Private/SystemOwner
+const createOrganization = asyncHandler(async (req, res) => {
+    const { name, slug, type, settings, subscription_plan, admin_username, admin_email, admin_password, admin_first_name, admin_last_name } = req.body;
+
+    if (!name) throw new AppError('Organization name is required', 400);
+    if (!admin_username || !admin_email || !admin_password) {
+        throw new AppError('Super admin username, email, and password are required', 400);
+    }
+    if (admin_password.length < 6) {
+        throw new AppError('Super admin password must be at least 6 characters', 400);
+    }
+
+    const existingUser = await User.findOne({ $or: [{ email: admin_email }, { username: admin_username }] });
+    if (existingUser) {
+        throw new AppError('A user with this email or username already exists', 400);
+    }
+
+    const orgSlug = slug || name.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^\w-]+/g, '').replace(/--+/g, '-');
+
+    const existingOrg = await Organization.findOne({ slug: orgSlug });
+    if (existingOrg) throw new AppError('An organization with this slug already exists', 400);
+
+    const organization = await Organization.create({
+        name,
+        slug: orgSlug,
+        type: type || 'center',
+        owner_id: req.user._id,
+        subscription_plan: subscription_plan || 'free',
+        subscription_status: 'none',
+        settings: settings || {}
+    });
+
+    const superAdminUser = await User.create({
+        username: admin_username,
+        email: admin_email,
+        password: admin_password,
+        role: 'super_admin',
+        org_id: organization._id,
+        personal_info: {
+            first_name: admin_first_name || 'Super',
+            last_name: admin_last_name || 'Admin',
+            phones: [],
+            addresses: []
+        },
+        is_active: true
+    });
+
+    const freePlan = await SubscriptionPlan.findOne({ name: 'free' });
+    if (freePlan) {
+        const startDate = new Date();
+        const endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + freePlan.duration_days);
+
+        await Subscription.create({
+            organization: organization._id,
+            plan: freePlan._id,
+            plan_name: freePlan.name,
+            price: 0,
+            start_date: startDate,
+            end_date: endDate,
+            status: 'active',
+            payment_method: 'free'
+        });
+
+        organization.subscription_status = 'active';
+        await organization.save();
+    }
+
+    res.status(201).json({
+        success: true,
+        data: {
+            organization,
+            admin: {
+                _id: superAdminUser._id,
+                username: superAdminUser.username,
+                email: superAdminUser.email,
+                role: superAdminUser.role
+            }
+        }
+    });
+});
+
+// @desc    Block organization
+// @route   PATCH /api/organizations/:id/block
+// @access  Private/SystemOwner
+const blockOrganization = asyncHandler(async (req, res) => {
+    const organization = await Organization.findById(req.params.id);
+    if (!organization) throw new AppError('Organization not found', 404);
+
+    organization.status = 'blocked';
+    organization.subscription_status = 'suspended';
+    organization.blocked_at = new Date();
+    organization.blocked_by = req.user._id;
+    await organization.save();
+
+    await Subscription.updateMany(
+        { organization: organization._id, status: 'active' },
+        { status: 'suspended' }
+    );
+
+    res.status(200).json({ success: true, data: organization });
+});
+
+// @desc    Unblock organization
+// @route   PATCH /api/organizations/:id/unblock
+// @access  Private/SystemOwner
+const unblockOrganization = asyncHandler(async (req, res) => {
+    const organization = await Organization.findById(req.params.id);
+    if (!organization) throw new AppError('Organization not found', 404);
+    if (organization.status !== 'blocked') throw new AppError('Organization is not blocked', 400);
+
+    organization.status = 'active';
+    organization.subscription_status = 'active';
+    organization.blocked_at = undefined;
+    organization.blocked_by = undefined;
+    await organization.save();
+
+    await Subscription.updateMany(
+        { organization: organization._id, status: 'suspended' },
+        { status: 'active' }
+    );
+
+    res.status(200).json({ success: true, data: organization });
+});
+
+// @desc    Get current user's organization
+// @route   GET /api/organizations/my-organization
+// @access  Private/Admin
+const getMyOrganization = asyncHandler(async (req, res) => {
+    if (!req.org_id) {
+        throw new AppError('No organization associated with this user', 400);
+    }
+
+    const organization = await Organization.findById(req.org_id);
+
+    if (!organization) {
+        throw new AppError('Organization not found', 404);
+    }
+
+    res.status(200).json({
+        success: true,
+        data: organization
+    });
+});
+
+// @desc    Update current user's organization
+// @route   PATCH /api/organizations/my-organization
+// @access  Private/Admin
+const updateMyOrganization = asyncHandler(async (req, res) => {
+    if (!req.org_id) {
+        throw new AppError('No organization associated with this user', 400);
+    }
+
+    const allowedUpdates = ['name', 'subdomain', 'settings'];
+    const updates = {};
+
+    Object.keys(req.body).forEach(key => {
+        if (allowedUpdates.includes(key)) {
+            updates[key] = req.body[key];
+        }
+    });
+
+    if (updates.subdomain) {
+        // Validate subdomain (lowercase, no spaces)
+        updates.subdomain = updates.subdomain.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^\w-]+/g, '').replace(/--+/g, '-');
+
+        // Check if subdomain exists elsewhere
+        const existingOrg = await Organization.findOne({ subdomain: updates.subdomain, _id: { $ne: req.org_id } });
+        if (existingOrg) {
+            throw new AppError('Subdomain already in use', 400);
+        }
+    }
+
+    const organization = await Organization.findByIdAndUpdate(req.org_id, updates, {
+        new: true,
+        runValidators: true
+    });
+
+    res.status(200).json({
+        success: true,
+        data: organization
     });
 });
 
@@ -137,5 +354,10 @@ module.exports = {
     getAllOrganizations,
     getOrganization,
     updateOrganization,
-    deleteOrganization
+    deleteOrganization,
+    createOrganization,
+    blockOrganization,
+    unblockOrganization,
+    getMyOrganization,
+    updateMyOrganization
 };

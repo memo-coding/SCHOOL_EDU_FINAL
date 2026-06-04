@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { Fee, Student, Class, Shift } = require('../models');
 const logActivity = require('../utils/activityLogger');
+const logger = require('../utils/logger');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { PAGINATION } = require('../config/constants');
 const { sendFeeCreationAlert, sendFeePaymentAlert } = require('../utils/whatsapp');
@@ -183,7 +184,7 @@ const createFee = asyncHandler(async (req, res, next) => {
       populatedFee.amount,
       populatedFee.fee_type,
       dueDateFormatted
-    ).catch(err => console.error('[WHATSAPP-ERROR] Failed to send fee creation alert:', err));
+    ).catch(err => logger.error('[WHATSAPP-ERROR] Failed to send fee creation alert:', err));
   }
 
   res.status(201).json({
@@ -279,7 +280,7 @@ const recordPayment = asyncHandler(async (req, res, next) => {
       studentName,
       amount,
       updatedFee.fee_type
-    ).catch(err => console.error('[WHATSAPP-ERROR] Failed to send fee payment alert:', err));
+    ).catch(err => logger.error('[WHATSAPP-ERROR] Failed to send fee payment alert:', err));
   }
 
   res.status(200).json({
@@ -494,7 +495,39 @@ async function updateStudentFeeStatus(studentId, org_id) {
   await Student.findOneAndUpdate({ _id: studentId, org_id }, { fee_status: newStatus });
 }
 
+const requestManualPaymentApproval = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+  const { sender_phone, notes } = req.body;
 
+  const fee = await Fee.findOne({ _id: id, org_id: req.org_id });
+
+  if (!fee) {
+    return res.status(404).json({
+      success: false,
+      message: 'Fee not found',
+      errors: ['No fee found with this ID']
+    });
+  }
+
+  if (fee.status === 'paid' || fee.status === 'cancelled') {
+    return res.status(400).json({
+      success: false,
+      message: 'Cannot request approval',
+      errors: [`This fee is already ${fee.status}`]
+    });
+  }
+
+  fee.status = 'pending_approval';
+  fee.notes = `${fee.notes ? fee.notes + '\n' : ''}Manual Payment Request: Sender ${sender_phone}. ${notes || ''}`;
+  
+  await fee.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Manual payment request submitted successfully',
+    data: fee
+  });
+});
 
 module.exports = {
   getFees,
@@ -505,5 +538,6 @@ module.exports = {
   getClassFeeReport,
   updateFee,
   deleteFee,
-  updateStudentFeeStatus
+  updateStudentFeeStatus,
+  requestManualPaymentApproval
 };

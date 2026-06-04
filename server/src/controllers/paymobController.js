@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const Fee = require('../models/Fee');
 const { ROLES } = require('../config/constants');
+const logger = require('../utils/logger');
 
 // Paymob API Endpoints
 const PAYMOB_BASE_URL = 'https://egypt.paymob.com/api';
@@ -23,13 +24,15 @@ const INTEGRATION_IDS = {
  * Step 1: Authentication
  */
 const getAuthToken = async () => {
+    if (PAYMOB_API_KEY === 'mock_api_key') return 'mock_auth_token';
+
     try {
         const res = await axios.post(`${PAYMOB_BASE_URL}/auth/tokens`, {
             api_key: PAYMOB_API_KEY
         });
         return res.data.token;
     } catch (error) {
-        console.error('[Paymob] Auth error:', error.response?.data || error.message);
+        logger.error('[Paymob] Auth error:', error.response?.data || error.message);
         throw new AppError('Failed to authenticate with payment gateway', 500);
     }
 };
@@ -38,6 +41,8 @@ const getAuthToken = async () => {
  * Step 2: Order Registration
  */
 const registerOrder = async (token, amountCents, feeId) => {
+    if (PAYMOB_API_KEY === 'mock_api_key') return { id: `mock_order_${Date.now()}` };
+
     try {
         const res = await axios.post(`${PAYMOB_BASE_URL}/ecommerce/orders`, {
             auth_token: token,
@@ -49,7 +54,7 @@ const registerOrder = async (token, amountCents, feeId) => {
         });
         return res.data;
     } catch (error) {
-        console.error('[Paymob] Order registration error:', error.response?.data || error.message);
+        logger.error('[Paymob] Order registration error:', error.response?.data || error.message);
         throw new AppError('Failed to register payment order', 500);
     }
 };
@@ -58,6 +63,8 @@ const registerOrder = async (token, amountCents, feeId) => {
  * Step 3: Payment Key Generation
  */
 const getPaymentKey = async (token, orderId, amountCents, integrationId, userInfo) => {
+    if (PAYMOB_API_KEY === 'mock_api_key') return 'mock_payment_key';
+
     try {
         const res = await axios.post(`${PAYMOB_BASE_URL}/acceptance/payment_keys`, {
             auth_token: token,
@@ -84,7 +91,7 @@ const getPaymentKey = async (token, orderId, amountCents, integrationId, userInf
         });
         return res.data.token;
     } catch (error) {
-        console.error('[Paymob] Payment key error:', error.response?.data || error.message);
+        logger.error('[Paymob] Payment key error:', error.response?.data || error.message);
         throw new AppError('Failed to generate payment key', 500);
     }
 };
@@ -148,7 +155,7 @@ const createPaymentIntent = asyncHandler(async (req, res) => {
     await fee.save();
 
     let paymentUrl = '';
-    if (method === 'card') {
+    if (method === 'paymob_card') {
         paymentUrl = `https://egypt.paymob.com/api/acceptance/iframes/${PAYMOB_IFRAME_ID}?payment_token=${paymentKey}`;
     } else {
         // Redirection for wallet (Vodafone Cash) and fawry reference
@@ -207,7 +214,7 @@ const handleWebhook = asyncHandler(async (req, res) => {
 
                 if (updatedFee) {
                     await updatedFee.save(); // Triggers status recalculation if needed
-                    console.log(`[Paymob Webhook] Payment recorded for Fee ${fee._id}, Transaction ${transactionId}`);
+                    logger.info(`[Paymob Webhook] Payment recorded for Fee ${fee._id}, Transaction ${transactionId}`);
                 }
             }
         }

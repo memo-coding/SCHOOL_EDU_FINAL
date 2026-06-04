@@ -1,7 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from "react"
-import { Language, translations } from "@/lib/translations"
+import { Language, translations, TranslationKey } from "@/lib/translations"
 
 interface LanguageContextType {
     language: Language
@@ -36,7 +36,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     }, [language])
 
     const t = useCallback((key: string): string => {
-        return (translations[language] as any)[key] || key
+        return translations[language][key as TranslationKey] || key
     }, [language])
 
     const dir: "ltr" | "rtl" = useMemo(() => language === "ar" ? "rtl" : "ltr", [language])

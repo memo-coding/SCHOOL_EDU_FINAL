@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { User, Permission } = require('../models');
 const logger = require('../utils/logger');
+const { ROLES } = require('../config/constants');
 
 // In-memory user cache to avoid DB lookup on every request
 const userCache = new Map();
@@ -59,7 +60,23 @@ const protect = async (req, res, next) => {
     }
 
     req.user = user;
-    req.org_id = user.org_id; // Attach org_id for easier access in controllers
+
+    // Check if subdomain matches user's organization
+    // req.org_id might be set by identifyOrganization middleware
+    if (req.org_id && user.role !== ROLES.SYSTEM_OWNER && user.org_id) {
+      if (user.org_id.toString() !== req.org_id.toString()) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to access this organization',
+          errors: ['Organization mismatch']
+        });
+      }
+    }
+
+    // Attach org_id from user if not already set by subdomain (for local/direct access)
+    if (!req.org_id) {
+      req.org_id = user.org_id;
+    }
 
     next();
   } catch (error) {
@@ -85,9 +102,26 @@ const authorize = (...roles) => {
   };
 };
 
+// Simple permission cache with 5min TTL
+const permissionCache = new Map();
+const PERMISSION_CACHE_TTL = 5 * 60 * 1000;
+
 const checkPermission = (resource, action) => {
   return async (req, res, next) => {
     try {
+      const cacheKey = `${req.user.role}:${resource}:${action}`;
+      const cached = permissionCache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < PERMISSION_CACHE_TTL) {
+        if (!cached.granted) {
+          return res.status(403).json({
+            success: false,
+            message: `Not authorized to ${action} ${resource}`,
+            errors: [`Permission denied for ${action} on ${resource}`]
+          });
+        }
+        return next();
+      }
+
       const permission = await Permission.findOne({ role: req.user.role });
 
       if (!permission) {
@@ -98,9 +132,10 @@ const checkPermission = (resource, action) => {
         });
       }
 
-      const resourcePermissions = permission.permissions[resource];
+      const granted = !!(permission.permissions[resource] && permission.permissions[resource][action]);
+      permissionCache.set(cacheKey, { granted, timestamp: Date.now() });
 
-      if (!resourcePermissions || !resourcePermissions[action]) {
+      if (!granted) {
         return res.status(403).json({
           success: false,
           message: `Not authorized to ${action} ${resource}`,

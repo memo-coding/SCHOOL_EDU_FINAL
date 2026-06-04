@@ -70,7 +70,7 @@ export function StaffStats() {
                         <span>{t("staffGrowth") || "+2 this month"}</span>
                     </div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-blue-400 dark:from-blue-600 dark:to-blue-500" />
             </Card>
 
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/20 dark:to-background">
@@ -91,15 +91,15 @@ export function StaffStats() {
                             {stats.activeStaff > 0 && (
                                 <>
                                     <div
-                                        className="bg-emerald-500 h-full transition-all duration-500"
+                                        className="bg-emerald-500 dark:bg-emerald-600 h-full transition-all duration-500"
                                         style={{ width: `${(stats.todayAttendance.present / stats.activeStaff) * 100}%` }}
                                     />
                                     <div
-                                        className="bg-amber-500 h-full transition-all duration-500 border-x border-white/20"
+                                        className="bg-amber-500 dark:bg-amber-600 h-full transition-all duration-500 border-x border-white/20"
                                         style={{ width: `${(stats.todayAttendance.late / stats.activeStaff) * 100}%` }}
                                     />
                                     <div
-                                        className="bg-rose-500 h-full transition-all duration-500"
+                                        className="bg-rose-500 dark:bg-rose-600 h-full transition-all duration-500"
                                         style={{ width: `${(stats.todayAttendance.absent / stats.activeStaff) * 100}%` }}
                                     />
                                 </>
@@ -110,7 +110,7 @@ export function StaffStats() {
                         </p>
                     </div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-amber-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-amber-500 to-amber-400 dark:from-amber-600 dark:to-amber-500" />
             </Card>
 
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/20 dark:to-background">
@@ -126,7 +126,7 @@ export function StaffStats() {
                         {t("estimatedPayroll") || "Current month estimate"}
                     </p>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500 to-emerald-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500 to-emerald-400 dark:from-emerald-600 dark:to-emerald-500" />
             </Card>
 
             <Card className="relative overflow-hidden group hover:shadow-lg transition-all duration-300 border-none bg-gradient-to-br from-violet-50 to-white dark:from-violet-950/20 dark:to-background">
@@ -153,7 +153,7 @@ export function StaffStats() {
                         </div>
                     </div>
                 </CardContent>
-                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-violet-500 to-violet-400" />
+                <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-violet-500 to-violet-400 dark:from-violet-600 dark:to-violet-500" />
             </Card>
 
             {stats.charts && (

@@ -50,7 +50,7 @@ const feeSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['paid', 'pending', 'overdue', 'partial', 'cancelled'],
+    enum: ['paid', 'pending', 'overdue', 'partial', 'cancelled', 'pending_approval'],
     default: 'pending'
   },
   payment_method: {
@@ -73,6 +73,10 @@ const feeSchema = new mongoose.Schema({
   related_product_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Product'
+  },
+  related_course_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Course'
   },
   created_by: {
     type: mongoose.Schema.Types.ObjectId,
@@ -129,36 +133,40 @@ feeSchema.methods.updateStatus = async function () {
     this.status = 'pending';
   }
 
-  // If status changed to paid and belongs to a product, grant access
-  if (previousStatus !== 'paid' && this.status === 'paid' && this.related_product_id) {
-    const Student = mongoose.model('Student');
-    await Student.findByIdAndUpdate(
-      this.student_id,
-      { $addToSet: { purchased_products: this.related_product_id } }
-    );
+  // If status changed to paid and belongs to a product or course, grant access
+  if (previousStatus !== 'paid' && this.status === 'paid') {
+    if (this.related_product_id) {
+      const Student = mongoose.model('Student');
+      await Student.findByIdAndUpdate(
+        this.student_id,
+        { $addToSet: { purchased_products: this.related_product_id } }
+      );
+    }
+    if (this.related_course_id) {
+      const Course = mongoose.model('Course');
+      await Course.findByIdAndUpdate(
+        this.related_course_id,
+        {
+          $addToSet: {
+            paid_students: {
+              student_id: this.student_id,
+              paid_at: new Date(),
+              payment_method: this.payment_method || 'online'
+            }
+          }
+        }
+      );
+    }
   }
 };
 
 feeSchema.methods.addPayment = async function (paymentData) {
-  const previousStatus = this.status;
-
   this.payments.push(paymentData);
   this.paid_amount = this.payments.reduce((sum, p) => sum + p.amount, 0);
   if (this.paid_amount >= this.amount) {
     this.payment_date = new Date();
     this.payment_method = paymentData.payment_method;
     this.transaction_id = paymentData.transaction_id;
-  }
-
-  // Status will be updated automatically by the pre('save') hook when save() is called.
-  // Handle product access granting here since it requires an async DB call.
-  // Check if the fee will become 'paid' after this payment
-  if (previousStatus !== 'paid' && this.paid_amount >= this.amount && this.related_product_id) {
-    const Student = mongoose.model('Student');
-    await Student.findByIdAndUpdate(
-      this.student_id,
-      { $addToSet: { purchased_products: this.related_product_id } }
-    );
   }
 };
 

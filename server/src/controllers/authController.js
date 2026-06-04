@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const { User, Student, Teacher, Organization } = require('../models');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const sendEmail = require('../utils/sendEmail');
+const logger = require('../utils/logger');
 const { ROLES, JWT_EXPIRE } = require('../config/constants');
 
 const generateToken = (id) => {
@@ -12,8 +13,18 @@ const generateToken = (id) => {
   });
 };
 
+const ALLOWED_REGISTRATION_ROLES = [ROLES.STUDENT, ROLES.TEACHER];
+
 const register = asyncHandler(async (req, res) => {
   const { username, email, password, personal_info, role, org_name, org_id, whatsapp_notification_phone } = req.body;
+
+  if (role && !ALLOWED_REGISTRATION_ROLES.includes(role)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid role',
+      errors: ['You cannot register with this role']
+    });
+  }
 
   const existingUser = await User.findOne({
     $or: [{ email }, { username }]
@@ -29,11 +40,10 @@ const register = asyncHandler(async (req, res) => {
 
   let finalOrgId = org_id;
 
-  // Handle Organization Creation for Teacher/Center (Admin)
-  if ((role === ROLES.TEACHER || role === ROLES.ADMIN) && org_name) {
+  // Handle Organization Creation for Teacher
+  if (role === ROLES.TEACHER && org_name) {
     const slug = org_name.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^\w-]+/g, '').replace(/--+/g, '-');
 
-    // Check if slug exists
     const existingOrg = await Organization.findOne({ slug });
     if (existingOrg) {
       return res.status(400).json({
@@ -46,8 +56,8 @@ const register = asyncHandler(async (req, res) => {
     const org = await Organization.create({
       name: org_name,
       slug,
-      type: role === ROLES.TEACHER ? 'teacher' : 'center',
-      owner_id: new mongoose.Types.ObjectId() // Temporary ID, will update after user creation
+      type: 'teacher',
+      owner_id: new mongoose.Types.ObjectId()
     });
     finalOrgId = org._id;
   }
@@ -71,7 +81,7 @@ const register = asyncHandler(async (req, res) => {
   });
 
   // Update org owner if we created an organization
-  if ((role === ROLES.TEACHER || role === ROLES.ADMIN) && org_name) {
+  if (role === ROLES.TEACHER && org_name) {
     await Organization.findByIdAndUpdate(finalOrgId, { owner_id: user._id });
   }
 
@@ -81,13 +91,14 @@ const register = asyncHandler(async (req, res) => {
       user_id: user._id,
       org_id: finalOrgId,
       student_code: await Student.generateStudentCode(),
-      whatsapp_notification_phone
+      ...(whatsapp_notification_phone && { whatsapp_notification_phone })
     });
   } else if (user.role === ROLES.TEACHER) {
+    const teacherCode = await generateUniqueTeacherCode();
     await Teacher.create({
       user_id: user._id,
       org_id: finalOrgId,
-      teacher_code: `TCH-${Math.floor(1000 + Math.random() * 9000)}` // Simple interim logic
+      teacher_code: teacherCode
     });
   }
 
@@ -102,6 +113,16 @@ const register = asyncHandler(async (req, res) => {
     }
   });
 });
+
+async function generateUniqueTeacherCode() {
+  const prefix = `TCH${new Date().getFullYear().toString().slice(-2)}`;
+  const existing = await Teacher.find({ teacher_code: new RegExp(`^${prefix}`) })
+    .sort({ teacher_code: -1 })
+    .limit(1)
+    .lean();
+  const nextSeq = existing.length > 0 ? parseInt(existing[0].teacher_code.slice(-5)) + 1 : 1;
+  return `${prefix}${String(nextSeq).padStart(5, '0')}`;
+}
 
 const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
@@ -134,7 +155,10 @@ const login = asyncHandler(async (req, res) => {
     });
   }
 
-  await User.findByIdAndUpdate(user._id, { last_login: new Date() });
+  user.last_login = new Date();
+  await user.save({ validateBeforeSave: false });
+
+  const populatedUser = await User.findById(user._id).populate('org_id');
 
   const token = generateToken(user._id);
 
@@ -142,7 +166,7 @@ const login = asyncHandler(async (req, res) => {
     success: true,
     message: 'Login successful',
     data: {
-      user: user.toJSON(),
+      user: populatedUser.toJSON(),
       token
     }
   });
@@ -285,7 +309,7 @@ const forgotPassword = asyncHandler(async (req, res, next) => {
       data: 'Email sent'
     });
   } catch (err) {
-    console.error('Email send error:', err);
+    logger.error('Email send error:', err);
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
     await user.save({ validateBeforeSave: false });

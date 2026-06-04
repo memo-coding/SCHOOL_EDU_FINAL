@@ -108,6 +108,47 @@ module.exports = {
     }
   },
 
+  PAYMENT_SCHEDULE: {
+    MONTHLY: 'monthly',
+    PER_SESSION: 'per_session'
+  },
+
+  SUBJECT_CATEGORIES: {
+    CORE: 'core',
+    ELECTIVE: 'elective',
+    EXTRACURRICULAR: 'extracurricular'
+  },
+
+  TERMS: {
+    FIRST: 'first',
+    SECOND: 'second',
+    THIRD: 'third'
+  },
+
+  SESSIONS: {
+    MORNING: 'morning',
+    AFTERNOON: 'afternoon'
+  },
+
+  PERIODS: {
+    FULL_DAY: 'full_day',
+    FIRST: 'first_period',
+    SECOND: 'second_period',
+    THIRD: 'third_period',
+    FOURTH: 'fourth_period',
+    FIFTH: 'fifth_period'
+  },
+
+  DAYS: {
+    MONDAY: 'Monday',
+    TUESDAY: 'Tuesday',
+    WEDNESDAY: 'Wednesday',
+    THURSDAY: 'Thursday',
+    FRIDAY: 'Friday',
+    SATURDAY: 'Saturday',
+    SUNDAY: 'Sunday'
+  },
+
   JWT_EXPIRE: '7d',
 
   PAGINATION: {
