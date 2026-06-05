@@ -27,6 +27,7 @@ const jobTitleRoutes = require('./jobTitleRoutes');
 const studentExpenseRoutes = require('./studentExpenseRoutes');
 const subscriptionRoutes = require('./subscriptionRoutes');
 const paymentRoutes = require('./paymentRoutes');
+const messageRoutes = require('./messageRoutes');
 
 
 const { standaloneRouter: videoCommentStandaloneRouter } = require('./videoCommentRoutes');
@@ -66,6 +67,7 @@ router.use('/organizations', require('./organizationRoutes'));
 router.use('/student-expenses', studentExpenseRoutes);
 router.use('/subscriptions', subscriptionRoutes);
 router.use('/payments', paymentRoutes);
+router.use('/messages', messageRoutes);
 
 router.get('/health', (req, res) => {
   res.status(200).json({

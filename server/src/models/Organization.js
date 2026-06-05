@@ -38,8 +38,8 @@ const organizationSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['active', 'suspended', 'blocked', 'cancelled'],
-        default: 'active'
+        enum: ['pending', 'active', 'suspended', 'blocked', 'cancelled'],
+        default: 'pending'
     },
     subscription_status: {
         type: String,

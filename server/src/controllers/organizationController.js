@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const { Organization, User, SubscriptionPlan, Subscription, Payment } = require('../models');
+const Notification = require('../models/Notification');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 
 // @desc    Get global platform stats for system owner
@@ -9,9 +11,10 @@ const getGlobalStats = asyncHandler(async (req, res) => {
         throw new AppError('Not authorized to access global stats', 403);
     }
 
-    const [totalOrgs, activeOrgs, totalUsers, recentOrgs, paidSubs, unpaidSubs, totalRevenue] = await Promise.all([
+    const [totalOrgs, activeOrgs, pendingOrgs, totalUsers, recentOrgs, paidSubs, unpaidSubs, totalRevenue] = await Promise.all([
         Organization.countDocuments(),
         Organization.countDocuments({ status: 'active' }),
+        Organization.countDocuments({ status: 'pending' }),
         User.countDocuments(),
         Organization.find().sort({ createdAt: -1 }).limit(5).select('name slug status createdAt subscription_plan'),
         Subscription.countDocuments({ payment_method: { $ne: 'free' }, status: 'active' }),
@@ -29,6 +32,7 @@ const getGlobalStats = asyncHandler(async (req, res) => {
         data: {
             totalOrgs,
             activeOrgs,
+            pendingOrgs,
             blockedOrgs,
             totalUsers,
             recentOrgs,
@@ -246,6 +250,135 @@ const createOrganization = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Register a new organization (self-serve)
+// @route   POST /api/organizations/register
+// @access  Public
+const registerOrganization = asyncHandler(async (req, res) => {
+    const { name, slug, type, admin_username, admin_email, admin_password, admin_first_name, admin_last_name } = req.body;
+
+    if (!name) throw new AppError('Organization name is required', 400);
+    if (!admin_username || !admin_email || !admin_password) {
+        throw new AppError('Admin username, email, and password are required', 400);
+    }
+    if (admin_password.length < 6) {
+        throw new AppError('Admin password must be at least 6 characters', 400);
+    }
+
+    const existingUser = await User.findOne({ $or: [{ email: admin_email }, { username: admin_username }] });
+    if (existingUser) {
+        throw new AppError('A user with this email or username already exists', 400);
+    }
+
+    const orgSlug = slug || name.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^\w-]+/g, '').replace(/--+/g, '-');
+    const existingOrg = await Organization.findOne({ slug: orgSlug });
+    if (existingOrg) throw new AppError('An organization with this slug already exists', 400);
+
+    let systemOwner = await User.findOne({ role: 'system_owner' });
+    let dummyOwnerId = systemOwner ? systemOwner._id : new mongoose.Types.ObjectId();
+
+    const organization = await Organization.create({
+        name,
+        slug: orgSlug,
+        type: type || 'center',
+        owner_id: dummyOwnerId, // Temporarily assigned to system owner
+        subscription_plan: 'free',
+        subscription_status: 'none',
+        status: 'pending',
+        settings: {}
+    });
+
+    const superAdminUser = await User.create({
+        username: admin_username,
+        email: admin_email,
+        password: admin_password,
+        role: 'super_admin',
+        org_id: organization._id,
+        personal_info: {
+            first_name: admin_first_name || 'Admin',
+            last_name: admin_last_name || 'Admin',
+            phones: [],
+            addresses: []
+        },
+        is_active: true
+    });
+
+    res.status(201).json({
+        success: true,
+        message: 'Organization registered successfully. Please wait for approval.',
+        data: {
+            organization,
+            admin: {
+                _id: superAdminUser._id,
+                username: superAdminUser.username,
+                email: superAdminUser.email
+            }
+        }
+    });
+});
+
+// @desc    Approve organization and start 30-day free trial
+// @route   PATCH /api/organizations/:id/approve
+// @access  Private/SystemOwner
+const approveOrganization = asyncHandler(async (req, res) => {
+    const organization = await Organization.findById(req.params.id);
+    if (!organization) throw new AppError('Organization not found', 404);
+    if (organization.status !== 'pending') throw new AppError('Organization is not pending', 400);
+
+    organization.status = 'active';
+    organization.subscription_status = 'active';
+    
+    // Check if free plan exists
+    let freePlan = await SubscriptionPlan.findOne({ name: 'free' });
+    if (!freePlan) {
+        freePlan = await SubscriptionPlan.create({
+            name: 'free',
+            label: 'Free Trial',
+            price: 0,
+            duration_days: 30,
+            features: { max_users: 100, max_courses: 5, max_storage_gb: 5, has_api_access: false, custom_branding: false }
+        });
+    }
+
+    const startDate = new Date();
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 30); // 30 days free trial
+
+    await Subscription.create({
+        organization: organization._id,
+        plan: freePlan._id,
+        plan_name: 'Free Trial',
+        price: 0,
+        start_date: startDate,
+        end_date: endDate,
+        status: 'active',
+        payment_method: 'free',
+        reference_number: `TRIAL-${organization._id.toString().slice(-6).toUpperCase()}`
+    });
+
+    await organization.save();
+
+    // Send notification to the org's super_admin
+    try {
+        const orgAdmin = await User.findOne({ org_id: organization._id, role: 'super_admin' });
+        if (orgAdmin) {
+            await Notification.create({
+                recipient: orgAdmin._id,
+                sender: req.user._id,
+                org_id: organization._id,
+                titleEn: '🎉 Account Approved!',
+                titleAr: '🎉 تمت الموافقة على حسابك!',
+                messageEn: `Your organization "${organization.name}" has been approved. Enjoy your 30-day free trial — no payment required!`,
+                messageAr: `تمت الموافقة على منظمتك "${organization.name}". استمتع بالتجربة المجانية لمدة 30 يومًا — بدون رسوم!`,
+                type: 'success'
+            });
+        }
+    } catch (notifErr) {
+        console.error('Failed to send approval notification:', notifErr.message);
+    }
+
+    res.status(200).json({ success: true, message: 'Organization approved and 30-day trial activated.', data: organization });
+});
+
 // @desc    Block organization
 // @route   PATCH /api/organizations/:id/block
 // @access  Private/SystemOwner
@@ -359,5 +492,7 @@ module.exports = {
     blockOrganization,
     unblockOrganization,
     getMyOrganization,
-    updateMyOrganization
+    updateMyOrganization,
+    registerOrganization,
+    approveOrganization
 };

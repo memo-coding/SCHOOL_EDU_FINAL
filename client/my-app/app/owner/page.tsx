@@ -21,7 +21,8 @@ import {
     Users, School, CreditCard, Plus, Building2, ShieldCheck,
     Trash2, RotateCcw, DollarSign, CheckCircle2, XCircle,
     AlertTriangle, Search, RefreshCw, Wallet, Ban, Eye,
-    MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone, Download
+    MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone, Download,
+    MessageSquare, Send, ChevronLeft
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid } from "recharts"
@@ -38,16 +39,16 @@ const CHART_DATA = [
   { name: "Jun", revenue: 3100 },
 ]
 
-function BroadcastDialog({ open, onOpenChange }) {
-    const [form, setForm] = useState({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info" });
+function BroadcastDialog({ open, onOpenChange, organizations = [] }) {
+    const [form, setForm] = useState({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info", org_id: "all" });
     const [sending, setSending] = useState(false);
 
     const handleSend = async () => {
         setSending(true);
         try {
-            await api.post("/notifications/system", { ...form, org_id: "all" });
+            await api.post("/notifications/system", form);
             onOpenChange(false);
-            setForm({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info" });
+            setForm({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info", org_id: "all" });
         } catch (err) {
             console.error(err);
         } finally {
@@ -60,9 +61,21 @@ function BroadcastDialog({ open, onOpenChange }) {
             <DialogContent className="sm:rounded-3xl border-0 shadow-2xl">
                 <form onSubmit={(e) => { e.preventDefault(); handleSend(); }}>
                     <DialogHeader>
-                        <DialogTitle className="text-xl">Send Global Announcement</DialogTitle>
+                        <DialogTitle className="text-xl">Send Announcement</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
+                        <div>
+                            <label className="text-xs font-semibold text-muted-foreground mb-1 block">Target</label>
+                            <Select value={form.org_id} onValueChange={v => setForm({...form, org_id: v})}>
+                                <SelectTrigger className="rounded-xl"><SelectValue/></SelectTrigger>
+                                <SelectContent className="rounded-xl max-h-[200px]">
+                                    <SelectItem value="all" className="rounded-lg font-bold">All Organizations</SelectItem>
+                                    {organizations.map(org => (
+                                        <SelectItem key={org._id} value={org._id} className="rounded-lg">{org.name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
                         <div>
                             <label className="text-xs font-semibold text-muted-foreground mb-1 block">Title</label>
                             <div className="grid grid-cols-2 gap-2">
@@ -570,6 +583,15 @@ export default function OwnerDashboardPage() {
     const [payStatusFilter, setPayStatusFilter] = useState("all")
     const [payMethodFilter, setPayMethodFilter] = useState("all")
     const [orgStatusFilter, setOrgStatusFilter] = useState("all")
+    // Messaging state
+    const [conversations, setConversations] = useState([])
+    const [contacts, setContacts] = useState([])
+    const [selectedContact, setSelectedContact] = useState<any>(null)
+    const [chatMessages, setChatMessages] = useState([])
+    const [chatInput, setChatInput] = useState("")
+    const [chatLoading, setChatLoading] = useState(false)
+    const [sendingMsg, setSendingMsg] = useState(false)
+    const [contactSearch, setContactSearch] = useState("")
     
     // Pagination states
     const [orgPage, setOrgPage] = useState(1)
@@ -631,6 +653,54 @@ export default function OwnerDashboardPage() {
         } catch (err) { console.error(err) }
     }, [])
 
+    const fetchContactsAndConversations = useCallback(async () => {
+        try {
+            const [contactsRes, convsRes] = await Promise.all([
+                api.get("/messages/contacts"),
+                api.get("/messages/conversations")
+            ])
+            if (contactsRes.data.success) setContacts(contactsRes.data.data)
+            if (convsRes.data.success) setConversations(convsRes.data.data)
+        } catch (err) { console.error(err) }
+    }, [])
+
+    const openChat = useCallback(async (contact: any) => {
+        setSelectedContact(contact)
+        setChatLoading(true)
+        try {
+            const res = await api.get(`/messages/conversation/${contact._id}`)
+            if (res.data.success) setChatMessages(res.data.data)
+        } catch (err) { console.error(err) }
+        finally { setChatLoading(false) }
+    }, [])
+
+    const handleSendMessage = async () => {
+        if (!chatInput.trim() || !selectedContact || sendingMsg) return
+        const content = chatInput.trim()
+        setChatInput("")
+        setSendingMsg(true)
+        try {
+            const res = await api.post("/messages", {
+                recipient: selectedContact._id,
+                content,
+                org_id: selectedContact.org_id?._id || selectedContact.org_id
+            })
+            if (res.data.success) {
+                setChatMessages(prev => [...prev, res.data.data])
+                setConversations(prev => {
+                    const exists = prev.find((c: any) => c.partner?._id === selectedContact._id)
+                    if (exists) {
+                        return prev.map((c: any) => c.partner?._id === selectedContact._id
+                            ? { ...c, lastMessage: res.data.data }
+                            : c)
+                    }
+                    return [{ partner: selectedContact, lastMessage: res.data.data, unreadCount: 0 }, ...prev]
+                })
+            }
+        } catch (err) { console.error(err) }
+        finally { setSendingMsg(false) }
+    }
+
     useEffect(() => {
         if (!initialized) return
         if (!token || user?.role !== "system_owner") {
@@ -640,6 +710,12 @@ export default function OwnerDashboardPage() {
         fetchData()
         fetchPlans()
     }, [initialized, token, user, router, fetchData, fetchPlans])
+
+    useEffect(() => {
+        if (activeTab === "messages") {
+            fetchContactsAndConversations()
+        }
+    }, [activeTab, fetchContactsAndConversations])
 
     const handleBlock = async (orgId) => {
         setActionLoading(orgId)
@@ -661,6 +737,20 @@ export default function OwnerDashboardPage() {
             const res = await api.patch(`/organizations/${orgId}/unblock`)
             if (res.data.success) {
                 setOrganizations(prev => prev.map(o => o._id === orgId ? { ...o, status: "active", subscription_status: "active" } : o))
+            }
+        } catch (err) {
+            console.error(err)
+        } finally {
+            setActionLoading(null)
+        }
+    }
+
+    const handleApprove = async (orgId) => {
+        setActionLoading(orgId)
+        try {
+            const res = await api.patch(`/organizations/${orgId}/approve`)
+            if (res.data.success) {
+                setOrganizations(prev => prev.map(o => o._id === orgId ? { ...res.data.data } : o))
             }
         } catch (err) {
             console.error(err)
@@ -802,6 +892,8 @@ export default function OwnerDashboardPage() {
             suspended: { color: '#fbbf24', backgroundColor: 'rgba(251, 191, 36, 0.1)', borderColor: 'rgba(251, 191, 36, 0.3)' },
             cancelled: { color: '#9ca3af', backgroundColor: 'rgba(156, 163, 175, 0.1)', borderColor: 'rgba(156, 163, 175, 0.3)' },
             expired: { color: '#fb923c', backgroundColor: 'rgba(251, 146, 60, 0.1)', borderColor: 'rgba(251, 146, 60, 0.3)' },
+            pending: { color: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', borderColor: 'rgba(167, 139, 250, 0.3)' },
+            none: { color: '#6b7280', backgroundColor: 'rgba(107, 114, 128, 0.1)', borderColor: 'rgba(107, 114, 128, 0.3)' },
         }
         
         const normalizedStatus = status.toLowerCase();
@@ -819,12 +911,15 @@ export default function OwnerDashboardPage() {
 
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-background"><LoadingSpinner /></div>
 
+    const pendingCount = organizations.filter(o => o.status === 'pending').length
+
     const TABS = [
         { id: "overview", label: "Overview", icon: LayoutDashboard },
-        { id: "organizations", label: "Organizations", icon: Building2 },
+        { id: "organizations", label: "Organizations", icon: Building2, badge: pendingCount > 0 ? pendingCount : null },
         { id: "subscriptions", label: "Subscriptions", icon: CreditCard },
         { id: "payments", label: "Payments", icon: DollarSign },
         { id: "plans", label: "Plans & Pricing", icon: Wallet },
+        { id: "messages", label: "Messages", icon: MessageSquare },
     ]
 
     return (
@@ -875,7 +970,12 @@ export default function OwnerDashboardPage() {
                                         )}
                                     >
                                         <tab.icon className="h-5 w-5" />
-                                        {tab.label}
+                                        <span className="flex-1 text-left">{tab.label}</span>
+                                        {(tab as any).badge && (
+                                            <span className="ml-auto inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white text-xs font-black">
+                                                {(tab as any).badge}
+                                            </span>
+                                        )}
                                     </button>
                                 ))}
                             </nav>
@@ -904,7 +1004,7 @@ export default function OwnerDashboardPage() {
                             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                                     <StatCard title="Total Organizations" value={stats?.totalOrgs || 0} sub={`${stats?.activeOrgs || 0} active`} icon={Building2} trend="+12%" trendUp colorClass="text-blue-500" />
-                                    <StatCard title="Total Users" value={stats?.totalUsers || 0} sub="Across the platform" icon={Users} trend="+5%" trendUp colorClass="text-purple-500" />
+                                    <StatCard title="Pending Approvals" value={organizations.filter(o => o.status === 'pending').length} sub="Awaiting review" icon={AlertTriangle} colorClass="text-violet-500" />
                                     <StatCard title="Paid Subscriptions" value={stats?.subscriptions?.paid || 0} sub={`Out of ${stats?.subscriptions?.total || 0}`} icon={CheckCircle2} trend="Optimal" trendUp colorClass="text-emerald-500" />
                                     <StatCard title="Total Revenue" value={`$${stats?.revenue || 0}`} sub={`${stats?.subscriptions?.unpaid || 0} unpaid`} icon={Wallet} colorClass="text-amber-500" />
                                 </div>
@@ -1005,6 +1105,7 @@ export default function OwnerDashboardPage() {
                                             <SelectTrigger className="w-[130px] rounded-xl bg-background border-transparent shadow-inner h-9 text-sm"><SelectValue placeholder="Status" /></SelectTrigger>
                                             <SelectContent className="rounded-xl">
                                                 <SelectItem value="all" className="rounded-lg">All Statuses</SelectItem>
+                                                <SelectItem value="pending" className="rounded-lg">Pending</SelectItem>
                                                 <SelectItem value="active" className="rounded-lg">Active</SelectItem>
                                                 <SelectItem value="blocked" className="rounded-lg">Blocked</SelectItem>
                                             </SelectContent>
@@ -1077,6 +1178,11 @@ export default function OwnerDashboardPage() {
                                                                         <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => handleUnblock(org._id)} disabled={actionLoading === org._id}>
                                                                             <ShieldCheck className="h-4 w-4 mr-2" style={{ color: '#34d399' }} />
                                                                             <span style={{ color: '#34d399' }}>Unblock</span>
+                                                                        </DropdownMenuItem>
+                                                                    ) : org.status === "pending" ? (
+                                                                        <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => handleApprove(org._id)} disabled={actionLoading === org._id}>
+                                                                            <CheckCircle2 className="h-4 w-4 mr-2" style={{ color: '#34d399' }} />
+                                                                            <span style={{ color: '#34d399' }}>Approve</span>
                                                                         </DropdownMenuItem>
                                                                     ) : org.status === "active" ? (
                                                                         <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => handleBlock(org._id)} disabled={actionLoading === org._id}>
@@ -1451,6 +1557,234 @@ export default function OwnerDashboardPage() {
                                 )}
                             </div>
                         )}
+
+                        {activeTab === "messages" && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
+                                    <div className="flex h-[680px]">
+                                        {/* Contacts Sidebar */}
+                                        <div className="w-72 shrink-0 border-r border-border/40 flex flex-col">
+                                            <div className="p-4 border-b border-border/40">
+                                                <h3 className="font-bold text-base mb-3 flex items-center gap-2">
+                                                    <MessageSquare className="h-4 w-4 text-primary" />
+                                                    Organization Contacts
+                                                </h3>
+                                                <div className="relative">
+                                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                                                    <Input
+                                                        placeholder="Search contacts..."
+                                                        className="pl-8 h-8 rounded-xl text-xs bg-background border-transparent shadow-inner"
+                                                        value={contactSearch}
+                                                        onChange={e => setContactSearch(e.target.value)}
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="flex-1 overflow-y-auto">
+                                                {/* Existing conversations first */}
+                                                {conversations.length > 0 && (
+                                                    <div>
+                                                        <p className="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Recent</p>
+                                                        {conversations
+                                                            .filter((c: any) => {
+                                                                const name = `${c.partner?.personal_info?.first_name || ''} ${c.partner?.personal_info?.last_name || ''} ${c.partner?.username || ''}`.toLowerCase()
+                                                                return name.includes(contactSearch.toLowerCase())
+                                                            })
+                                                            .map((conv: any) => {
+                                                                const p = conv.partner
+                                                                const fullName = `${p?.personal_info?.first_name || ''} ${p?.personal_info?.last_name || ''}`.trim() || p?.username
+                                                                const isSelected = selectedContact?._id === p?._id
+                                                                return (
+                                                                    <button
+                                                                        key={p?._id}
+                                                                        onClick={() => openChat(p)}
+                                                                        className={cn(
+                                                                            "w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left",
+                                                                            isSelected && "bg-primary/10 border-r-2 border-primary"
+                                                                        )}
+                                                                    >
+                                                                        <div className="relative shrink-0">
+                                                                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary/20 to-blue-500/20 flex items-center justify-center font-bold text-primary text-sm">
+                                                                                {(fullName?.[0] || '?').toUpperCase()}
+                                                                            </div>
+                                                                            {conv.unreadCount > 0 && (
+                                                                                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-black flex items-center justify-center">
+                                                                                    {conv.unreadCount}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                        <div className="flex-1 min-w-0">
+                                                                            <p className="text-sm font-semibold truncate">{fullName}</p>
+                                                                            <p className="text-[11px] text-muted-foreground truncate">
+                                                                                {conv.lastMessage?.content || '—'}
+                                                                            </p>
+                                                                        </div>
+                                                                    </button>
+                                                                )
+                                                            })}
+                                                    </div>
+                                                )}
+                                                {/* All org contacts */}
+                                                <div>
+                                                    <p className="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">All Organizations</p>
+                                                    {contacts
+                                                        .filter((c: any) => {
+                                                            const name = `${c.personal_info?.first_name || ''} ${c.personal_info?.last_name || ''} ${c.username || ''} ${c.org_id?.name || ''}`.toLowerCase()
+                                                            return name.includes(contactSearch.toLowerCase())
+                                                        })
+                                                        .map((contact: any) => {
+                                                            const fullName = `${contact.personal_info?.first_name || ''} ${contact.personal_info?.last_name || ''}`.trim() || contact.username
+                                                            const isSelected = selectedContact?._id === contact._id
+                                                            return (
+                                                                <button
+                                                                    key={contact._id}
+                                                                    onClick={() => openChat(contact)}
+                                                                    className={cn(
+                                                                        "w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left",
+                                                                        isSelected && "bg-primary/10 border-r-2 border-primary"
+                                                                    )}
+                                                                >
+                                                                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500/20 to-purple-500/20 flex items-center justify-center font-bold text-violet-600 dark:text-violet-400 text-sm shrink-0">
+                                                                        {(fullName?.[0] || '?').toUpperCase()}
+                                                                    </div>
+                                                                    <div className="flex-1 min-w-0">
+                                                                        <p className="text-sm font-semibold truncate">{fullName}</p>
+                                                                        <p className="text-[11px] text-muted-foreground truncate">
+                                                                            {contact.org_id?.name || contact.email}
+                                                                        </p>
+                                                                    </div>
+                                                                    {contact.org_id?.status && (
+                                                                        <span className={cn(
+                                                                            "text-[9px] font-black px-1.5 py-0.5 rounded-full shrink-0",
+                                                                            contact.org_id.status === 'active' ? "bg-emerald-500/20 text-emerald-500" :
+                                                                            contact.org_id.status === 'pending' ? "bg-violet-500/20 text-violet-500" :
+                                                                            "bg-red-500/20 text-red-500"
+                                                                        )}>
+                                                                            {contact.org_id.status.toUpperCase()}
+                                                                        </span>
+                                                                    )}
+                                                                </button>
+                                                            )
+                                                        })}
+                                                    {contacts.length === 0 && (
+                                                        <div className="flex flex-col items-center justify-center py-12 text-center px-4">
+                                                            <Users className="h-8 w-8 mb-2 opacity-20" />
+                                                            <p className="text-sm text-muted-foreground">No org admins found</p>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Chat Window */}
+                                        <div className="flex-1 flex flex-col">
+                                            {selectedContact ? (
+                                                <>
+                                                    {/* Chat Header */}
+                                                    <div className="p-4 border-b border-border/40 flex items-center gap-3 bg-muted/20">
+                                                        <button
+                                                            className="lg:hidden p-1.5 rounded-lg hover:bg-muted transition-colors"
+                                                            onClick={() => setSelectedContact(null)}
+                                                        >
+                                                            <ChevronLeft className="h-4 w-4" />
+                                                        </button>
+                                                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary/20 to-blue-500/20 flex items-center justify-center font-bold text-primary text-sm shrink-0">
+                                                            {(`${selectedContact.personal_info?.first_name || selectedContact.username || '?'}`[0]).toUpperCase()}
+                                                        </div>
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className="font-bold text-sm truncate">
+                                                                {`${selectedContact.personal_info?.first_name || ''} ${selectedContact.personal_info?.last_name || ''}`.trim() || selectedContact.username}
+                                                            </p>
+                                                            <p className="text-xs text-muted-foreground truncate">
+                                                                {selectedContact.org_id?.name || selectedContact.email}
+                                                            </p>
+                                                        </div>
+                                                        {selectedContact.org_id?.status === 'pending' && (
+                                                            <Button
+                                                                size="sm"
+                                                                className="rounded-xl text-xs h-7 bg-emerald-600 hover:bg-emerald-700 border-0"
+                                                                onClick={() => handleApprove(selectedContact.org_id._id)}
+                                                            >
+                                                                <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                                                                Approve Org
+                                                            </Button>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Messages Area */}
+                                                    <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                                                        {chatLoading ? (
+                                                            <div className="flex items-center justify-center h-full">
+                                                                <LoadingSpinner />
+                                                            </div>
+                                                        ) : chatMessages.length === 0 ? (
+                                                            <div className="flex flex-col items-center justify-center h-full text-center">
+                                                                <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-3">
+                                                                    <MessageSquare className="h-8 w-8 text-primary/40" />
+                                                                </div>
+                                                                <p className="font-bold text-muted-foreground">No messages yet</p>
+                                                                <p className="text-sm text-muted-foreground/60 mt-1">Start the conversation below</p>
+                                                            </div>
+                                                        ) : (
+                                                            chatMessages.map((msg: any) => {
+                                                                const isOwner = msg.sender?.role === 'system_owner' || msg.sender?._id === user?._id
+                                                                return (
+                                                                    <div key={msg._id} className={cn("flex", isOwner ? "justify-end" : "justify-start")}>
+                                                                        <div className={cn(
+                                                                            "max-w-[70%] rounded-2xl px-4 py-2.5 shadow-sm",
+                                                                            isOwner
+                                                                                ? "bg-primary text-primary-foreground rounded-br-md"
+                                                                                : "bg-muted dark:bg-zinc-800 rounded-bl-md"
+                                                                        )}>
+                                                                            <p className="text-sm leading-relaxed">{msg.content}</p>
+                                                                            <p className={cn(
+                                                                                "text-[10px] mt-1 text-right",
+                                                                                isOwner ? "text-primary-foreground/60" : "text-muted-foreground"
+                                                                            )}>
+                                                                                {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+                                                                )
+                                                            })
+                                                        )}
+                                                    </div>
+
+                                                    {/* Message Input */}
+                                                    <div className="p-4 border-t border-border/40 bg-muted/10">
+                                                        <div className="flex gap-2 items-end">
+                                                            <Input
+                                                                placeholder="Type a message..."
+                                                                className="flex-1 rounded-2xl bg-background border-transparent shadow-inner resize-none"
+                                                                value={chatInput}
+                                                                onChange={e => setChatInput(e.target.value)}
+                                                                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage() } }}
+                                                            />
+                                                            <Button
+                                                                className="rounded-2xl h-10 px-4 shrink-0 shadow-lg shadow-primary/20"
+                                                                onClick={handleSendMessage}
+                                                                disabled={!chatInput.trim() || sendingMsg}
+                                                            >
+                                                                <Send className="h-4 w-4" />
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
+                                                    <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/10 to-blue-500/10 flex items-center justify-center mb-4">
+                                                        <MessageSquare className="h-10 w-10 text-primary/30" />
+                                                    </div>
+                                                    <h3 className="font-bold text-lg text-foreground mb-2">Owner Inbox</h3>
+                                                    <p className="text-sm text-muted-foreground max-w-xs">
+                                                        Select a contact from the list to start or continue a conversation with an organization admin.
+                                                    </p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </Card>
+                            </div>
+                        )}
                     </main>
                 </div>
             </div>
@@ -1459,7 +1793,7 @@ export default function OwnerDashboardPage() {
                 setOrganizations(prev => [org, ...prev])
                 fetchData()
             }} />
-            <BroadcastDialog open={broadcastOpen} onOpenChange={setBroadcastOpen} />
+            <BroadcastDialog open={broadcastOpen} onOpenChange={setBroadcastOpen} organizations={organizations} />
             <ConfirmDeleteDialog
                 open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}
                 org={deleteTarget} onConfirm={handleDelete}

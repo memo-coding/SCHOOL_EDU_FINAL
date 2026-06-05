@@ -11,12 +11,15 @@ const {
     blockOrganization,
     unblockOrganization,
     getMyOrganization,
-    updateMyOrganization
+    updateMyOrganization,
+    registerOrganization,
+    approveOrganization
 } = require('../controllers/organizationController');
 
 const { protect, authorize } = require('../middleware/auth');
 
 router.get('/slug/:slug', getOrganizationBySlug);
+router.post('/register', registerOrganization);
 router.get('/global-stats', protect, authorize('system_owner'), getGlobalStats);
 
 // Management Routes
@@ -34,6 +37,7 @@ router.route('/')
 
 router.patch('/:id/block', blockOrganization);
 router.patch('/:id/unblock', unblockOrganization);
+router.patch('/:id/approve', approveOrganization);
 
 router.route('/:id')
     .get(getOrganization)
