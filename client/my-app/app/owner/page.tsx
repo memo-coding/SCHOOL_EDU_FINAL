@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { LoadingSpinner } from "@/components/shared"
 import { useAppSelector } from "@/store/hooks"
 import api from "@/lib/axios"
+import { toast } from "sonner"
 import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle
 } from "@/components/ui/dialog"
@@ -22,7 +23,7 @@ import {
     Trash2, RotateCcw, DollarSign, CheckCircle2, XCircle,
     AlertTriangle, Search, RefreshCw, Wallet, Ban, Eye,
     MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone, Download,
-    MessageSquare, Send, ChevronLeft
+    MessageSquare, Send, ChevronLeft, Palette, FileText, BarChart2
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { OwnerChatArea } from "@/components/chat"
@@ -562,6 +563,9 @@ export default function OwnerDashboardPage() {
     const router = useRouter()
     const { user, token, initialized } = useAppSelector((state) => state.auth)
     const [activeTab, setActiveTab] = useState("overview")
+    const handleTabChange = (tab: string) => {
+        setActiveTab(tab)
+    }
     const [stats, setStats] = useState(null)
     const [organizations, setOrganizations] = useState([])
     const [subscriptions, setSubscriptions] = useState([])
@@ -580,6 +584,7 @@ export default function OwnerDashboardPage() {
     const [subStatusFilter, setSubStatusFilter] = useState("all")
     const [copiedId, setCopiedId] = useState(null)
     const [editPlanTarget, setEditPlanTarget] = useState(null)
+    const [cancelTarget, setCancelTarget] = useState<string | null>(null)
     const [paySearchQuery, setPaySearchQuery] = useState("")
     const [payStatusFilter, setPayStatusFilter] = useState("all")
     const [payMethodFilter, setPayMethodFilter] = useState("all")
@@ -691,6 +696,12 @@ export default function OwnerDashboardPage() {
         }
     }, [activeTab, fetchContactsAndConversations])
 
+    // Scroll to top on every tab change — runs after React finishes rendering new content
+    useEffect(() => {
+        document.documentElement.scrollTop = 0
+        document.body.scrollTop = 0
+    }, [activeTab])
+
     const handleBlock = async (orgId) => {
         setActionLoading(orgId)
         try {
@@ -762,6 +773,36 @@ export default function OwnerDashboardPage() {
         }
     }
 
+    const handleSuspendSubscription = async (subId) => {
+        setActionLoading(subId)
+        try {
+            const res = await api.patch(`/subscriptions/${subId}/suspend`)
+            if (res.data.success) {
+                setSubscriptions(prev => prev.map(s => s._id === subId ? { ...s, status: "suspended" } : s))
+                toast.success("Subscription suspended")
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to suspend subscription")
+        } finally {
+            setActionLoading(null)
+        }
+    }
+
+    const handleCancelSubscription = async (subId) => {
+        setActionLoading(subId)
+        try {
+            const res = await api.patch(`/subscriptions/${subId}/suspend`)
+            if (res.data.success) {
+                setSubscriptions(prev => prev.map(s => s._id === subId ? { ...s, status: "cancelled" } : s))
+                toast.success("Subscription cancelled")
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to cancel subscription")
+        } finally {
+            setActionLoading(null)
+        }
+    }
+
     const copyToClipboard = (text) => {
         navigator.clipboard.writeText(text)
         setCopiedId(text)
@@ -823,6 +864,108 @@ export default function OwnerDashboardPage() {
             Date: new Date(p.created_at || p.createdAt).toLocaleDateString()
         }));
         exportToCSV(exportData, 'payments_export.csv');
+    };
+
+    // ---- PDF Export Utilities ----
+    const exportToPDF = (title: string, headers: string[], rows: string[][], filename: string) => {
+        const tableRows = rows.map(row =>
+            `<tr>${row.map(cell => `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#374151">${cell || '-'}</td>`).join('')}</tr>`
+        ).join('');
+        const html = `
+            <html><head><title>${title}</title>
+            <style>
+                body{font-family:sans-serif;padding:24px;color:#111827}
+                h1{font-size:22px;font-weight:700;margin-bottom:4px;color:#0070f3}
+                p{font-size:12px;color:#6b7280;margin-bottom:20px}
+                table{width:100%;border-collapse:collapse;border-radius:8px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+                thead tr{background:#0070f3}
+                th{padding:10px 12px;text-align:left;color:#fff;font-size:13px;font-weight:600}
+                tr:nth-child(even) td{background:#f9fafb}
+                @media print{body{padding:0}}
+            </style></head>
+            <body>
+                <h1>${title}</h1>
+                <p>Generated on ${new Date().toLocaleString()} &mdash; SchoolManager Platform</p>
+                <table>
+                    <thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+                    <tbody>${tableRows}</tbody>
+                </table>
+            </body></html>
+        `;
+        const win = window.open('', '_blank', 'width=900,height=700');
+        if (!win) return;
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => { win.print(); }, 300);
+    };
+
+    const handleExportOrgsPDF = () => {
+        exportToPDF(
+            'Organizations Report',
+            ['Name', 'Slug', 'Status', 'Plan', 'Plan Status', 'Created At'],
+            filteredOrgs.map(o => [
+                o.name, `/${o.slug}`, o.status, o.subscription_plan || '-',
+                o.subscription_status || '-', new Date(o.createdAt).toLocaleDateString()
+            ]),
+            'organizations_report.pdf'
+        );
+    };
+
+    const handleExportSubsPDF = () => {
+        exportToPDF(
+            'Subscriptions Report',
+            ['Organization', 'Plan', 'Price', 'Status', 'Start Date', 'End Date'],
+            filteredSubscriptions.map(s => [
+                s.organization?.name || 'N/A', s.plan_name, `$${s.price}`,
+                s.status, new Date(s.start_date).toLocaleDateString(), new Date(s.end_date).toLocaleDateString()
+            ]),
+            'subscriptions_report.pdf'
+        );
+    };
+
+    const handleExportPaymentsPDF = () => {
+        exportToPDF(
+            'Payments Ledger Report',
+            ['Reference', 'Organization', 'Amount', 'Method', 'Status', 'Date'],
+            filteredPayments.map(p => [
+                p.reference_number || p._id.slice(-8), p.organization?.name || 'N/A',
+                `$${p.amount}`, p.payment_method, p.status,
+                new Date(p.created_at || p.createdAt).toLocaleDateString()
+            ]),
+            'payments_report.pdf'
+        );
+    };
+
+    const handleExportOverviewPDF = () => {
+        exportToPDF(
+            'Platform Overview Report',
+            ['Metric', 'Value'],
+            [
+                ['Total Organizations', String(stats?.totalOrgs || 0)],
+                ['Active Organizations', String(stats?.activeOrgs || 0)],
+                ['Pending Approvals', String(organizations.filter(o => o.status === 'pending').length)],
+                ['Total Subscriptions', String(stats?.subscriptions?.total || 0)],
+                ['Paid Subscriptions', String(stats?.subscriptions?.paid || 0)],
+                ['Unpaid Subscriptions', String(stats?.subscriptions?.unpaid || 0)],
+                ['Total Revenue', `$${stats?.revenue || 0}`],
+                ['Report Date', new Date().toLocaleDateString()],
+            ],
+            'overview_report.pdf'
+        );
+    };
+
+    const handleExportOverviewCSV = () => {
+        exportToCSV([
+            { Metric: 'Total Organizations', Value: stats?.totalOrgs || 0 },
+            { Metric: 'Active Organizations', Value: stats?.activeOrgs || 0 },
+            { Metric: 'Pending Approvals', Value: organizations.filter(o => o.status === 'pending').length },
+            { Metric: 'Total Subscriptions', Value: stats?.subscriptions?.total || 0 },
+            { Metric: 'Paid Subscriptions', Value: stats?.subscriptions?.paid || 0 },
+            { Metric: 'Unpaid Subscriptions', Value: stats?.subscriptions?.unpaid || 0 },
+            { Metric: 'Total Revenue', Value: `$${stats?.revenue || 0}` },
+            { Metric: 'Report Date', Value: new Date().toLocaleDateString() },
+        ], 'overview_report.csv');
     };
 
     const filteredOrgs = organizations.filter(o => {
@@ -894,10 +1037,11 @@ export default function OwnerDashboardPage() {
         { id: "payments", label: "Payments", icon: DollarSign },
         { id: "plans", label: "Plans & Pricing", icon: Wallet },
         { id: "messages", label: "Messages", icon: MessageSquare },
+        { id: "templates", label: "Templates", icon: Palette },
     ]
 
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 p-4 md:p-6 lg:p-8 relative overflow-hidden">
+        <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 p-4 md:p-6 lg:p-8 relative overflow-x-hidden">
             {/* Ambient Background Elements */}
             <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-primary/10 rounded-full blur-3xl -translate-x-1/2 -translate-y-1/2 pointer-events-none" />
             <div className="absolute bottom-0 right-0 w-[600px] h-[600px] bg-blue-500/5 rounded-full blur-3xl translate-x-1/3 translate-y-1/3 pointer-events-none" />
@@ -916,6 +1060,12 @@ export default function OwnerDashboardPage() {
                         <Button variant="outline" className="rounded-xl bg-background/50 backdrop-blur border-dashed hover:bg-muted" onClick={fetchData}>
                             <RefreshCw className="h-4 w-4 mr-2" /> Refresh
                         </Button>
+                        <Button variant="outline" className="rounded-xl" onClick={handleExportOverviewCSV}>
+                            <Download className="h-4 w-4 mr-2" /> Export CSV
+                        </Button>
+                        <Button variant="outline" className="rounded-xl" onClick={handleExportOverviewPDF}>
+                            <Download className="h-4 w-4 mr-2" /> Export PDF
+                        </Button>
                         <Button variant="secondary" className="rounded-xl shadow-sm border border-border" onClick={() => setBroadcastOpen(true)}>
                             Send Announcement
                         </Button>
@@ -929,13 +1079,13 @@ export default function OwnerDashboardPage() {
                 <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start">
                     
                     {/* Modern Sidebar Navigation */}
-                    <aside className="w-full lg:w-64 shrink-0 flex flex-col gap-4 sticky top-6">
+                    <aside className="w-full lg:w-64 shrink-0 flex flex-col gap-4 lg:sticky lg:top-8">
                         <div className="p-3 rounded-3xl bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl border border-white/20 dark:border-zinc-800 shadow-sm">
                             <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible no-scrollbar pb-2 lg:pb-0">
                                 {TABS.map(tab => (
                                     <button 
                                         key={tab.id} 
-                                        onClick={() => setActiveTab(tab.id)} 
+                                        onClick={() => handleTabChange(tab.id)} 
                                         className={cn(
                                             "flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-300 font-semibold whitespace-nowrap text-sm", 
                                             activeTab === tab.id 
@@ -1056,6 +1206,9 @@ export default function OwnerDashboardPage() {
                                     <SectionHeader title="Organizations" description="Manage all registered organizations.">
                                         <Button variant="outline" className="rounded-xl" onClick={handleExportOrgs}>
                                             <Download className="h-4 w-4 mr-2" /> Export CSV
+                                        </Button>
+                                        <Button variant="outline" className="rounded-xl" onClick={handleExportOrgsPDF}>
+                                            <Download className="h-4 w-4 mr-2" /> Export PDF
                                         </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -1207,6 +1360,9 @@ export default function OwnerDashboardPage() {
                                         <Button variant="outline" className="rounded-xl" onClick={handleExportSubs}>
                                             <Download className="h-4 w-4 mr-2" /> Export CSV
                                         </Button>
+                                        <Button variant="outline" className="rounded-xl" onClick={handleExportSubsPDF}>
+                                            <Download className="h-4 w-4 mr-2" /> Export PDF
+                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -1266,18 +1422,18 @@ export default function OwnerDashboardPage() {
                                                                             <span style={{ color: '#60a5fa' }}>Renew</span>
                                                                         </DropdownMenuItem>
                                                                     )}
-                                                                    <DropdownMenuItem className="rounded-lg cursor-pointer font-medium">
+                                                                    <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => setEditPlanTarget(plans.find(p => p.label?.toLowerCase() === sub.plan_name?.toLowerCase()))}>
                                                                         <CreditCard className="h-4 w-4 mr-2" style={{ color: '#e5e7eb' }} />
                                                                         <span style={{ color: '#e5e7eb' }}>Edit Plan</span>
                                                                     </DropdownMenuItem>
                                                                     {sub.status !== "suspended" && (
-                                                                        <DropdownMenuItem className="rounded-lg cursor-pointer font-medium">
+                                                                        <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => handleSuspendSubscription(sub._id)}>
                                                                             <Ban className="h-4 w-4 mr-2" style={{ color: '#fbbf24' }} />
                                                                             <span style={{ color: '#fbbf24' }}>Suspend</span>
                                                                         </DropdownMenuItem>
                                                                     )}
                                                                     <DropdownMenuSeparator />
-                                                                    <DropdownMenuItem className="rounded-lg cursor-pointer font-medium">
+                                                                     <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => setCancelTarget(sub._id)}>
                                                                         <XCircle className="h-4 w-4 mr-2" style={{ color: '#f87171' }} />
                                                                         <span style={{ color: '#f87171' }}>Cancel</span>
                                                                     </DropdownMenuItem>
@@ -1315,6 +1471,9 @@ export default function OwnerDashboardPage() {
                                     <SectionHeader title="Payment Ledger" description="Comprehensive record of all transactions.">
                                         <Button variant="outline" className="rounded-xl" onClick={handleExportPayments}>
                                             <Download className="h-4 w-4 mr-2" /> Export CSV
+                                        </Button>
+                                        <Button variant="outline" className="rounded-xl" onClick={handleExportPaymentsPDF}>
+                                            <Download className="h-4 w-4 mr-2" /> Export PDF
                                         </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -1535,7 +1694,7 @@ export default function OwnerDashboardPage() {
                         {activeTab === "messages" && (
                             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
-                                    <div className="flex h-[680px]">
+                                    <div className="flex w-full" style={{ height: 'calc(100vh - 220px)', minHeight: '500px' }}>
                                         {/* Contacts Sidebar */}
                                         <div className="w-72 shrink-0 border-r border-border/40 flex flex-col">
                                             <div className="p-4 border-b border-border/40">
@@ -1665,6 +1824,23 @@ export default function OwnerDashboardPage() {
                                 </Card>
                             </div>
                         )}
+
+                        {activeTab === "templates" && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden p-8 text-center min-h-[400px] flex flex-col items-center justify-center">
+                                    <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center mb-6">
+                                        <Palette className="h-10 w-10 text-primary" />
+                                    </div>
+                                    <h2 className="text-2xl font-black mb-3">Templates & Styles Management</h2>
+                                    <p className="text-muted-foreground max-w-lg mx-auto mb-8">
+                                        Manage default landing page templates, email formats, and global CSS styles that are available to all organizations.
+                                    </p>
+                                    <Button disabled className="rounded-xl font-bold px-8 shadow-md">
+                                        Coming Soon
+                                    </Button>
+                                </Card>
+                            </div>
+                        )}
                     </main>
                 </div>
             </div>
@@ -1697,6 +1873,14 @@ export default function OwnerDashboardPage() {
                 onSaved={(updatedPlan) => {
                     setPlans(prev => prev.map(p => p._id === updatedPlan._id ? updatedPlan : p))
                     setEditPlanTarget(null)
+                }}
+            />
+            <CancelConfirmDialog
+                open={!!cancelTarget}
+                onOpenChange={(v) => !v && setCancelTarget(null)}
+                onConfirm={() => {
+                    if (cancelTarget) handleCancelSubscription(cancelTarget)
+                    setCancelTarget(null)
                 }}
             />
         </div>
@@ -1880,6 +2064,34 @@ function EditPlanDialog({ open, onOpenChange, plan, onSaved }) {
                     </Button>
                 </div>
                 </form>
+            </DialogContent>
+        </Dialog>
+    )
+}
+
+function CancelConfirmDialog({ open, onOpenChange, onConfirm }: { open: boolean; onOpenChange: (v: boolean) => void; onConfirm: () => void }) {
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:rounded-3xl border-0 shadow-2xl sm:max-w-[400px]">
+                <DialogHeader>
+                    <div className="flex items-center gap-3 mb-2">
+                        <div className="p-2 bg-red-500/10 text-red-500 rounded-xl">
+                            <XCircle className="h-5 w-5" />
+                        </div>
+                        <DialogTitle className="text-xl">Cancel Subscription</DialogTitle>
+                    </div>
+                    <DialogDescription className="pt-1">
+                        Are you sure you want to cancel this subscription? This action cannot be undone.
+                    </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="flex gap-3 pt-4">
+                    <Button variant="outline" className="rounded-xl flex-1" onClick={() => onOpenChange(false)}>
+                        Keep Active
+                    </Button>
+                    <Button className="rounded-xl flex-1 bg-red-600 hover:bg-red-700 text-white" onClick={onConfirm}>
+                        Yes, Cancel
+                    </Button>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     )

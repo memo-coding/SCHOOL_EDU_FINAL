@@ -43,9 +43,13 @@ export function OwnerChatArea({
     const [lightboxOpen, setLightboxOpen] = useState(false);
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
+    const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
+    const [messageToEdit, setMessageToEdit] = useState<{ id: string, content: string } | null>(null);
+    const [isProcessingAction, setIsProcessingAction] = useState(false);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const emojiPickerRef = useRef<HTMLDivElement>(null);
-    const messagesEndRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     const handleSendMessage = async () => {
         if (!selectedContact || (!chatInput.trim() && pendingFiles.length === 0)) return;
@@ -123,6 +127,46 @@ export function OwnerChatArea({
         }
     };
 
+    const confirmDeleteMessage = async () => {
+        if (!messageToDelete) return;
+        setIsProcessingAction(true);
+        try {
+            const res = await api.delete(`/messages/${messageToDelete}`);
+            if (res.data.success) {
+                setChatMessages((prev: any) =>
+                    prev.map((m: any) =>
+                        m._id === messageToDelete ? { ...m, isDeleted: true, content: '' } : m
+                    )
+                );
+            }
+        } catch (error) {
+            console.error('Failed to delete message', error);
+        } finally {
+            setIsProcessingAction(false);
+            setMessageToDelete(null);
+        }
+    };
+
+    const confirmEditMessage = async () => {
+        if (!messageToEdit || !messageToEdit.content.trim()) return;
+        setIsProcessingAction(true);
+        try {
+            const res = await api.put(`/messages/${messageToEdit.id}`, { content: messageToEdit.content });
+            if (res.data.success) {
+                setChatMessages((prev: any) =>
+                    prev.map((m: any) =>
+                        m._id === messageToEdit.id ? { ...m, content: res.data.data.content, isEdited: true } : m
+                    )
+                );
+            }
+        } catch (error) {
+            console.error('Failed to edit message', error);
+        } finally {
+            setIsProcessingAction(false);
+            setMessageToEdit(null);
+        }
+    };
+
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (emojiPickerRef.current && !emojiPickerRef.current.contains(event.target as Node)) {
@@ -134,7 +178,12 @@ export function OwnerChatArea({
     }, [showEmojiPicker]);
 
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTo({
+                top: scrollContainerRef.current.scrollHeight,
+                behavior: 'smooth'
+            });
+        }
     }, [chatMessages]);
 
     const groupedMessages = useMemo(() => groupMessagesByDate(chatMessages), [chatMessages]);
@@ -179,7 +228,7 @@ export function OwnerChatArea({
     }
 
     return (
-        <div className="flex-1 flex flex-col relative h-full">
+        <div className="flex-1 flex flex-col relative h-full min-w-0 overflow-hidden">
             {/* Chat Header */}
             <div className="p-4 border-b border-border/40 flex items-center gap-3 bg-muted/20 shrink-0">
                 <button
@@ -212,7 +261,7 @@ export function OwnerChatArea({
             </div>
 
             {/* Messages Area */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 relative bg-background/40">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 space-y-4 relative bg-background/40">
                 <div className="absolute inset-0 opacity-[0.03] dark:opacity-[0.05] pointer-events-none" style={{
                     backgroundImage: "url('https://www.transparenttextures.com/patterns/cubes.png')",
                     backgroundRepeat: 'repeat',
@@ -249,12 +298,13 @@ export function OwnerChatArea({
                                             isOwn={isOwner}
                                             onImageClick={openLightbox}
                                             token={token || undefined}
+                                            onEdit={(id, content) => setMessageToEdit({ id, content })}
+                                            onDelete={(id) => setMessageToDelete(id)}
                                         />
                                     );
                                 })}
                             </React.Fragment>
                         ))}
-                        <div ref={messagesEndRef} />
                     </div>
                 )}
             </div>
@@ -370,6 +420,48 @@ export function OwnerChatArea({
                             </Button>
                         </>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Delete Message Dialog */}
+            <Dialog open={!!messageToDelete} onOpenChange={(open) => !open && !isProcessingAction && setMessageToDelete(null)}>
+                <DialogContent>
+                    <DialogTitle>Delete Message</DialogTitle>
+                    <div className="py-2">
+                        <p className="text-muted-foreground text-sm">Are you sure you want to delete this message? This action cannot be undone.</p>
+                    </div>
+                    <div className="flex justify-end gap-3 mt-2">
+                        <Button variant="ghost" onClick={() => setMessageToDelete(null)} disabled={isProcessingAction}>Cancel</Button>
+                        <Button variant="destructive" onClick={confirmDeleteMessage} disabled={isProcessingAction}>
+                            {isProcessingAction ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                            Delete
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            {/* Edit Message Dialog */}
+            <Dialog open={!!messageToEdit} onOpenChange={(open) => !open && !isProcessingAction && setMessageToEdit(null)}>
+                <DialogContent>
+                    <DialogTitle>Edit Message</DialogTitle>
+                    <div className="py-4">
+                        <Input
+                            value={messageToEdit?.content || ''}
+                            onChange={(e) => setMessageToEdit(prev => prev ? { ...prev, content: e.target.value } : null)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') confirmEditMessage();
+                            }}
+                            autoFocus
+                            className="bg-accent/30"
+                        />
+                    </div>
+                    <div className="flex justify-end gap-3 mt-2">
+                        <Button variant="ghost" onClick={() => setMessageToEdit(null)} disabled={isProcessingAction}>Cancel</Button>
+                        <Button onClick={confirmEditMessage} disabled={isProcessingAction || !messageToEdit?.content?.trim()}>
+                            {isProcessingAction ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                            Save Changes
+                        </Button>
+                    </div>
                 </DialogContent>
             </Dialog>
         </div>

@@ -46,7 +46,7 @@ export default function ChatPage() {
     const [messageInput, setMessageInput] = useState('');
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [showMobileList, setShowMobileList] = useState(true);
-    const messagesEndRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const emojiPickerRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isUploading, setIsUploading] = useState(false);
@@ -235,8 +235,11 @@ export default function ChatPage() {
 
     // Scroll to bottom when messages change
     useEffect(() => {
-        if (activeChat) {
-            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        if (activeChat && scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTo({
+                top: scrollContainerRef.current.scrollHeight,
+                behavior: 'smooth'
+            });
         }
     }, [currentMessages, activeChat]);
 
@@ -442,7 +445,7 @@ export default function ChatPage() {
                         </div>
 
                         {/* Messages Area - using memoized MessageBubble */}
-                        <div className="flex-1 overflow-y-auto p-4 md:px-12 md:py-8 space-y-4 relative bg-background/40">
+                        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 md:px-12 md:py-8 space-y-4 relative bg-background/40">
                             {/* Subtle background overlay */}
                             <div className="absolute inset-0 opacity-[0.03] dark:opacity-[0.05] pointer-events-none" style={{
                                 backgroundImage: "url('https://www.transparenttextures.com/patterns/cubes.png')",
@@ -474,7 +477,7 @@ export default function ChatPage() {
                                         })}
                                     </React.Fragment>
                                 ))}
-                                <div ref={messagesEndRef} />
+
                             </div>
                         </div>
 

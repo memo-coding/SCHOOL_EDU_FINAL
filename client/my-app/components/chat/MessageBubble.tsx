@@ -42,26 +42,22 @@ export const MessageBubble = memo(function MessageBubble({
                     message.isDeleted && 'opacity-60 grayscale scale-100 hover:scale-100'
                 )}
             >
-                {/* Edit/Delete controls for owner */}
+                {/* Edit/Delete controls for owner - inside the bubble, top-right corner, show on hover */}
                 {isOwn && !message.isDeleted && (
-                    <div className="absolute top-0 right-0 -translate-y-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-background/80 backdrop-blur-md border border-border/50 rounded-full px-2 py-1 mb-1 shadow-lg z-10">
+                    <div className="absolute top-1.5 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center gap-0.5 z-10">
                         <button
-                            onClick={() => onEdit?.(message._id, message.content)}
-                            className="p-1 hover:bg-primary/10 rounded-full text-primary transition-colors"
+                            onClick={() => onEdit?.(message._id, message.content || '')}
+                            className="p-1 rounded-full bg-white/20 hover:bg-white/40 text-white transition-colors"
                             title="Edit message"
                         >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-3 h-3" />
                         </button>
                         <button
-                            onClick={() => {
-                                if (window.confirm('Are you sure you want to delete this message?')) {
-                                    onDelete?.(message._id);
-                                }
-                            }}
-                            className="p-1 hover:bg-red-500/10 rounded-full text-red-500 transition-colors"
+                            onClick={() => onDelete?.(message._id)}
+                            className="p-1 rounded-full bg-red-500 hover:bg-red-600 text-white transition-colors"
                             title="Delete message"
                         >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3 h-3" />
                         </button>
                     </div>
                 )}

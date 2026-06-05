@@ -166,3 +166,62 @@ exports.markAsRead = asyncHandler(async (req, res) => {
         message: 'Messages marked as read'
     });
 });
+
+// @desc    Edit a message
+// @route   PUT /api/messages/:id
+// @access  Private
+exports.editMessage = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { content } = req.body;
+
+    if (!content || !content.trim()) {
+        throw new AppError('Content is required', 400);
+    }
+
+    const message = await Message.findById(id);
+
+    if (!message) {
+        throw new AppError('Message not found', 404);
+    }
+
+    // Only sender can edit
+    if (message.sender.toString() !== (req.user._id || req.user.id).toString()) {
+        throw new AppError('Not authorized to edit this message', 403);
+    }
+
+    message.content = content.trim();
+    message.isEdited = true;
+    await message.save();
+
+    res.status(200).json({
+        success: true,
+        data: message
+    });
+});
+
+// @desc    Delete a message
+// @route   DELETE /api/messages/:id
+// @access  Private
+exports.deleteMessage = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    const message = await Message.findById(id);
+
+    if (!message) {
+        throw new AppError('Message not found', 404);
+    }
+
+    // Only sender can delete
+    if (message.sender.toString() !== (req.user._id || req.user.id).toString()) {
+        throw new AppError('Not authorized to delete this message', 403);
+    }
+
+    message.isDeleted = true;
+    message.content = ''; // optionally clear content
+    await message.save();
+
+    res.status(200).json({
+        success: true,
+        data: message
+    });
+});

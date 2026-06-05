@@ -5,7 +5,9 @@ const {
     getConversations,
     getConversation,
     getContacts,
-    markAsRead
+    markAsRead,
+    editMessage,
+    deleteMessage
 } = require('../controllers/messageController');
 
 const { protect } = require('../middleware/auth');
@@ -17,5 +19,7 @@ router.get('/contacts', getContacts);
 router.post('/', sendMessage);
 router.get('/conversation/:userId', getConversation);
 router.patch('/read/:userId', markAsRead);
+router.put('/:id', editMessage);
+router.delete('/:id', deleteMessage);
 
 module.exports = router;
