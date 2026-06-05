@@ -33,7 +33,8 @@ import {
     AlertCircle,
     ShoppingBag,
     Receipt,
-    Shield
+    Shield,
+    Globe
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -199,6 +200,12 @@ const sidebarItems = [
         href: "/dashboard/library",
         icon: Library,
         allowedRoles: ["student"],
+    },
+    {
+        title: "websiteBuilder",
+        href: "/dashboard/website",
+        icon: Globe,
+        allowedRoles: ["super_admin", "admin"],
     },
     {
         title: "settings",

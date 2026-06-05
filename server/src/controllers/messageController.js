@@ -6,10 +6,14 @@ const { asyncHandler, AppError } = require('../middleware/errorHandler');
 // @route   POST /api/messages
 // @access  Private
 exports.sendMessage = asyncHandler(async (req, res) => {
-    const { recipient, content, org_id } = req.body;
+    const { recipient, content, org_id, attachments } = req.body;
 
-    if (!recipient || !content?.trim()) {
-        throw new AppError('Recipient and content are required', 400);
+    if (!recipient) {
+        throw new AppError('Recipient is required', 400);
+    }
+
+    if ((!content || !content.trim()) && (!attachments || attachments.length === 0)) {
+        throw new AppError('Content or attachments are required', 400);
     }
 
     const senderId = req.user._id || req.user.id;
@@ -20,8 +24,9 @@ exports.sendMessage = asyncHandler(async (req, res) => {
     const message = await Message.create({
         sender: senderId,
         recipient,
-        content: content.trim(),
-        org_id: messageOrgId
+        content: content ? content.trim() : '',
+        org_id: messageOrgId,
+        attachments: attachments || []
     });
 
     const populated = await Message.findById(message._id)

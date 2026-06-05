@@ -25,6 +25,7 @@ import {
     MessageSquare, Send, ChevronLeft
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { OwnerChatArea } from "@/components/chat"
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid } from "recharts"
 
 const PLAN_LABELS = { free: "Free", basic: "Basic", premium: "Premium", unlimited: "Unlimited" }
@@ -588,9 +589,7 @@ export default function OwnerDashboardPage() {
     const [contacts, setContacts] = useState([])
     const [selectedContact, setSelectedContact] = useState<any>(null)
     const [chatMessages, setChatMessages] = useState([])
-    const [chatInput, setChatInput] = useState("")
     const [chatLoading, setChatLoading] = useState(false)
-    const [sendingMsg, setSendingMsg] = useState(false)
     const [contactSearch, setContactSearch] = useState("")
     
     // Pagination states
@@ -674,32 +673,7 @@ export default function OwnerDashboardPage() {
         finally { setChatLoading(false) }
     }, [])
 
-    const handleSendMessage = async () => {
-        if (!chatInput.trim() || !selectedContact || sendingMsg) return
-        const content = chatInput.trim()
-        setChatInput("")
-        setSendingMsg(true)
-        try {
-            const res = await api.post("/messages", {
-                recipient: selectedContact._id,
-                content,
-                org_id: selectedContact.org_id?._id || selectedContact.org_id
-            })
-            if (res.data.success) {
-                setChatMessages(prev => [...prev, res.data.data])
-                setConversations(prev => {
-                    const exists = prev.find((c: any) => c.partner?._id === selectedContact._id)
-                    if (exists) {
-                        return prev.map((c: any) => c.partner?._id === selectedContact._id
-                            ? { ...c, lastMessage: res.data.data }
-                            : c)
-                    }
-                    return [{ partner: selectedContact, lastMessage: res.data.data, unreadCount: 0 }, ...prev]
-                })
-            }
-        } catch (err) { console.error(err) }
-        finally { setSendingMsg(false) }
-    }
+
 
     useEffect(() => {
         if (!initialized) return
@@ -1676,111 +1650,17 @@ export default function OwnerDashboardPage() {
                                         </div>
 
                                         {/* Chat Window */}
-                                        <div className="flex-1 flex flex-col">
-                                            {selectedContact ? (
-                                                <>
-                                                    {/* Chat Header */}
-                                                    <div className="p-4 border-b border-border/40 flex items-center gap-3 bg-muted/20">
-                                                        <button
-                                                            className="lg:hidden p-1.5 rounded-lg hover:bg-muted transition-colors"
-                                                            onClick={() => setSelectedContact(null)}
-                                                        >
-                                                            <ChevronLeft className="h-4 w-4" />
-                                                        </button>
-                                                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary/20 to-blue-500/20 flex items-center justify-center font-bold text-primary text-sm shrink-0">
-                                                            {(`${selectedContact.personal_info?.first_name || selectedContact.username || '?'}`[0]).toUpperCase()}
-                                                        </div>
-                                                        <div className="flex-1 min-w-0">
-                                                            <p className="font-bold text-sm truncate">
-                                                                {`${selectedContact.personal_info?.first_name || ''} ${selectedContact.personal_info?.last_name || ''}`.trim() || selectedContact.username}
-                                                            </p>
-                                                            <p className="text-xs text-muted-foreground truncate">
-                                                                {selectedContact.org_id?.name || selectedContact.email}
-                                                            </p>
-                                                        </div>
-                                                        {selectedContact.org_id?.status === 'pending' && (
-                                                            <Button
-                                                                size="sm"
-                                                                className="rounded-xl text-xs h-7 bg-emerald-600 hover:bg-emerald-700 border-0"
-                                                                onClick={() => handleApprove(selectedContact.org_id._id)}
-                                                            >
-                                                                <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                                                                Approve Org
-                                                            </Button>
-                                                        )}
-                                                    </div>
-
-                                                    {/* Messages Area */}
-                                                    <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                                                        {chatLoading ? (
-                                                            <div className="flex items-center justify-center h-full">
-                                                                <LoadingSpinner />
-                                                            </div>
-                                                        ) : chatMessages.length === 0 ? (
-                                                            <div className="flex flex-col items-center justify-center h-full text-center">
-                                                                <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-3">
-                                                                    <MessageSquare className="h-8 w-8 text-primary/40" />
-                                                                </div>
-                                                                <p className="font-bold text-muted-foreground">No messages yet</p>
-                                                                <p className="text-sm text-muted-foreground/60 mt-1">Start the conversation below</p>
-                                                            </div>
-                                                        ) : (
-                                                            chatMessages.map((msg: any) => {
-                                                                const isOwner = msg.sender?.role === 'system_owner' || msg.sender?._id === user?._id
-                                                                return (
-                                                                    <div key={msg._id} className={cn("flex", isOwner ? "justify-end" : "justify-start")}>
-                                                                        <div className={cn(
-                                                                            "max-w-[70%] rounded-2xl px-4 py-2.5 shadow-sm",
-                                                                            isOwner
-                                                                                ? "bg-primary text-primary-foreground rounded-br-md"
-                                                                                : "bg-muted dark:bg-zinc-800 rounded-bl-md"
-                                                                        )}>
-                                                                            <p className="text-sm leading-relaxed">{msg.content}</p>
-                                                                            <p className={cn(
-                                                                                "text-[10px] mt-1 text-right",
-                                                                                isOwner ? "text-primary-foreground/60" : "text-muted-foreground"
-                                                                            )}>
-                                                                                {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                                                            </p>
-                                                                        </div>
-                                                                    </div>
-                                                                )
-                                                            })
-                                                        )}
-                                                    </div>
-
-                                                    {/* Message Input */}
-                                                    <div className="p-4 border-t border-border/40 bg-muted/10">
-                                                        <div className="flex gap-2 items-end">
-                                                            <Input
-                                                                placeholder="Type a message..."
-                                                                className="flex-1 rounded-2xl bg-background border-transparent shadow-inner resize-none"
-                                                                value={chatInput}
-                                                                onChange={e => setChatInput(e.target.value)}
-                                                                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage() } }}
-                                                            />
-                                                            <Button
-                                                                className="rounded-2xl h-10 px-4 shrink-0 shadow-lg shadow-primary/20"
-                                                                onClick={handleSendMessage}
-                                                                disabled={!chatInput.trim() || sendingMsg}
-                                                            >
-                                                                <Send className="h-4 w-4" />
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                </>
-                                            ) : (
-                                                <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
-                                                    <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/10 to-blue-500/10 flex items-center justify-center mb-4">
-                                                        <MessageSquare className="h-10 w-10 text-primary/30" />
-                                                    </div>
-                                                    <h3 className="font-bold text-lg text-foreground mb-2">Owner Inbox</h3>
-                                                    <p className="text-sm text-muted-foreground max-w-xs">
-                                                        Select a contact from the list to start or continue a conversation with an organization admin.
-                                                    </p>
-                                                </div>
-                                            )}
-                                        </div>
+                                        <OwnerChatArea
+                                            selectedContact={selectedContact}
+                                            setSelectedContact={setSelectedContact}
+                                            chatMessages={chatMessages}
+                                            setChatMessages={setChatMessages}
+                                            chatLoading={chatLoading}
+                                            user={user}
+                                            handleApprove={handleApprove}
+                                            setConversations={setConversations}
+                                            token={token || ""}
+                                        />
                                     </div>
                                 </Card>
                             </div>
@@ -1955,7 +1835,7 @@ function EditPlanDialog({ open, onOpenChange, plan, onSaved }) {
                             </Button>
                         </div>
                         <div className="space-y-2">
-                            {(form.features || []).map((f, i) => (
+                            {(form.features || []).map((f: string, i: number) => (
                                 <div key={i} className="flex items-center justify-between px-3 py-2 rounded-xl" style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
                                     <div className="flex items-center gap-2">
                                         <CheckCircle2 className="h-3.5 w-3.5" style={{ color: accent }} />
@@ -1976,7 +1856,7 @@ function EditPlanDialog({ open, onOpenChange, plan, onSaved }) {
                             <p className="text-xs mt-0.5" style={{ color: '#6b7280' }}>Inactive plans are hidden from org creation</p>
                         </div>
                         <button
-                            onClick={() => setForm(p => ({ ...p, is_active: !p.is_active }))}
+                            onClick={() => setForm((p: any) => ({ ...p, is_active: !p.is_active }))}
                             className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none"
                             style={{ background: form.is_active ? accent : 'rgba(107,114,128,0.4)' }}
                         >
