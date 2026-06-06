@@ -20,8 +20,8 @@ router.post('/upload', chatUpload.array('files', 5), (req, res, next) => {
 
         const files = req.files.map(file => ({
             url: `/uploads/chat/${file.filename}`,
-            name: file.originalname,
-            file_type: file.mimetype,
+            name: file.originalname || file.filename,
+            file_type: file.mimetype || 'application/octet-stream',
             size: file.size
         }));
 

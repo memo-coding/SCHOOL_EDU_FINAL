@@ -609,7 +609,7 @@ const getSystemActivities = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
     const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
     const skip = (page - 1) * limit;
-    const { type, search, startDate, endDate, model } = req.query;
+    const { type, search, startDate, endDate, model, target, actor } = req.query;
 
     logger.debug(`[getSystemActivities] Filters:`, { type, search, startDate, endDate, model });
 
@@ -637,7 +637,23 @@ const getSystemActivities = asyncHandler(async (req, res) => {
         filter.model = model;
     }
 
-    // Search (Actor name, Target name, Details)
+    // Target filter (searches target field only)
+    if (target) {
+        filter.target = { $regex: target, $options: 'i' };
+    }
+
+    // Actor filter (resolves user IDs by name)
+    if (actor) {
+        const matchingUsers = await User.find({
+            $or: [
+                { 'personal_info.first_name': { $regex: actor, $options: 'i' } },
+                { 'personal_info.last_name': { $regex: actor, $options: 'i' } }
+            ]
+        }).select('_id');
+        filter.actor = { $in: matchingUsers.map(u => u._id) };
+    }
+
+    // Search (Actor name, Target name, Details) - combined fallback
     if (search) {
         // We might need to first resolve actors if searching by actor name
         // But ActivityLog stores references. 

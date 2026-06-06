@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useChat } from "@/context/ChatContext"
 import { useAppSelector } from "@/store/hooks";
-import { Send, Search, Phone, Video, MoreVertical, Paperclip, X, Image as ImageIcon, Smile, FileText, Check, CheckCheck, User as UserIcon, Shield, GraduationCap, School, Trash2, Pencil, ArrowLeft, Info, Loader2, File as FileIcon, XCircle, MessageCircle } from "lucide-react";
+import { Send, Search, Phone, Video, MoreVertical, Paperclip, X, Image as ImageIcon, Smile, FileText, Check, CheckCheck, User as UserIcon, Shield, GraduationCap, School, Trash2, Pencil, ArrowLeft, Info, Loader2, File as FileIcon, XCircle, MessageCircle, Reply, CornerUpRight } from "lucide-react";
 import EmojiPicker, { Theme } from 'emoji-picker-react';
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,8 @@ export default function ChatPage() {
         deleteMessage,
         onlineUsers,
         isContactsLoading,
+        pinnedChats,
+        togglePin,
     } = useChat();
 
     const { user: currentUser, token } = useAppSelector((state) => state.auth);
@@ -52,10 +54,14 @@ export default function ChatPage() {
     const [isUploading, setIsUploading] = useState(false);
     const [pendingFiles, setPendingFiles] = useState<any[]>([]);
     const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+    const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
 
     // Lightbox State
     const [lightboxOpen, setLightboxOpen] = useState(false);
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
+
+    // Highlight state for reply navigation
+    const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
     // Memoized filtered contacts - only recalculates when contacts or search changes
     const filteredContacts = useMemo(() => {
@@ -132,11 +138,20 @@ export default function ChatPage() {
                 setMessageInput('');
             }
         } else if (messageInput.trim() || pendingFiles.length > 0) {
-            sendMessage(activeChat, messageInput.trim(), pendingFiles);
+            const replyData = replyToMessage ? {
+                _id: replyToMessage._id,
+                content: replyToMessage.content,
+                sender: typeof replyToMessage.sender === 'object'
+                    ? { _id: replyToMessage.sender._id, username: replyToMessage.sender.username, personal_info: replyToMessage.sender.personal_info }
+                    : { _id: replyToMessage.sender as string, username: '', personal_info: undefined },
+                attachments: replyToMessage.attachments
+            } : undefined;
+            sendMessage(activeChat, messageInput.trim(), pendingFiles, replyData);
             setMessageInput('');
             setPendingFiles([]);
+            setReplyToMessage(null);
         }
-    }, [messageInput, pendingFiles, activeChat, sendMessage, editMessage, deleteMessage, editingMessageId]);
+    }, [messageInput, pendingFiles, activeChat, sendMessage, editMessage, deleteMessage, editingMessageId, replyToMessage]);
 
     const handleKeyPress = useCallback((e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -144,6 +159,15 @@ export default function ChatPage() {
             handleSend();
         }
     }, [handleSend]);
+
+    const handleReplyMessage = useCallback((msg: Message) => {
+        setReplyToMessage(msg);
+        setEditingMessageId(null);
+    }, []);
+
+    const cancelReply = useCallback(() => {
+        setReplyToMessage(null);
+    }, []);
 
     const handleFileUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files;
@@ -205,6 +229,15 @@ export default function ChatPage() {
     const handleCancelEdit = useCallback(() => {
         setEditingMessageId(null);
         setMessageInput('');
+    }, []);
+
+    const scrollToMessage = useCallback((messageId: string) => {
+        const el = document.getElementById(`msg-${messageId}`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setHighlightedMsgId(messageId);
+            setTimeout(() => setHighlightedMsgId(null), 2000);
+        }
     }, []);
 
     const handleDeleteMessage = useCallback((messageId: string) => {
@@ -304,10 +337,12 @@ export default function ChatPage() {
                                         contact={contact as ChatUser}
                                         isActive={activeChat === contact._id}
                                         isOnline={onlineUsers.includes(contact._id)}
-                                        lastMessageContent={lastMsg?.content}
+                                        lastMessageContent={lastMsg?.isDeleted ? '🚫 Message deleted' : lastMsg?.content}
                                         lastMessageTime={lastMsg?.createdAt}
                                         unreadCount={contact.unreadCount}
                                         onClick={() => handleContactClick(contact._id)}
+                                        isPinned={pinnedChats.includes(contact._id)}
+                                        onPin={() => togglePin(contact._id)}
                                     />
                                 );
                             })}
@@ -471,6 +506,9 @@ export default function ChatPage() {
                                                     onImageClick={openLightbox}
                                                     onEdit={handleEditInitiated}
                                                     onDelete={handleDeleteMessage}
+                                                    onReply={handleReplyMessage}
+                                                    onReplyClick={scrollToMessage}
+                                                    highlighted={highlightedMsgId === msg._id}
                                                     token={token || undefined}
                                                 />
                                             );
@@ -528,6 +566,27 @@ export default function ChatPage() {
                             </div>
 
                             <div className="flex-1 relative flex flex-col gap-2">
+                                {replyToMessage && (
+                                    <div className="absolute bottom-full left-0 mb-2 flex items-center gap-2 px-3 py-2 bg-accent/80 backdrop-blur-md border rounded-2xl shadow-lg z-10 min-w-0 max-w-full">
+                                        <CornerUpRight className="w-3.5 h-3.5 text-primary shrink-0" />
+                                        <div className="flex-1 min-w-0">
+                                            <p className="text-[11px] font-semibold text-primary truncate">
+                                                {typeof replyToMessage.sender === 'object'
+                                                    ? `${replyToMessage.sender.personal_info?.first_name || ''} ${replyToMessage.sender.personal_info?.last_name || ''}`.trim() || replyToMessage.sender.username
+                                                    : 'Replying'}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground truncate">
+                                                {replyToMessage.content || (replyToMessage.attachments?.length ? '📎 Attachment' : '')}
+                                            </p>
+                                        </div>
+                                        <button
+                                            onClick={cancelReply}
+                                            className="shrink-0 p-1 rounded-full hover:bg-accent transition-colors"
+                                        >
+                                            <X className="w-3.5 h-3.5 text-muted-foreground" />
+                                        </button>
+                                    </div>
+                                )}
                                 {pendingFiles.length > 0 && (
                                     <div className="absolute bottom-full left-0 mb-4 flex flex-wrap gap-2 p-3 bg-background/95 backdrop-blur-md border rounded-2xl shadow-2xl animate-in slide-in-from-bottom-2 duration-300 z-10">
                                         {pendingFiles.map((file, i) => (
@@ -541,7 +600,7 @@ export default function ChatPage() {
                                                 ) : (
                                                     <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
                                                         <FileIcon className="w-8 h-8 text-primary opacity-60" />
-                                                        <p className="text-[8px] truncate w-full mt-1">{file.name}</p>
+                                                        <p className="text-[8px] truncate w-full mt-1 text-foreground/80">{file.name}</p>
                                                     </div>
                                                 )}
                                                 <button

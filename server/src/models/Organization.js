@@ -52,6 +52,24 @@ const organizationSchema = new mongoose.Schema({
         ref: 'User'
     },
     deleted_at: Date,
+    governorate: {
+        type: String,
+        trim: true
+    },
+    city: {
+        type: String,
+        trim: true
+    },
+    latitude: {
+        type: Number,
+        min: -90,
+        max: 90
+    },
+    longitude: {
+        type: Number,
+        min: -180,
+        max: 180
+    },
     settings: {
         logo_url: String,
         primary_color: { type: String, default: '#3b82f6' },

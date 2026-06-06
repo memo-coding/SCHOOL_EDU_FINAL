@@ -24,12 +24,24 @@ export interface Attachment {
     file_type: string;
 }
 
+export interface ReplyTo {
+    _id: string;
+    content: string;
+    sender: {
+        _id: string;
+        username: string;
+        personal_info?: PersonalInfo;
+    };
+    attachments?: Attachment[];
+}
+
 export interface Message {
     _id: string;
     sender: string | User;
     recipient: string;
     content: string;
     attachments?: Attachment[];
+    replyTo?: ReplyTo;
     read: boolean;
     createdAt: string;
     isEdited?: boolean;

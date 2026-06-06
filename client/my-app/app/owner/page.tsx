@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { LoadingSpinner } from "@/components/shared"
+import { LoadingSpinner, FilterMenu } from "@/components/shared"
 import { useAppSelector } from "@/store/hooks"
 import api from "@/lib/axios"
 import { toast } from "sonner"
@@ -23,23 +23,53 @@ import {
     Trash2, RotateCcw, DollarSign, CheckCircle2, XCircle,
     AlertTriangle, Search, RefreshCw, Wallet, Ban, Eye,
     MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone, Download,
-    MessageSquare, Send, ChevronLeft, Palette, FileText, BarChart2
+    MessageSquare, Send, ChevronLeft, Palette, FileText, BarChart2, Pin, Activity, MapPin, Map, PlusCircle
 } from "lucide-react"
+import {
+    Table, TableBody, TableCell, TableHead, TableHeader, TableRow
+} from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 import { OwnerChatArea } from "@/components/chat"
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid } from "recharts"
 
 const PLAN_LABELS = { free: "Free", basic: "Basic", premium: "Premium", unlimited: "Unlimited" }
 
-// Mock Data for the chart demonstration
-const CHART_DATA = [
-  { name: "Jan", revenue: 1200 },
-  { name: "Feb", revenue: 1900 },
-  { name: "Mar", revenue: 1500 },
-  { name: "Apr", revenue: 2200 },
-  { name: "May", revenue: 2800 },
-  { name: "Jun", revenue: 3100 },
+const EGYPT_GOVERNORATES = [
+    "Alexandria", "Aswan", "Asyut", "Beheira", "Beni Suef", "Cairo", "Dakahlia", "Damietta",
+    "Faiyum", "Gharbia", "Giza", "Ismailia", "Kafr El Sheikh", "Luxor", "Matrouh", "Minya",
+    "Monufia", "New Valley", "North Sinai", "Port Said", "Qalyubia", "Qena", "Red Sea",
+    "Sharqia", "Sohag", "South Sinai", "Suez"
 ]
+
+const EGYPT_CITIES_BY_GOV: Record<string, string[]> = {
+    "Alexandria": ["Alexandria", "Borg El Arab", "Abu Qir"],
+    "Cairo": ["Cairo", "Nasr City", "Maadi", "Heliopolis", "October", "New Cairo", "Shorouk", "Badr", "Obour"],
+    "Giza": ["Giza", "6th of October", "Sheikh Zayed", "Dokki", "Mohandessin", "Haram", "Faisal"],
+    "Sharqia": ["Zagazig", "10th of Ramadan", "Belbeis", "Abu Hammad", "Minya El Qamh"],
+    "Dakahlia": ["Mansoura", "Mit Ghamr", "Dikirnis", "Talkha"],
+    "Gharbia": ["Tanta", "El Mahalla El Kubra", "Kafr El Zayat"],
+    "Qalyubia": ["Benha", "Shubra El Kheima", "Qalyub", "Khanka", "Tukh"],
+    "Beheira": ["Damanhur", "Kafr El Dawwar", "Rashid", "Edko", "Abu El Matamir"],
+    "Monufia": ["Shibin El Kom", "Menouf", "Ashmoun", "Bagour"],
+    "Ismailia": ["Ismailia", "Fayed", "Qantara"],
+    "Port Said": ["Port Said", "Port Fouad"],
+    "Suez": ["Suez", "Ain Sokhna"],
+    "Aswan": ["Aswan", "Edfu", "Kom Ombo", "Daraw"],
+    "Asyut": ["Asyut", "Abnub", "Abu Tig", "El Quseyya", "Manfalut"],
+    "Beni Suef": ["Beni Suef", "El Fashn", "Beba", "Wasta"],
+    "Faiyum": ["Faiyum", "Senoures", "Tamiya", "Itsa"],
+    "Luxor": ["Luxor", "Armant", "Esna"],
+    "Minya": ["Minya", "Maghagha", "Mallawi", "Abu Qurqas", "Samalut"],
+    "Qena": ["Qena", "Nag Hammadi", "Dishna", "Qus"],
+    "Sohag": ["Sohag", "Akhmin", "Girga", "Tahta", "Dar El Salam"],
+    "Damietta": ["Damietta", "Ras El Bar", "Faraskour", "Kafr Saad"],
+    "Kafr El Sheikh": ["Kafr El Sheikh", "Desouk", "Biyala", "Metoubas"],
+    "Matrouh": ["Mersa Matruh", "Siwa", "El Alamein"],
+    "Red Sea": ["Hurghada", "Safaga", "Quseir", "Marsa Alam"],
+    "South Sinai": ["Sharm El Sheikh", "Dahab", "Nuweiba", "Saint Catherine", "Taba"],
+    "North Sinai": ["Arish", "Sheikh Zuweid", "Rafah"],
+    "New Valley": ["Kharga", "Dakhla", "Farafra", "Baris"],
+}
 
 function BroadcastDialog({ open, onOpenChange, organizations = [] }) {
     const [form, setForm] = useState({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info", org_id: "all" });
@@ -51,8 +81,10 @@ function BroadcastDialog({ open, onOpenChange, organizations = [] }) {
             await api.post("/notifications/system", form);
             onOpenChange(false);
             setForm({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info", org_id: "all" });
+            toast.success("Announcement sent successfully");
         } catch (err) {
             console.error(err);
+            toast.error(err.response?.data?.message || "Failed to send announcement");
         } finally {
             setSending(false);
         }
@@ -172,7 +204,7 @@ function ConfirmDeleteDialog({ org, open, onOpenChange, onConfirm }) {
 }
 
 function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
-    const [form, setForm] = useState({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "" })
+    const [form, setForm] = useState({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "", governorate: "", city: "" })
     const [creating, setCreating] = useState(false)
 
     const handleCreate = async () => {
@@ -188,22 +220,26 @@ function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
                 admin_email: form.admin_email,
                 admin_password: form.admin_password,
                 admin_first_name: form.admin_first_name,
-                admin_last_name: form.admin_last_name
+                admin_last_name: form.admin_last_name,
+                governorate: form.governorate || undefined,
+                city: form.city || undefined
             })
-            if (res.data.success) {
-                if (form.plan_id && plan && plan.name !== "free") {
-                    await api.post("/subscriptions", {
-                        organization_id: res.data.data.organization._id,
-                        plan_id: form.plan_id,
-                        payment_method: "cash"
-                    })
+                if (res.data.success) {
+                    if (form.plan_id && plan && plan.name !== "free") {
+                        await api.post("/subscriptions", {
+                            organization_id: res.data.data.organization._id,
+                            plan_id: form.plan_id,
+                            payment_method: "cash"
+                        })
+                    }
+                    onOrgCreated(res.data.data.organization)
+                    onOpenChange(false)
+                    setForm({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "" })
+                    toast.success(`Organization "${res.data.data.organization.name}" created successfully`)
                 }
-                onOrgCreated(res.data.data.organization)
-                onOpenChange(false)
-                setForm({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "" })
-            }
-        } catch (err) {
-            console.error(err)
+            } catch (err) {
+                console.error(err)
+                toast.error(err.response?.data?.message || "Failed to create organization")
         } finally {
             setCreating(false)
         }
@@ -241,6 +277,30 @@ function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
                                                     {p.label} - ${p.price}/{p.duration_days}d
                                                 </SelectItem>
                                             ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-muted-foreground mb-1 block">Governorate</label>
+                                    <Select value={form.governorate} onValueChange={(v) => setForm({ ...form, governorate: v, city: '' })}>
+                                        <SelectTrigger className="rounded-xl bg-muted/50 border-transparent focus:bg-transparent"><SelectValue placeholder="Select governorate" /></SelectTrigger>
+                                        <SelectContent className="rounded-xl max-h-[200px]">
+                                            {EGYPT_GOVERNORATES.map(gov => (
+                                                <SelectItem key={gov} value={gov} className="rounded-lg">{gov}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-muted-foreground mb-1 block">City</label>
+                                    <Select value={form.city} onValueChange={(v) => setForm({ ...form, city: v })}>
+                                        <SelectTrigger className="rounded-xl bg-muted/50 border-transparent focus:bg-transparent"><SelectValue placeholder={form.governorate ? 'Select city' : 'Select governorate first'} /></SelectTrigger>
+                                        <SelectContent className="rounded-xl max-h-[200px]">
+                                            {form.governorate ? EGYPT_CITIES_BY_GOV[form.governorate]?.map(city => (
+                                                <SelectItem key={city} value={city} className="rounded-lg">{city}</SelectItem>
+                                            )) : (
+                                                <div className="p-2 text-sm text-muted-foreground text-center">Select a governorate first</div>
+                                            )}
                                         </SelectContent>
                                     </Select>
                                 </div>
@@ -341,9 +401,11 @@ function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentReco
                 onOpenChange(false)
                 setForm({ amount: "", payment_method: "cash", notes: "", receipt_image: "" })
                 setSelectedSub("")
+                toast.success(`Payment of $${form.amount} recorded successfully`)
             }
         } catch (err) {
             console.error(err)
+            toast.error(err.response?.data?.message || "Failed to record payment")
         } finally {
             setRecording(false)
         }
@@ -559,6 +621,171 @@ function SectionHeader({ title, description, children }: { title: string; descri
     )
 }
 
+function formatLogDetails(details: any): string {
+    if (!details) return '-';
+    if (typeof details === 'string') return details;
+    if (typeof details !== 'object') return String(details);
+
+    const skipKeys = new Set(['_id', 'id', '__v', 'createdAt', 'updatedAt', 'created_by', 'org_id', 'file_url']);
+
+    const entries = Object.entries(details)
+        .filter(([k]) => !skipKeys.has(k) && !k.startsWith('_') && details[k] !== null && details[k] !== undefined && details[k] !== '')
+        .map(([k, v]) => {
+            if (typeof v === 'object') return `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? `[${v.length}]` : '{...}'}`;
+            if (typeof v === 'boolean') return v ? k.replace(/_/g, ' ') : null;
+            return `${k.replace(/_/g, ' ')}: ${v}`;
+        })
+        .filter(Boolean) as string[];
+
+    return entries.slice(0, 5).join(', ') || '-';
+}
+
+function LoggerTable() {
+    const [logs, setLogs] = useState<any[]>([])
+    const [loading, setLoading] = useState(true)
+    const [page, setPage] = useState(1)
+    const [totalPages, setTotalPages] = useState(1)
+    const [type, setType] = useState("all")
+    const [search, setSearch] = useState("")
+    const [filterDate, setFilterDate] = useState("")
+    const limit = 20
+
+    const fetchLogs = useCallback(async () => {
+        setLoading(true)
+        try {
+            const params: any = { page, limit }
+            if (type !== "all") params.type = type
+            if (search) params.search = search
+            if (filterDate) {
+                params.startDate = filterDate
+                params.endDate = filterDate
+            }
+            const res = await api.get("/dashboard/activities", { params })
+            const payload = res.data.data
+            setLogs(payload?.activities || [])
+            setTotalPages(payload?.pagination?.total_pages || 1)
+        } catch { /* silent */ }
+        setLoading(false)
+    }, [page, type, search, filterDate])
+
+    useEffect(() => { fetchLogs() }, [fetchLogs])
+
+    const actionBadge = (action: string) => {
+        const styles: Record<string, string> = {
+            CREATE: "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400",
+            UPDATE: "bg-blue-500/20 text-blue-600 dark:text-blue-400",
+            DELETE: "bg-red-500/20 text-red-600 dark:text-red-400",
+            LOGIN: "bg-violet-500/20 text-violet-600 dark:text-violet-400",
+            LOGOUT: "bg-gray-500/20 text-gray-600 dark:text-gray-400",
+        }
+        return styles[action] || "bg-primary/10 text-primary"
+    }
+
+    return (
+        <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
+                <div className="relative flex-1 min-w-[180px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                        placeholder="Search target or actor..."
+                        className="pl-9 h-9 rounded-xl text-sm bg-background"
+                        value={search}
+                        onChange={e => { setSearch(e.target.value); setPage(1) }}
+                    />
+                </div>
+                <FilterMenu
+                    label="Action"
+                    options={['CREATE', 'UPDATE', 'DELETE', 'LOGIN', 'LOGOUT']}
+                    currentValue={type}
+                    onSelect={v => { setType(v || 'all'); setPage(1) }}
+                    className="w-36 h-9"
+                />
+                <Input
+                    type="date"
+                    className="w-36 h-9 rounded-xl text-sm bg-background"
+                    value={filterDate}
+                    onChange={e => { setFilterDate(e.target.value); setPage(1) }}
+                />
+            </div>
+
+            <div className="rounded-2xl border border-border/40 overflow-hidden">
+                <div className="overflow-x-auto">
+                    <Table>
+                        <TableHeader>
+                            <TableRow className="bg-muted/30">
+                                <TableHead className="text-xs font-semibold w-40">Date & Time</TableHead>
+                                <TableHead className="text-xs font-semibold">Actor</TableHead>
+                                <TableHead className="text-xs font-semibold w-24">Action</TableHead>
+                                <TableHead className="text-xs font-semibold">Target</TableHead>
+                                <TableHead className="text-xs font-semibold">Details</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableRow>
+                                    <TableCell colSpan={5} className="text-center py-12">
+                                        <LoadingSpinner />
+                                    </TableCell>
+                                </TableRow>
+                            ) : logs.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={5} className="text-center py-12 text-muted-foreground text-sm">
+                                        No activity logs found.
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                logs.map((log: any, i: number) => (
+                                    <TableRow key={log._id || i} className="hover:bg-muted/20">
+                                        <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                                            {new Date(log.date || log.createdAt).toLocaleString()}
+                                        </TableCell>
+                                        <TableCell className="text-sm font-medium max-w-[160px] truncate" title={log.actor}>{log.actor || '-'}</TableCell>
+                                        <TableCell>
+                                            <span className={cn("inline-block px-2 py-0.5 rounded-md text-[11px] font-bold", actionBadge(log.action))}>
+                                                {log.action}
+                                            </span>
+                                        </TableCell>
+                                        <TableCell className="text-sm max-w-[200px] truncate">{log.target || '-'}</TableCell>
+                                        <TableCell className="text-xs text-muted-foreground max-w-[250px] truncate">
+                                            {log.details ? formatLogDetails(log.details) : '-'}
+                                        </TableCell>
+                                    </TableRow>
+                                ))
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+            </div>
+
+            {totalPages > 1 && (
+                <div className="flex items-center justify-center gap-2 pt-2">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-xl h-8 text-xs"
+                        disabled={page <= 1}
+                        onClick={() => setPage(p => Math.max(1, p - 1))}
+                    >
+                        Previous
+                    </Button>
+                    <span className="text-xs text-muted-foreground px-3">
+                        Page {page} of {totalPages}
+                    </span>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-xl h-8 text-xs"
+                        disabled={page >= totalPages}
+                        onClick={() => setPage(p => p + 1)}
+                    >
+                        Next
+                    </Button>
+                </div>
+            )}
+        </div>
+    )
+}
+
 export default function OwnerDashboardPage() {
     const router = useRouter()
     const { user, token, initialized } = useAppSelector((state) => state.auth)
@@ -582,13 +809,17 @@ export default function OwnerDashboardPage() {
     const [selectedPlan, setSelectedPlan] = useState("all")
     const [subSearchQuery, setSubSearchQuery] = useState("")
     const [subStatusFilter, setSubStatusFilter] = useState("all")
+    const [subPlanFilter, setSubPlanFilter] = useState("all")
     const [copiedId, setCopiedId] = useState(null)
     const [editPlanTarget, setEditPlanTarget] = useState(null)
     const [cancelTarget, setCancelTarget] = useState<string | null>(null)
+    const [suspendTarget, setSuspendTarget] = useState<string | null>(null)
+    const [createPlanOpen, setCreatePlanOpen] = useState(false)
     const [paySearchQuery, setPaySearchQuery] = useState("")
     const [payStatusFilter, setPayStatusFilter] = useState("all")
     const [payMethodFilter, setPayMethodFilter] = useState("all")
     const [orgStatusFilter, setOrgStatusFilter] = useState("all")
+    const [chartData, setChartData] = useState([])
     // Messaging state
     const [conversations, setConversations] = useState([])
     const [contacts, setContacts] = useState([])
@@ -596,7 +827,41 @@ export default function OwnerDashboardPage() {
     const [chatMessages, setChatMessages] = useState([])
     const [chatLoading, setChatLoading] = useState(false)
     const [contactSearch, setContactSearch] = useState("")
-    
+    const [pinnedChats, setPinnedChats] = useState<string[]>(() => {
+        if (typeof window !== 'undefined') {
+            const stored = localStorage.getItem('pinnedChats');
+            return stored ? JSON.parse(stored) : [];
+        }
+        return [];
+    })
+
+    useEffect(() => {
+        localStorage.setItem('pinnedChats', JSON.stringify(pinnedChats));
+    }, [pinnedChats]);
+
+    const togglePin = useCallback((id: string) => {
+        setPinnedChats(prev =>
+            prev.includes(id) ? prev.filter(p => p !== id) : [...prev, id]
+        );
+    }, []);
+
+    // Sort lists by pinned status
+    const sortedConversations = [...conversations].sort((a: any, b: any) => {
+        const aPin = pinnedChats.includes(a.partner?._id);
+        const bPin = pinnedChats.includes(b.partner?._id);
+        if (aPin && !bPin) return -1;
+        if (!aPin && bPin) return 1;
+        return 0;
+    });
+
+    const sortedContacts = [...contacts].sort((a: any, b: any) => {
+        const aPin = pinnedChats.includes(a._id);
+        const bPin = pinnedChats.includes(b._id);
+        if (aPin && !bPin) return -1;
+        if (!aPin && bPin) return 1;
+        return 0;
+    });
+
     // Pagination states
     const [orgPage, setOrgPage] = useState(1)
     const [subPage, setSubPage] = useState(1)
@@ -606,42 +871,23 @@ export default function OwnerDashboardPage() {
     const fetchData = useCallback(async () => {
         setLoading(true)
         try {
-            const [statsRes, orgsRes, subsRes, paymentsRes] = await Promise.all([
+            const [statsRes, orgsRes, subsRes, paymentsRes, chartRes] = await Promise.all([
                 api.get("/organizations/global-stats"),
                 api.get("/organizations?limit=100"),
                 api.get("/subscriptions/history?limit=100"),
-                api.get("/payments/history?limit=100")
+                api.get("/payments/history?limit=100"),
+                api.get("/organizations/revenue-chart")
             ])
             if (statsRes.data.success) setStats(statsRes.data.data)
+            if (chartRes.data.success) setChartData(chartRes.data.data)
             if (orgsRes.data.success) setOrganizations(orgsRes.data.data.organizations || [])
             
             if (subsRes.data.success) {
-                const fetchedSubs = subsRes.data.data.subscriptions || [];
-                if (fetchedSubs.length === 0) {
-                    // Inject temporary dummy data for visualization
-                    setSubscriptions([
-                        { _id: "sub_1", organization: { _id: "org_1", name: "Al-Andalus International School" }, plan_name: "Premium", status: "active", start_date: "2026-01-01", end_date: "2027-01-01", price: 5000 },
-                        { _id: "sub_2", organization: { _id: "org_2", name: "Pioneers Language Academy" }, plan_name: "Basic", status: "expired", start_date: "2025-05-01", end_date: "2026-05-01", price: 2000 },
-                        { _id: "sub_3", organization: { _id: "org_3", name: "Future Leaders School" }, plan_name: "Pro", status: "suspended", start_date: "2026-03-15", end_date: "2027-03-15", price: 3500 },
-                    ])
-                } else {
-                    setSubscriptions(fetchedSubs)
-                }
+                setSubscriptions(subsRes.data.data.subscriptions || [])
             }
             
             if (paymentsRes.data.success) {
-                const fetchedPayments = paymentsRes.data.data.payments || [];
-                if (fetchedPayments.length === 0) {
-                    // Inject temporary dummy data for visualization
-                    setPayments([
-                        { _id: "pay_789xcz", organization: { _id: "org_1", name: "Al-Andalus International School" }, amount: 5000, payment_method: "bank_transfer", status: "completed", created_at: "2026-01-02T10:30:00Z" },
-                        { _id: "pay_456abc", organization: { _id: "org_3", name: "Future Leaders School" }, amount: 3500, payment_method: "credit_card", status: "completed", created_at: "2026-03-15T14:15:00Z" },
-                        { _id: "pay_123qwe", organization: { _id: "org_2", name: "Pioneers Language Academy" }, amount: 2000, payment_method: "cash", status: "completed", created_at: "2025-05-01T09:00:00Z" },
-                        { _id: "pay_999xyz", organization: { _id: "org_4", name: "Creative Minds Kindergarten" }, amount: 1500, payment_method: "digital_wallet", status: "completed", created_at: "2026-06-01T11:20:00Z" },
-                    ])
-                } else {
-                    setPayments(fetchedPayments)
-                }
+                setPayments(paymentsRes.data.data.payments || [])
             }
         } catch (err) {
             console.error(err)
@@ -791,7 +1037,7 @@ export default function OwnerDashboardPage() {
     const handleCancelSubscription = async (subId) => {
         setActionLoading(subId)
         try {
-            const res = await api.patch(`/subscriptions/${subId}/suspend`)
+            const res = await api.patch(`/subscriptions/${subId}/cancel`)
             if (res.data.success) {
                 setSubscriptions(prev => prev.map(s => s._id === subId ? { ...s, status: "cancelled" } : s))
                 toast.success("Subscription cancelled")
@@ -975,10 +1221,13 @@ export default function OwnerDashboardPage() {
         return matchesSearch && matchesPlan && matchesStatus
     })
 
+    const uniquePlans = [...new Set(subscriptions.map((s: any) => s.plan_name).filter(Boolean))] as string[];
+
     const filteredSubscriptions = subscriptions.filter(sub => {
         const nameMatch = sub.organization?.name?.toLowerCase().includes(subSearchQuery.toLowerCase());
         const statusMatch = subStatusFilter === "all" || sub.status === subStatusFilter;
-        return nameMatch && statusMatch;
+        const planMatch = subPlanFilter === "all" || sub.plan_name === subPlanFilter;
+        return nameMatch && statusMatch && planMatch;
     });
 
     const filteredPayments = payments.filter(pay => {
@@ -997,7 +1246,7 @@ export default function OwnerDashboardPage() {
 
     // Reset pagination when filters change
     useEffect(() => setOrgPage(1), [searchQuery, selectedPlan, orgStatusFilter]);
-    useEffect(() => setSubPage(1), [subSearchQuery, subStatusFilter]);
+    useEffect(() => setSubPage(1), [subSearchQuery, subStatusFilter, subPlanFilter]);
     useEffect(() => setPayPage(1), [paySearchQuery, payStatusFilter, payMethodFilter]);
 
     const getStatusBadge = (status) => {
@@ -1037,6 +1286,8 @@ export default function OwnerDashboardPage() {
         { id: "payments", label: "Payments", icon: DollarSign },
         { id: "plans", label: "Plans & Pricing", icon: Wallet },
         { id: "messages", label: "Messages", icon: MessageSquare },
+        { id: "activities", label: "Activities", icon: Activity },
+        { id: "map", label: "Map View", icon: MapPin },
         { id: "templates", label: "Templates", icon: Palette },
     ]
 
@@ -1141,7 +1392,7 @@ export default function OwnerDashboardPage() {
                                         </CardHeader>
                                         <CardContent className="h-[320px] pt-4">
                                             <ResponsiveContainer width="100%" height="100%">
-                                                <BarChart data={CHART_DATA} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="opacity-10" />
                                                     <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: 500 }} className="text-muted-foreground" dy={10} />
                                                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: 500 }} className="text-muted-foreground" tickFormatter={(value) => `$${value}`} />
@@ -1204,12 +1455,6 @@ export default function OwnerDashboardPage() {
                             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
                                     <SectionHeader title="Organizations" description="Manage all registered organizations.">
-                                        <Button variant="outline" className="rounded-xl" onClick={handleExportOrgs}>
-                                            <Download className="h-4 w-4 mr-2" /> Export CSV
-                                        </Button>
-                                        <Button variant="outline" className="rounded-xl" onClick={handleExportOrgsPDF}>
-                                            <Download className="h-4 w-4 mr-2" /> Export PDF
-                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -1219,24 +1464,20 @@ export default function OwnerDashboardPage() {
                                                 onChange={(e) => setSearchQuery(e.target.value)}
                                             />
                                         </div>
-                                        <Select value={selectedPlan} onValueChange={setSelectedPlan}>
-                                            <SelectTrigger className="w-[130px] rounded-xl bg-background border-transparent shadow-inner h-9 text-sm"><SelectValue placeholder="All Plans" /></SelectTrigger>
-                                            <SelectContent className="rounded-xl">
-                                                <SelectItem value="all" className="rounded-lg">All Plans</SelectItem>
-                                                {Object.entries(PLAN_LABELS).map(([k, v]) => (
-                                                    <SelectItem key={k} value={k} className="rounded-lg">{v}</SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <Select value={orgStatusFilter} onValueChange={setOrgStatusFilter}>
-                                            <SelectTrigger className="w-[130px] rounded-xl bg-background border-transparent shadow-inner h-9 text-sm"><SelectValue placeholder="Status" /></SelectTrigger>
-                                            <SelectContent className="rounded-xl">
-                                                <SelectItem value="all" className="rounded-lg">All Statuses</SelectItem>
-                                                <SelectItem value="pending" className="rounded-lg">Pending</SelectItem>
-                                                <SelectItem value="active" className="rounded-lg">Active</SelectItem>
-                                                <SelectItem value="blocked" className="rounded-lg">Blocked</SelectItem>
-                                            </SelectContent>
-                                        </Select>
+                                        <FilterMenu
+                                            label="Plan"
+                                            options={Object.entries(PLAN_LABELS).map(([value, label]) => ({ label, value }))}
+                                            currentValue={selectedPlan}
+                                            onSelect={v => setSelectedPlan(v || 'all')}
+                                            className="w-[130px] h-9"
+                                        />
+                                        <FilterMenu
+                                            label="Status"
+                                            options={['pending', 'active', 'blocked']}
+                                            currentValue={orgStatusFilter}
+                                            onSelect={v => setOrgStatusFilter(v || 'all')}
+                                            className="w-[130px] h-9"
+                                        />
                                     </SectionHeader>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm text-left">
@@ -1357,12 +1598,6 @@ export default function OwnerDashboardPage() {
                             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
                                     <SectionHeader title="Subscriptions" description="Manage organization plans.">
-                                        <Button variant="outline" className="rounded-xl" onClick={handleExportSubs}>
-                                            <Download className="h-4 w-4 mr-2" /> Export CSV
-                                        </Button>
-                                        <Button variant="outline" className="rounded-xl" onClick={handleExportSubsPDF}>
-                                            <Download className="h-4 w-4 mr-2" /> Export PDF
-                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -1372,16 +1607,20 @@ export default function OwnerDashboardPage() {
                                                 onChange={(e) => setSubSearchQuery(e.target.value)}
                                             />
                                         </div>
-                                        <Select value={subStatusFilter} onValueChange={setSubStatusFilter}>
-                                            <SelectTrigger className="w-[130px] rounded-xl bg-background border-transparent shadow-inner h-9 text-sm"><SelectValue placeholder="Status" /></SelectTrigger>
-                                            <SelectContent className="rounded-xl">
-                                                <SelectItem value="all" className="rounded-lg">All Statuses</SelectItem>
-                                                <SelectItem value="active" className="rounded-lg">Active</SelectItem>
-                                                <SelectItem value="expired" className="rounded-lg">Expired</SelectItem>
-                                                <SelectItem value="suspended" className="rounded-lg">Suspended</SelectItem>
-                                                <SelectItem value="cancelled" className="rounded-lg">Cancelled</SelectItem>
-                                            </SelectContent>
-                                        </Select>
+                                        <FilterMenu
+                                            label="Status"
+                                            options={['active', 'expired', 'suspended', 'cancelled']}
+                                            currentValue={subStatusFilter}
+                                            onSelect={v => setSubStatusFilter(v || 'all')}
+                                            className="w-[130px] h-9"
+                                        />
+                                        <FilterMenu
+                                            label="Plan"
+                                            options={uniquePlans}
+                                            currentValue={subPlanFilter}
+                                            onSelect={v => setSubPlanFilter(v || 'all')}
+                                            className="w-[130px] h-9"
+                                        />
                                     </SectionHeader>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm text-left">
@@ -1427,7 +1666,7 @@ export default function OwnerDashboardPage() {
                                                                         <span style={{ color: '#e5e7eb' }}>Edit Plan</span>
                                                                     </DropdownMenuItem>
                                                                     {sub.status !== "suspended" && (
-                                                                        <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => handleSuspendSubscription(sub._id)}>
+                                                                        <DropdownMenuItem className="rounded-lg cursor-pointer font-medium" onClick={() => setSuspendTarget(sub._id)}>
                                                                             <Ban className="h-4 w-4 mr-2" style={{ color: '#fbbf24' }} />
                                                                             <span style={{ color: '#fbbf24' }}>Suspend</span>
                                                                         </DropdownMenuItem>
@@ -1469,12 +1708,6 @@ export default function OwnerDashboardPage() {
                             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
                                     <SectionHeader title="Payment Ledger" description="Comprehensive record of all transactions.">
-                                        <Button variant="outline" className="rounded-xl" onClick={handleExportPayments}>
-                                            <Download className="h-4 w-4 mr-2" /> Export CSV
-                                        </Button>
-                                        <Button variant="outline" className="rounded-xl" onClick={handleExportPaymentsPDF}>
-                                            <Download className="h-4 w-4 mr-2" /> Export PDF
-                                        </Button>
                                         <div className="relative flex-1 sm:max-w-[200px]">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                             <Input
@@ -1484,26 +1717,20 @@ export default function OwnerDashboardPage() {
                                                 onChange={(e) => setPaySearchQuery(e.target.value)}
                                             />
                                         </div>
-                                        <Select value={payStatusFilter} onValueChange={setPayStatusFilter}>
-                                            <SelectTrigger className="w-[130px] rounded-xl bg-background border-transparent shadow-inner h-9 text-sm"><SelectValue placeholder="Status" /></SelectTrigger>
-                                            <SelectContent className="rounded-xl">
-                                                <SelectItem value="all" className="rounded-lg">All Statuses</SelectItem>
-                                                <SelectItem value="completed" className="rounded-lg">Completed</SelectItem>
-                                                <SelectItem value="pending" className="rounded-lg">Pending</SelectItem>
-                                                <SelectItem value="failed" className="rounded-lg">Failed</SelectItem>
-                                                <SelectItem value="refunded" className="rounded-lg">Refunded</SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                            <Select value={payMethodFilter} onValueChange={setPayMethodFilter}>
-                                                <SelectTrigger className="w-[140px] rounded-xl bg-background border-transparent shadow-inner h-9 text-sm"><SelectValue placeholder="Method" /></SelectTrigger>
-                                                <SelectContent className="rounded-xl">
-                                                    <SelectItem value="all" className="rounded-lg">All Methods</SelectItem>
-                                                    <SelectItem value="bank_transfer" className="rounded-lg">Bank Transfer</SelectItem>
-                                                    <SelectItem value="credit_card" className="rounded-lg">Credit Card</SelectItem>
-                                                    <SelectItem value="cash" className="rounded-lg">Cash</SelectItem>
-                                                    <SelectItem value="digital_wallet" className="rounded-lg">Digital Wallet</SelectItem>
-                                                </SelectContent>
-                                            </Select>
+                                        <FilterMenu
+                                            label="Status"
+                                            options={['completed', 'pending', 'failed', 'refunded']}
+                                            currentValue={payStatusFilter}
+                                            onSelect={v => setPayStatusFilter(v || 'all')}
+                                            className="w-[130px] h-9"
+                                        />
+                                        <FilterMenu
+                                            label="Method"
+                                            options={['bank_transfer', 'credit_card', 'cash', 'digital_wallet']}
+                                            currentValue={payMethodFilter}
+                                            onSelect={v => setPayMethodFilter(v || 'all')}
+                                            className="w-[140px] h-9"
+                                        />
                                     </SectionHeader>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm text-left">
@@ -1578,13 +1805,22 @@ export default function OwnerDashboardPage() {
                                         <h2 className="text-xl font-black" style={{ color: '#ffffff' }}>Plans & Pricing</h2>
                                         <p className="text-sm mt-0.5" style={{ color: '#9ca3af' }}>Control subscription tiers, pricing, and feature limits.</p>
                                     </div>
-                                    <Button
-                                        variant="outline"
-                                        className="rounded-xl gap-2"
-                                        onClick={() => fetchPlans()}
-                                    >
-                                        <RefreshCw className="h-4 w-4" /> Refresh Plans
-                                    </Button>
+                                    <div className="flex gap-2">
+                                        <Button
+                                            variant="outline"
+                                            className="rounded-xl gap-2"
+                                            onClick={() => setCreatePlanOpen(true)}
+                                        >
+                                            <PlusCircle className="h-4 w-4" /> Create Plan
+                                        </Button>
+                                        <Button
+                                            variant="outline"
+                                            className="rounded-xl gap-2"
+                                            onClick={() => fetchPlans()}
+                                        >
+                                            <RefreshCw className="h-4 w-4" /> Refresh Plans
+                                        </Button>
+                                    </div>
                                 </div>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
@@ -1717,7 +1953,7 @@ export default function OwnerDashboardPage() {
                                                 {conversations.length > 0 && (
                                                     <div>
                                                         <p className="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Recent</p>
-                                                        {conversations
+                                                        {sortedConversations
                                                             .filter((c: any) => {
                                                                 const name = `${c.partner?.personal_info?.first_name || ''} ${c.partner?.personal_info?.last_name || ''} ${c.partner?.username || ''}`.toLowerCase()
                                                                 return name.includes(contactSearch.toLowerCase())
@@ -1726,15 +1962,26 @@ export default function OwnerDashboardPage() {
                                                                 const p = conv.partner
                                                                 const fullName = `${p?.personal_info?.first_name || ''} ${p?.personal_info?.last_name || ''}`.trim() || p?.username
                                                                 const isSelected = selectedContact?._id === p?._id
+                                                                const isPinned = pinnedChats.includes(p?._id)
                                                                 return (
                                                                     <button
                                                                         key={p?._id}
                                                                         onClick={() => openChat(p)}
                                                                         className={cn(
-                                                                            "w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left",
+                                                                            "w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left relative group",
                                                                             isSelected && "bg-primary/10 border-r-2 border-primary"
                                                                         )}
                                                                     >
+                                                                        <span
+                                                                            onClick={(e) => { e.stopPropagation(); togglePin(p?._id) }}
+                                                                            className={cn(
+                                                                                "absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-accent z-10 cursor-pointer",
+                                                                                isPinned && "opacity-100"
+                                                                            )}
+                                                                            title={isPinned ? "Unpin" : "Pin"}
+                                                                        >
+                                                                            <Pin className={cn("w-3 h-3", isPinned && "fill-primary text-primary rotate-45")} />
+                                                                        </span>
                                                                         <div className="relative shrink-0">
                                                                             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary/20 to-blue-500/20 flex items-center justify-center font-bold text-primary text-sm">
                                                                                 {(fullName?.[0] || '?').toUpperCase()}
@@ -1747,9 +1994,9 @@ export default function OwnerDashboardPage() {
                                                                         </div>
                                                                         <div className="flex-1 min-w-0">
                                                                             <p className="text-sm font-semibold truncate">{fullName}</p>
-                                                                            <p className="text-[11px] text-muted-foreground truncate">
-                                                                                {conv.lastMessage?.content || '—'}
-                                                                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                                                {conv.lastMessage?.isDeleted ? '🚫 Message deleted' : conv.lastMessage?.content || '—'}
+                                            </p>
                                                                         </div>
                                                                     </button>
                                                                 )
@@ -1759,7 +2006,7 @@ export default function OwnerDashboardPage() {
                                                 {/* All org contacts */}
                                                 <div>
                                                     <p className="px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">All Organizations</p>
-                                                    {contacts
+                                                    {sortedContacts
                                                         .filter((c: any) => {
                                                             const name = `${c.personal_info?.first_name || ''} ${c.personal_info?.last_name || ''} ${c.username || ''} ${c.org_id?.name || ''}`.toLowerCase()
                                                             return name.includes(contactSearch.toLowerCase())
@@ -1767,15 +2014,26 @@ export default function OwnerDashboardPage() {
                                                         .map((contact: any) => {
                                                             const fullName = `${contact.personal_info?.first_name || ''} ${contact.personal_info?.last_name || ''}`.trim() || contact.username
                                                             const isSelected = selectedContact?._id === contact._id
+                                                            const isPinned = pinnedChats.includes(contact._id)
                                                             return (
                                                                 <button
                                                                     key={contact._id}
                                                                     onClick={() => openChat(contact)}
                                                                     className={cn(
-                                                                        "w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left",
+                                                                        "w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors text-left relative group",
                                                                         isSelected && "bg-primary/10 border-r-2 border-primary"
                                                                     )}
                                                                 >
+                                                                    <span
+                                                                        onClick={(e) => { e.stopPropagation(); togglePin(contact._id) }}
+                                                                        className={cn(
+                                                                            "absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-accent z-10 cursor-pointer",
+                                                                            isPinned && "opacity-100"
+                                                                        )}
+                                                                        title={isPinned ? "Unpin" : "Pin"}
+                                                                    >
+                                                                        <Pin className={cn("w-3 h-3", isPinned && "fill-primary text-primary rotate-45")} />
+                                                                    </span>
                                                                     <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500/20 to-purple-500/20 flex items-center justify-center font-bold text-violet-600 dark:text-violet-400 text-sm shrink-0">
                                                                         {(fullName?.[0] || '?').toUpperCase()}
                                                                     </div>
@@ -1825,6 +2083,60 @@ export default function OwnerDashboardPage() {
                             </div>
                         )}
 
+                        {activeTab === "activities" && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-4">
+                                <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
+                                    <CardHeader className="pb-3">
+                                        <CardTitle className="text-xl flex items-center gap-2">
+                                            <Activity className="h-5 w-5 text-primary" />
+                                            Activities
+                                        </CardTitle>
+                                        <CardDescription>Track all platform-wide actions, changes, and events.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <LoggerTable />
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        )}
+
+                        {activeTab === "map" && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-4">
+                                <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden">
+                                    <CardHeader className="pb-3 flex flex-row items-center justify-between">
+                                        <div>
+                                            <CardTitle className="text-xl flex items-center gap-2">
+                                                <MapPin className="h-5 w-5 text-primary" />
+                                                Schools Map
+                                            </CardTitle>
+                                            <CardDescription>Geographic distribution of schools across Egypt.</CardDescription>
+                                        </div>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="rounded-xl gap-2"
+                                            onClick={async () => {
+                                                try {
+                                                    await api.post("/organizations/seed-locations");
+                                                    toast.success("School locations seeded on the map!");
+                                                    window.location.reload();
+                                                } catch (e: any) {
+                                                    toast.error(e.response?.data?.message || "Failed to seed locations");
+                                                }
+                                            }}
+                                        >
+                                            <MapPin className="h-4 w-4" /> Seed Locations
+                                        </Button>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <div className="h-[600px] w-full rounded-2xl overflow-hidden border">
+                                            <OwnerMap />
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        )}
+
                         {activeTab === "templates" && (
                             <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                                 <Card className="rounded-3xl border-0 shadow-sm bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xl overflow-hidden p-8 text-center min-h-[400px] flex flex-col items-center justify-center">
@@ -1866,6 +2178,11 @@ export default function OwnerDashboardPage() {
                     fetchData()
                 }}
             />
+            <CreatePlanDialog
+                open={createPlanOpen}
+                onOpenChange={setCreatePlanOpen}
+                onCreated={() => fetchPlans()}
+            />
             <EditPlanDialog
                 open={!!editPlanTarget}
                 onOpenChange={(v) => !v && setEditPlanTarget(null)}
@@ -1875,13 +2192,33 @@ export default function OwnerDashboardPage() {
                     setEditPlanTarget(null)
                 }}
             />
-            <CancelConfirmDialog
+            <ConfirmActionDialog
                 open={!!cancelTarget}
                 onOpenChange={(v) => !v && setCancelTarget(null)}
                 onConfirm={() => {
                     if (cancelTarget) handleCancelSubscription(cancelTarget)
                     setCancelTarget(null)
                 }}
+                title="Cancel Subscription"
+                description="Are you sure you want to cancel this subscription? This action cannot be undone."
+                confirmText="Yes, Cancel"
+                confirmColor="bg-red-600 hover:bg-red-700"
+                icon={<XCircle className="h-5 w-5" />}
+                iconBg="bg-red-500/10 text-red-500"
+            />
+            <ConfirmActionDialog
+                open={!!suspendTarget}
+                onOpenChange={(v) => !v && setSuspendTarget(null)}
+                onConfirm={() => {
+                    if (suspendTarget) handleSuspendSubscription(suspendTarget)
+                    setSuspendTarget(null)
+                }}
+                title="Suspend Subscription"
+                description="Are you sure you want to suspend this subscription? The organization will lose access to premium features."
+                confirmText="Yes, Suspend"
+                confirmColor="bg-amber-600 hover:bg-amber-700"
+                icon={<Ban className="h-5 w-5" />}
+                iconBg="bg-amber-500/10 text-amber-500"
             />
         </div>
     )
@@ -2069,27 +2406,304 @@ function EditPlanDialog({ open, onOpenChange, plan, onSaved }) {
     )
 }
 
-function CancelConfirmDialog({ open, onOpenChange, onConfirm }: { open: boolean; onOpenChange: (v: boolean) => void; onConfirm: () => void }) {
+function CreatePlanDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; onCreated: () => void }) {
+    const [form, setForm] = useState({ name: "", label: "", price: "", duration_days: "30", max_students: "50", max_classes: "3", max_products: "5", features: "", is_active: true });
+    const [saving, setSaving] = useState(false);
+
+    const handleCreate = async () => {
+        if (!form.name || !form.label || !form.price) return;
+        setSaving(true);
+        try {
+            const features = form.features.split('\n').map(f => f.trim()).filter(Boolean);
+            const res = await api.post("/subscriptions/plans", {
+                name: form.name,
+                label: form.label,
+                price: parseFloat(form.price),
+                duration_days: parseInt(form.duration_days),
+                max_students: parseInt(form.max_students) || 0,
+                max_classes: parseInt(form.max_classes) || 0,
+                max_products: parseInt(form.max_products) || 0,
+                features,
+                is_active: form.is_active
+            });
+            if (res.data.success) {
+                onOpenChange(false);
+                setForm({ name: "", label: "", price: "", duration_days: "30", max_students: "50", max_classes: "3", max_products: "5", features: "", is_active: true });
+                toast.success(`Plan "${res.data.data.label}" created`);
+                onCreated();
+            }
+        } catch (err: any) {
+            toast.error(err.response?.data?.message || "Failed to create plan");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setForm({ name: "", label: "", price: "", duration_days: "30", max_students: "50", max_classes: "3", max_products: "5", features: "", is_active: true }) }}>
+            <DialogContent className="sm:rounded-3xl border-0 shadow-2xl max-w-lg">
+                <form onSubmit={(e) => { e.preventDefault(); handleCreate(); }}>
+                    <DialogHeader>
+                        <DialogTitle className="text-xl flex items-center gap-2">
+                            <div className="p-2 bg-primary/10 text-primary rounded-xl"><PlusCircle className="h-5 w-5" /></div>
+                            New Subscription Plan
+                        </DialogTitle>
+                        <DialogDescription>Create a new subscription tier for organizations.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto no-scrollbar">
+                        <div className="grid grid-cols-2 gap-4">
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Plan Name *</label>
+                                <Input required className="rounded-xl" placeholder="e.g. premium" value={form.name} onChange={e => setForm({ ...form, name: e.target.value.toLowerCase().replace(/\s/g, '_') })} />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Display Label *</label>
+                                <Input required className="rounded-xl" placeholder="e.g. Premium" value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Price ($) *</label>
+                                <Input required type="number" min="0" step="0.01" className="rounded-xl" placeholder="0.00" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Duration (days) *</label>
+                                <Input required type="number" min="1" className="rounded-xl" placeholder="30" value={form.duration_days} onChange={e => setForm({ ...form, duration_days: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Max Students</label>
+                                <Input type="number" min="0" className="rounded-xl" placeholder="50" value={form.max_students} onChange={e => setForm({ ...form, max_students: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Max Classes</label>
+                                <Input type="number" min="0" className="rounded-xl" placeholder="3" value={form.max_classes} onChange={e => setForm({ ...form, max_classes: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-muted-foreground mb-1 block">Max Products</label>
+                                <Input type="number" min="0" className="rounded-xl" placeholder="5" value={form.max_products} onChange={e => setForm({ ...form, max_products: e.target.value })} />
+                            </div>
+                            <div className="flex items-end pb-2">
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" checked={form.is_active} onChange={e => setForm({ ...form, is_active: e.target.checked })} className="rounded" />
+                                    <span className="text-xs font-semibold text-muted-foreground">Active</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div>
+                            <label className="text-xs font-semibold text-muted-foreground mb-1 block">Features (one per line)</label>
+                            <textarea
+                                className="w-full rounded-xl border border-input bg-background p-3 text-sm min-h-[80px] resize-y"
+                                placeholder="Unlimited students&#10;Advanced analytics&#10;Priority support"
+                                value={form.features}
+                                onChange={e => setForm({ ...form, features: e.target.value })}
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button type="button" variant="ghost" className="rounded-xl" onClick={() => onOpenChange(false)}>Cancel</Button>
+                        <Button type="submit" className="rounded-xl" disabled={saving}>{saving ? "Creating..." : "Create Plan"}</Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function OwnerMap() {
+    const [orgs, setOrgs] = useState<any[]>([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        api.get("/organizations/map-data").then(r => {
+            if (r.data.success) setOrgs(r.data.data);
+        }).catch(() => {}).finally(() => setLoading(false));
+    }, []);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || loading) return;
+        (async () => {
+            const L = await import('leaflet');
+            await import('leaflet/dist/leaflet.css');
+
+            // Fix leaflet default icon paths
+            delete (L.Icon.Default.prototype as any)._getIconUrl;
+            L.Icon.Default.mergeOptions({
+                iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+                iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+                shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+            });
+
+            const container = document.getElementById('owner-map-container');
+            if (!container) return;
+
+            const map = L.map(container).setView([26.8206, 30.8025], 6); // Egypt center
+
+            // Satellite base with dark filter
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: '&copy; Esri, Earthstar Geographics',
+                maxZoom: 19,
+            }).addTo(map);
+
+            // Dark lines overlay
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                maxZoom: 19,
+                opacity: 0.15,
+            }).addTo(map);
+
+            // Arabic place name labels on top of satellite
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
+                maxZoom: 19,
+                opacity: 0.95,
+            }).addTo(map);
+
+            // Apply dark styling to satellite tiles
+            const style = document.createElement('style');
+            style.textContent = `
+                #owner-map-container .leaflet-tile-pane {
+                    filter: brightness(0.55) saturate(1.4) contrast(1.2) hue-rotate(10deg);
+                }
+                #owner-map-container .leaflet-popup-content-wrapper {
+                    background: #1a1a2e;
+                    color: #e0e0e0;
+                    border-radius: 12px;
+                    border: 1px solid rgba(255,255,255,0.1);
+                }
+                #owner-map-container .leaflet-popup-tip {
+                    background: #1a1a2e;
+                }
+                #owner-map-container .leaflet-control-zoom a {
+                    background: #1a1a2e;
+                    color: #e0e0e0;
+                    border-color: rgba(255,255,255,0.1);
+                }
+                #owner-map-container .leaflet-control-attribution {
+                    background: rgba(26,26,46,0.8) !important;
+                    color: #888 !important;
+                }
+                #owner-map-container .leaflet-control-attribution a {
+                    color: #aaa !important;
+                }
+            `;
+            document.head.appendChild(style);
+
+            // Arabic labels for Egyptian governorates
+            const arabicLabels: { name: string; lat: number; lng: number }[] = [
+                { name: 'القاهرة', lat: 30.0444, lng: 31.2357 },
+                { name: 'الجيزة', lat: 29.9870, lng: 31.2118 },
+                { name: 'الإسكندرية', lat: 31.2001, lng: 29.9187 },
+                { name: 'الدقهلية', lat: 31.0409, lng: 31.3785 },
+                { name: 'الغربية', lat: 30.7865, lng: 31.0001 },
+                { name: 'الشرقية', lat: 30.5877, lng: 31.5021 },
+                { name: 'القليوبية', lat: 30.4603, lng: 31.1842 },
+                { name: 'البحيرة', lat: 31.0393, lng: 30.4682 },
+                { name: 'المنوفية', lat: 30.5520, lng: 31.0090 },
+                { name: 'بورسعيد', lat: 31.2590, lng: 32.2840 },
+                { name: 'السويس', lat: 29.9861, lng: 32.5333 },
+                { name: 'الإسماعيلية', lat: 30.6043, lng: 32.2723 },
+                { name: 'أسوان', lat: 24.0889, lng: 32.8998 },
+                { name: 'أسيوط', lat: 27.1790, lng: 31.1830 },
+                { name: 'الأقصر', lat: 25.6872, lng: 32.6396 },
+                { name: 'المنيا', lat: 28.0871, lng: 30.7583 },
+                { name: 'قنا', lat: 26.1611, lng: 32.7151 },
+                { name: 'سوهاج', lat: 26.5570, lng: 31.6948 },
+                { name: 'دمياط', lat: 31.4165, lng: 31.8133 },
+                { name: 'كفر الشيخ', lat: 31.1065, lng: 30.9428 },
+                { name: 'مطروح', lat: 31.3522, lng: 27.2372 },
+                { name: 'البحر الأحمر', lat: 27.2578, lng: 33.8116 },
+                { name: 'جنوب سيناء', lat: 27.9158, lng: 34.3298 },
+                { name: 'شمال سيناء', lat: 31.1325, lng: 33.8033 },
+                { name: 'الفيوم', lat: 29.3084, lng: 30.8428 },
+                { name: 'بني سويف', lat: 29.0758, lng: 31.0977 },
+                { name: 'الوادي الجديد', lat: 25.4500, lng: 29.0000 },
+            ];
+            arabicLabels.forEach(({ name, lat, lng }) => {
+                const icon = L.divIcon({
+                    className: 'custom-arabic-label',
+                    html: `<span style="font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.9),0 0 8px rgba(0,0,0,0.7),0 0 2px #000;font-family:'Noto Sans Arabic',system-ui,sans-serif;letter-spacing:0.5px;white-space:nowrap;direction:rtl;">${name}</span>`,
+                    iconSize: [0, 0],
+                    iconAnchor: [0, 0],
+                });
+                L.marker([lat, lng], { icon, interactive: false }).addTo(map);
+            });
+
+            orgs.forEach(org => {
+                if (org.latitude && org.longitude) {
+                    const color = org.status === 'active' ? '#22c55e' : org.status === 'pending' ? '#f59e0b' : '#ef4444';
+                    const marker = L.circleMarker([org.latitude, org.longitude], {
+                        radius: 10,
+                        fillColor: color,
+                        color: '#fff',
+                        weight: 2,
+                        opacity: 1,
+                        fillOpacity: 0.8,
+                    }).addTo(map);
+
+                    marker.bindPopup(`
+                        <strong style="color:#fff">${org.name}</strong><br/>
+                        <span style="color:#aaa">${org.governorate ? `${org.governorate}${org.city ? `, ${org.city}` : ''}` : ''}</span><br/>
+                        <span style="color:#888">Status: <span style="color:${color}">${org.status}</span></span><br/>
+                        <span style="color:#888">Plan: <span style="color:#60a5fa">${org.subscription_plan}</span></span>
+                    `);
+
+                    marker.on('click', () => {
+                        map.setView([org.latitude!, org.longitude!], 14, { animate: true });
+                    });
+                }
+            });
+
+            return () => { map.remove(); };
+        })();
+    }, [orgs, loading]);
+
+    if (loading) {
+        return (
+            <div className="h-full flex items-center justify-center">
+                <LoadingSpinner />
+            </div>
+        );
+    }
+
+    return (
+        <div className="relative h-full">
+            <div id="owner-map-container" className="h-full w-full rounded-2xl" />
+            <div className="absolute bottom-4 left-4 z-[1000] bg-zinc-900/90 backdrop-blur rounded-xl p-3 shadow-lg text-xs space-y-1.5 border border-white/10">
+                <div className="flex items-center gap-2 text-gray-300"><span className="w-3 h-3 rounded-full bg-green-500" /> Active</div>
+                <div className="flex items-center gap-2 text-gray-300"><span className="w-3 h-3 rounded-full bg-amber-500" /> Pending</div>
+                <div className="flex items-center gap-2 text-gray-300"><span className="w-3 h-3 rounded-full bg-red-500" /> Blocked/Suspended</div>
+            </div>
+        </div>
+    );
+}
+
+function ConfirmActionDialog({ open, onOpenChange, onConfirm, title, description, confirmText, confirmColor, icon, iconBg }: {
+    open: boolean;
+    onOpenChange: (v: boolean) => void;
+    onConfirm: () => void;
+    title: string;
+    description: string;
+    confirmText?: string;
+    confirmColor?: string;
+    icon?: React.ReactNode;
+    iconBg?: string;
+}) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:rounded-3xl border-0 shadow-2xl sm:max-w-[400px]">
                 <DialogHeader>
                     <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-red-500/10 text-red-500 rounded-xl">
-                            <XCircle className="h-5 w-5" />
+                        <div className={`p-2 rounded-xl ${iconBg || 'bg-red-500/10 text-red-500'}`}>
+                            {icon || <XCircle className="h-5 w-5" />}
                         </div>
-                        <DialogTitle className="text-xl">Cancel Subscription</DialogTitle>
+                        <DialogTitle className="text-xl">{title}</DialogTitle>
                     </div>
                     <DialogDescription className="pt-1">
-                        Are you sure you want to cancel this subscription? This action cannot be undone.
+                        {description}
                     </DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="flex gap-3 pt-4">
                     <Button variant="outline" className="rounded-xl flex-1" onClick={() => onOpenChange(false)}>
                         Keep Active
                     </Button>
-                    <Button className="rounded-xl flex-1 bg-red-600 hover:bg-red-700 text-white" onClick={onConfirm}>
-                        Yes, Cancel
+                    <Button className={`rounded-xl flex-1 text-white ${confirmColor || 'bg-red-600 hover:bg-red-700'}`} onClick={onConfirm}>
+                        {confirmText || 'Yes, Proceed'}
                     </Button>
                 </DialogFooter>
             </DialogContent>

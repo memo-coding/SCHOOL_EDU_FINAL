@@ -170,7 +170,7 @@ const deleteOrganization = asyncHandler(async (req, res) => {
 // @route   POST /api/organizations
 // @access  Private/SystemOwner
 const createOrganization = asyncHandler(async (req, res) => {
-    const { name, slug, type, settings, subscription_plan, admin_username, admin_email, admin_password, admin_first_name, admin_last_name } = req.body;
+    const { name, slug, type, settings, subscription_plan, admin_username, admin_email, admin_password, admin_first_name, admin_last_name, governorate, city, latitude, longitude } = req.body;
 
     if (!name) throw new AppError('Organization name is required', 400);
     if (!admin_username || !admin_email || !admin_password) {
@@ -197,6 +197,10 @@ const createOrganization = asyncHandler(async (req, res) => {
         owner_id: req.user._id,
         subscription_plan: subscription_plan || 'free',
         subscription_status: 'none',
+        governorate,
+        city,
+        latitude,
+        longitude,
         settings: settings || {}
     });
 
@@ -481,9 +485,111 @@ const updateMyOrganization = asyncHandler(async (req, res) => {
     });
 });
 
+const getRevenueChart = asyncHandler(async (req, res) => {
+    const twelveMonthsAgo = new Date();
+    twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 11);
+    twelveMonthsAgo.setDate(1);
+
+    const revenue = await Payment.aggregate([
+        { $match: { status: 'completed', paid_at: { $gte: twelveMonthsAgo } } },
+        {
+            $group: {
+                _id: { year: { $year: '$paid_at' }, month: { $month: '$paid_at' } },
+                revenue: { $sum: '$amount' }
+            }
+        },
+        { $sort: { '_id.year': 1, '_id.month': 1 } }
+    ]);
+
+    // Build month labels
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const revenueMap = {};
+    revenue.forEach(r => {
+        const key = `${r._id.year}-${r._id.month}`;
+        revenueMap[key] = r.revenue;
+    });
+
+    const chartData = [];
+    for (let i = 11; i >= 0; i--) {
+        const d = new Date();
+        d.setMonth(d.getMonth() - i);
+        const year = d.getFullYear();
+        const month = d.getMonth() + 1;
+        const key = `${year}-${month}`;
+        chartData.push({
+            name: monthNames[month - 1],
+            revenue: revenueMap[key] || 0
+        });
+    }
+
+    res.status(200).json({ success: true, data: chartData });
+});
+
+const getMapData = asyncHandler(async (req, res) => {
+    const orgs = await Organization.find({
+        latitude: { $exists: true, $ne: null },
+        longitude: { $exists: true, $ne: null }
+    }).select('name slug status governorate city latitude longitude subscription_plan');
+
+    res.status(200).json({ success: true, data: orgs });
+});
+
+const seedOrgLocations = asyncHandler(async (req, res) => {
+    const egyptLocations = [
+        { governorate: "Cairo", city: "New Cairo", lat: 30.0131, lng: 31.4429 },
+        { governorate: "Cairo", city: "Nasr City", lat: 30.0586, lng: 31.3333 },
+        { governorate: "Cairo", city: "Maadi", lat: 29.9591, lng: 31.2565 },
+        { governorate: "Giza", city: "6th of October", lat: 29.9586, lng: 30.9369 },
+        { governorate: "Giza", city: "Sheikh Zayed", lat: 30.0194, lng: 31.0000 },
+        { governorate: "Alexandria", city: "Alexandria", lat: 31.2001, lng: 29.9187 },
+        { governorate: "Dakahlia", city: "Mansoura", lat: 31.0409, lng: 31.3785 },
+        { governorate: "Gharbia", city: "Tanta", lat: 30.7865, lng: 31.0001 },
+        { governorate: "Sharqia", city: "Zagazig", lat: 30.5877, lng: 31.5021 },
+        { governorate: "Qalyubia", city: "Benha", lat: 30.4603, lng: 31.1842 },
+        { governorate: "Beheira", city: "Damanhur", lat: 31.0393, lng: 30.4682 },
+        { governorate: "Monufia", city: "Shibin El Kom", lat: 30.5520, lng: 31.0090 },
+        { governorate: "Port Said", city: "Port Said", lat: 31.2590, lng: 32.2840 },
+        { governorate: "Suez", city: "Suez", lat: 29.9861, lng: 32.5333 },
+        { governorate: "Ismailia", city: "Ismailia", lat: 30.6043, lng: 32.2723 },
+        { governorate: "Aswan", city: "Aswan", lat: 24.0889, lng: 32.8998 },
+        { governorate: "Asyut", city: "Asyut", lat: 27.1790, lng: 31.1830 },
+        { governorate: "Luxor", city: "Luxor", lat: 25.6872, lng: 32.6396 },
+        { governorate: "Minya", city: "Minya", lat: 28.0871, lng: 30.7583 },
+        { governorate: "Qena", city: "Qena", lat: 26.1611, lng: 32.7151 },
+        { governorate: "Sohag", city: "Sohag", lat: 26.5570, lng: 31.6948 },
+        { governorate: "Damietta", city: "Damietta", lat: 31.4165, lng: 31.8133 },
+        { governorate: "Red Sea", city: "Hurghada", lat: 27.2578, lng: 33.8116 },
+        { governorate: "South Sinai", city: "Sharm El Sheikh", lat: 27.9158, lng: 34.3298 },
+        { governorate: "Matrouh", city: "Mersa Matruh", lat: 31.3522, lng: 27.2372 },
+        { governorate: "Faiyum", city: "Faiyum", lat: 29.3084, lng: 30.8428 },
+        { governorate: "Beni Suef", city: "Beni Suef", lat: 29.0758, lng: 31.0977 },
+    ];
+
+    const orgs = await Organization.find({
+        $or: [{ latitude: null }, { latitude: { $exists: false } }]
+    });
+
+    let updated = 0;
+    for (let i = 0; i < orgs.length; i++) {
+        const loc = egyptLocations[i % egyptLocations.length];
+        await Organization.findByIdAndUpdate(orgs[i]._id, {
+            governorate: loc.governorate,
+            city: loc.city,
+            latitude: loc.lat + (Math.random() - 0.5) * 0.1,
+            longitude: loc.lng + (Math.random() - 0.5) * 0.1
+        });
+        updated++;
+    }
+
+    res.status(200).json({ success: true, data: { updated, total: orgs.length } });
+});
+
 module.exports = {
     getOrganizationBySlug,
     getGlobalStats,
+    getRevenueChart,
+    getMapData,
+    seedOrgLocations,
     getAllOrganizations,
     getOrganization,
     updateOrganization,

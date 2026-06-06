@@ -8,6 +8,8 @@ const {
     renewSubscription,
     getSubscriptionStats,
     suspendSubscription,
+    cancelSubscription,
+    createSubscriptionPlan,
     getSubscriptionPlans,
     updateSubscriptionPlan
 } = require('../controllers/subscriptionController');
@@ -17,6 +19,7 @@ router.use(protect);
 router.use(authorize('system_owner'));
 
 router.get('/plans', getSubscriptionPlans);
+router.post('/plans', createSubscriptionPlan);
 router.patch('/plans/:id', updateSubscriptionPlan);
 router.get('/stats', getSubscriptionStats);
 router.get('/history', getAllSubscriptions);
@@ -26,5 +29,6 @@ router.get('/org/:orgId/history', getOrgSubscriptionHistory);
 router.post('/', createSubscription);
 router.post('/:id/renew', renewSubscription);
 router.patch('/:id/suspend', suspendSubscription);
+router.patch('/:id/cancel', cancelSubscription);
 
 module.exports = router;

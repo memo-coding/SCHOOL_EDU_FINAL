@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from '
 import { useChat } from '@/context/ChatContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAppSelector } from '@/store/hooks';
-import { MessageCircle, X, Send, ChevronLeft, MoreVertical, Smile, User as UserIcon, Paperclip, Download } from 'lucide-react';
+import { MessageCircle, X, Send, ChevronLeft, MoreVertical, Smile, User as UserIcon, Paperclip, Download, CheckCheck, Pin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -35,6 +35,8 @@ const ChatWidget: React.FC = memo(() => {
         deleteMessage,
         onlineUsers,
         isContactsLoading,
+        pinnedChats,
+        togglePin,
     } = useChat();
     const { dir } = useLanguage();
 
@@ -45,6 +47,8 @@ const ChatWidget: React.FC = memo(() => {
     const [showProfile, setShowProfile] = useState(false);
     const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
     const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
+    const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
+    const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Memoized scroll to bottom
@@ -72,10 +76,19 @@ const ChatWidget: React.FC = memo(() => {
                 setMessageInput('');
             }
         } else if (messageInput.trim()) {
-            sendMessage(activeChat, messageInput.trim());
+            const replyData = replyToMessage ? {
+                _id: replyToMessage._id,
+                content: replyToMessage.content,
+                sender: typeof replyToMessage.sender === 'object'
+                    ? { _id: replyToMessage.sender._id, username: replyToMessage.sender.username, personal_info: replyToMessage.sender.personal_info }
+                    : { _id: replyToMessage.sender as string, username: '', personal_info: undefined },
+                attachments: replyToMessage.attachments
+            } : undefined;
+            sendMessage(activeChat, messageInput.trim(), [], replyData);
             setMessageInput('');
+            setReplyToMessage(null);
         }
-    }, [messageInput, activeChat, sendMessage, editMessage, editingMessageId]);
+    }, [messageInput, activeChat, sendMessage, editMessage, editingMessageId, replyToMessage]);
 
     const handleKeyPress = useCallback((e: React.KeyboardEvent) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -83,6 +96,24 @@ const ChatWidget: React.FC = memo(() => {
             handleSend();
         }
     }, [handleSend]);
+
+    const handleReply = useCallback((message: Message) => {
+        setReplyToMessage(message);
+        setEditingMessageId(null);
+    }, []);
+
+    const cancelReply = useCallback(() => {
+        setReplyToMessage(null);
+    }, []);
+
+    const scrollToMessage = useCallback((messageId: string) => {
+        const el = document.getElementById(`msg-${messageId}`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setHighlightedMsgId(messageId);
+            setTimeout(() => setHighlightedMsgId(null), 2000);
+        }
+    }, []);
 
     const onEmojiClick = useCallback((emojiData: any) => {
         setMessageInput(prev => prev + emojiData.emoji);
@@ -101,6 +132,7 @@ const ChatWidget: React.FC = memo(() => {
         setActiveChat(null);
         setEditingMessageId(null);
         setMessageInput('');
+        setReplyToMessage(null);
     }, [setActiveChat]);
 
     const handleContactClick = useCallback((contactId: string) => {
@@ -258,6 +290,8 @@ const ChatWidget: React.FC = memo(() => {
                                                         lastMessage={lastMessage}
                                                         isOnline={isOnline}
                                                         onClick={() => handleContactClick(contact._id)}
+                                                        isPinned={pinnedChats.includes(contact._id)}
+                                                        onPin={() => togglePin(contact._id)}
                                                     />
                                                 );
                                             })}
@@ -305,6 +339,9 @@ const ChatWidget: React.FC = memo(() => {
                                                     setMessageInput(content || '');
                                                 }}
                                                 onDelete={(id) => setMessageToDelete(id)}
+                                                onReply={(m) => handleReply(m)}
+                                                onReplyClick={scrollToMessage}
+                                                highlighted={highlightedMsgId === msg._id}
                                             />
                                         );
                                     })
@@ -335,6 +372,27 @@ const ChatWidget: React.FC = memo(() => {
                     {/* Input Area */}
                     {activeChat && (
                         <div className="p-3 border-t border-border/50 bg-accent/30 relative">
+                            {/* Reply banner */}
+                            {replyToMessage && (
+                                <div className="mb-2 px-3 py-2 rounded-xl bg-accent/80 border border-border/30 flex items-center gap-2">
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-[11px] font-semibold text-primary truncate">
+                                            {typeof replyToMessage.sender === 'object'
+                                                ? `${replyToMessage.sender.personal_info?.first_name || ''} ${replyToMessage.sender.personal_info?.last_name || ''}`.trim() || replyToMessage.sender.username
+                                                : 'Replying'}
+                                        </p>
+                                        <p className="text-[12px] text-muted-foreground truncate">
+                                            {replyToMessage.content || (replyToMessage.attachments?.length ? '📎 Attachment' : '')}
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={cancelReply}
+                                        className="shrink-0 p-1 rounded-full hover:bg-accent transition-colors"
+                                    >
+                                        <X className="w-3.5 h-3.5 text-muted-foreground" />
+                                    </button>
+                                </div>
+                            )}
                             {showEmojiPicker && (
                                 <div className="absolute bottom-full right-0 mb-2 z-50">
                                     <EmojiPicker
@@ -450,17 +508,33 @@ const WidgetContactItem = memo(function WidgetContactItem({
     lastMessage,
     isOnline,
     onClick,
+    isPinned = false,
+    onPin,
 }: {
     contact: any;
     lastMessage?: Message;
     isOnline: boolean;
     onClick: () => void;
+    isPinned?: boolean;
+    onPin?: () => void;
 }) {
     return (
         <button
             onClick={onClick}
-            className="w-full p-3 rounded-xl hover:bg-accent/80 transition-all duration-200 flex items-center gap-3 text-left group"
+            className="w-full p-3 rounded-xl hover:bg-accent/80 transition-all duration-200 flex items-center gap-3 text-left group relative"
         >
+            {onPin && (
+                <button
+                    onClick={(e) => { e.stopPropagation(); onPin(); }}
+                    className={cn(
+                        "absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-accent z-10",
+                        isPinned && "opacity-100"
+                    )}
+                    title={isPinned ? "Unpin chat" : "Pin chat"}
+                >
+                    <Pin className={cn("w-3 h-3", isPinned && "fill-primary text-primary rotate-45")} />
+                </button>
+            )}
             <ChatAvatar
                 firstName={contact.personal_info?.first_name}
                 lastName={contact.personal_info?.last_name}
@@ -496,7 +570,7 @@ const WidgetContactItem = memo(function WidgetContactItem({
                                 "text-xs truncate",
                                 (contact.unreadCount || 0) > 0 ? "text-foreground font-medium" : "text-muted-foreground"
                             )}>
-                                {lastMessage.content}
+                                {lastMessage.isDeleted ? '🚫 Message deleted' : lastMessage.content}
                             </p>
                         )}
                     </div>
@@ -518,19 +592,25 @@ const WidgetMessageItem = memo(function WidgetMessageItem({
     showTime,
     onEdit,
     onDelete,
+    onReply,
+    onReplyClick,
+    highlighted,
 }: {
     message: Message;
     isOwn: boolean;
     showTime: boolean;
     onEdit: (id: string, content: string) => void;
     onDelete: (id: string) => void;
+    onReply?: (message: Message) => void;
+    onReplyClick?: (messageId: string) => void;
+    highlighted?: boolean;
 }) {
     const { token } = useAppSelector((state) => state.auth);
     const hasAttachments = message.attachments && message.attachments.length > 0 && !message.isDeleted;
-    const { Pencil, Trash2, CheckCircle2 } = require('lucide-react');
+    const { Pencil, Trash2, CheckCircle2, Reply } = require('lucide-react');
 
     return (
-        <div>
+        <div id={`msg-${message._id}`} className="scroll-mt-20">
             {showTime && (
                 <div className="text-center my-4">
                     <span className="text-xs text-muted-foreground bg-accent/50 px-3 py-1 rounded-full">
@@ -538,30 +618,84 @@ const WidgetMessageItem = memo(function WidgetMessageItem({
                     </span>
                 </div>
             )}
-            <div className={cn("flex", isOwn ? "justify-end" : "justify-start")}>
-                <div className={cn(
-                    "relative max-w-[75%] rounded-2xl text-sm shadow-sm overflow-hidden group",
-                    isOwn
-                        ? "bg-gradient-to-r from-primary to-blue-600 text-white rounded-br-md"
-                        : "bg-accent text-foreground rounded-bl-md",
-                    hasAttachments && !message.content ? "p-1" : "px-4 py-2.5",
-                    message.isDeleted && "opacity-60 grayscale"
-                )}>
+            <div className={cn("flex mb-2", isOwn ? "justify-end" : "justify-start")}>
+                <div
+                    className={cn(
+                        "relative max-w-[75%] rounded-2xl text-sm group transition-all duration-500",
+                        isOwn
+                            ? "bg-[#1a2744] text-white rounded-br-md"
+                            : "bg-[#1c1c1e] text-foreground rounded-bl-md",
+                        hasAttachments && !message.content ? "p-1" : "px-4 py-2.5",
+                        message.isDeleted && "opacity-60 grayscale",
+                        highlighted && '!bg-white !text-black'
+                    )}
+                >
                     {/* Controls - inside bubble, show only on hover */}
-                    {isOwn && !message.isDeleted && (
-                        <div className="absolute top-1.5 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center gap-0.5 z-10">
+                    {!message.isDeleted && (
+                        <div className={cn(
+                            "absolute top-1.5 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center gap-0.5 z-10",
+                            highlighted && '!opacity-100'
+                        )}>
                             <button
-                                onClick={() => onEdit(message._id, message.content || '')}
-                                className="p-1 rounded-full bg-white/20 hover:bg-white/40 text-white transition-colors"
+                                onClick={(e) => { e.stopPropagation(); onReply?.(message); }}
+                                className={cn(
+                                    "p-1 rounded-full transition-colors",
+                                    highlighted ? "bg-black/20 hover:bg-black/30 text-black" : "bg-white/20 hover:bg-white/40 text-white"
+                                )}
                             >
-                                <Pencil className="w-3 h-3" />
+                                <Reply className="w-3 h-3" />
                             </button>
-                            <button
-                                onClick={() => onDelete(message._id)}
-                                className="p-1 rounded-full bg-red-500 hover:bg-red-600 text-white transition-colors"
-                            >
-                                <Trash2 className="w-3 h-3" />
-                            </button>
+                            {isOwn && (
+                                <>
+                                    <button
+                                        onClick={() => onEdit(message._id, message.content || '')}
+                                        className={cn(
+                                            "p-1 rounded-full transition-colors",
+                                            highlighted ? "bg-black/20 hover:bg-black/30 text-black" : "bg-white/20 hover:bg-white/40 text-white"
+                                        )}
+                                    >
+                                        <Pencil className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                        onClick={() => onDelete(message._id)}
+                                        className={cn(
+                                            "p-1 rounded-full transition-colors",
+                                            highlighted ? "bg-red-600 hover:bg-red-700 text-white" : "bg-red-500 hover:bg-red-600 text-white"
+                                        )}
+                                    >
+                                        <Trash2 className="w-3 h-3" />
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Reply preview - clickable to navigate to original */}
+                    {message.replyTo && !message.isDeleted && (
+                        <div
+                            onClick={(e) => { e.stopPropagation(); onReplyClick?.(message.replyTo!._id); }}
+                            className={cn(
+                                "mb-2 pl-3 border-l-2 rounded-sm cursor-pointer hover:opacity-80 transition-opacity",
+                                isOwn ? "border-blue-300" : "border-muted-foreground/40",
+                                highlighted && "!border-black/30"
+                            )}
+                        >
+                            <p className={cn(
+                                "text-[10px] font-semibold mb-0.5",
+                                isOwn ? "text-blue-200" : "text-foreground/80",
+                                highlighted && "!text-black/70"
+                            )}>
+                                {typeof message.replyTo.sender === 'object'
+                                    ? `${message.replyTo.sender.personal_info?.first_name || ''} ${message.replyTo.sender.personal_info?.last_name || ''}`.trim() || message.replyTo.sender.username
+                                    : 'Replying'}
+                            </p>
+                            <p className={cn(
+                                "text-[11px] truncate",
+                                isOwn ? "text-white/70" : "text-foreground/60",
+                                highlighted && "!text-black/60"
+                            )}>
+                                {message.replyTo.content || (message.replyTo.attachments?.length ? '📎 Attachment' : '')}
+                            </p>
                         </div>
                     )}
 
@@ -625,6 +759,25 @@ const WidgetMessageItem = memo(function WidgetMessageItem({
                                     <span className="text-[10px] opacity-50 ml-1">(edited)</span>
                                 )}
                             </>
+                        )}
+                    </div>
+                    {/* Time and read status inside bubble */}
+                    <div className={cn(
+                        "flex items-center gap-1 mt-1",
+                        isOwn ? "justify-end flex-row-reverse" : "justify-start"
+                    )}>
+                        <span className={cn(
+                            "text-[10px] font-medium",
+                            isOwn ? "text-white/60" : "text-muted-foreground",
+                            highlighted && isOwn && "!text-black/60"
+                        )}>
+                            {formatMessageTime(message.createdAt)}
+                        </span>
+                        {isOwn && (
+                            <CheckCheck className={cn(
+                                "w-3 h-3",
+                                highlighted ? "text-black/50" : (message.read ? "text-blue-400" : "text-white/40")
+                            )} />
                         )}
                     </div>
                 </div>

@@ -3,6 +3,9 @@ const router = express.Router();
 const {
     getOrganizationBySlug,
     getGlobalStats,
+    getRevenueChart,
+    getMapData,
+    seedOrgLocations,
     getAllOrganizations,
     getOrganization,
     updateOrganization,
@@ -21,6 +24,9 @@ const { protect, authorize } = require('../middleware/auth');
 router.get('/slug/:slug', getOrganizationBySlug);
 router.post('/register', registerOrganization);
 router.get('/global-stats', protect, authorize('system_owner'), getGlobalStats);
+router.get('/revenue-chart', protect, authorize('system_owner'), getRevenueChart);
+router.get('/map-data', protect, authorize('system_owner'), getMapData);
+router.post('/seed-locations', protect, authorize('system_owner'), seedOrgLocations);
 
 // Management Routes
 router.use(protect);

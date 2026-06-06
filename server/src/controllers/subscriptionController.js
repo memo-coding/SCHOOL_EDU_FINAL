@@ -202,8 +202,40 @@ const suspendSubscription = asyncHandler(async (req, res) => {
     res.status(200).json({ success: true, data: sub });
 });
 
+const cancelSubscription = asyncHandler(async (req, res) => {
+    const sub = await Subscription.findByIdAndUpdate(
+        req.params.id,
+        { status: 'cancelled' },
+        { new: true }
+    );
+    if (!sub) throw new AppError('Subscription not found', 404);
+
+    const org = await Organization.findById(sub.organization);
+    if (org) {
+        org.subscription_status = 'cancelled';
+        await org.save();
+    }
+
+    res.status(200).json({ success: true, data: sub });
+});
+
+const createSubscriptionPlan = asyncHandler(async (req, res) => {
+    const { name, label, price, duration_days, max_students, max_classes, max_products, features, is_active } = req.body;
+    if (!name || !label || price === undefined || !duration_days) {
+        throw new AppError('name, label, price, and duration_days are required', 400);
+    }
+    const plan = await SubscriptionPlan.create({
+        name, label, price, duration_days,
+        max_students: max_students || 0,
+        max_classes: max_classes || 0,
+        max_products: max_products || 0,
+        features: features || [],
+        is_active: is_active !== undefined ? is_active : true
+    });
+    res.status(201).json({ success: true, data: plan });
+});
+
 const getSubscriptionPlans = asyncHandler(async (req, res) => {
-    // Return all plans including inactive if requested, else only active
     const filter = req.query.all ? {} : { is_active: true };
     const plans = await SubscriptionPlan.find(filter).sort({ price: 1 });
     res.status(200).json({ success: true, data: plans });
@@ -228,6 +260,8 @@ module.exports = {
     renewSubscription,
     getSubscriptionStats,
     suspendSubscription,
+    cancelSubscription,
+    createSubscriptionPlan,
     getSubscriptionPlans,
     updateSubscriptionPlan
 };

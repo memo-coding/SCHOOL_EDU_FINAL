@@ -165,7 +165,7 @@ const initializeSocket = (server) => {
                 return;
             }
             try {
-                const { recipientId, content, attachments } = data;
+                const { recipientId, content, attachments, replyTo } = data;
 
                 if (!recipientId || (!content && (!attachments || attachments.length === 0))) {
                     if (typeof callback === 'function') {
@@ -183,16 +183,31 @@ const initializeSocket = (server) => {
                     return;
                 }
 
-                const message = await Message.create({
+                const createData = {
                     sender: socket.user._id,
                     recipient: recipientId,
                     org_id: socket.user.org_id,
                     content,
                     attachments: attachments || []
-                });
+                };
+
+                if (replyTo) {
+                    createData.replyTo = {
+                        _id: replyTo._id,
+                        content: replyTo.content,
+                        sender: replyTo.sender._id,
+                        attachments: replyTo.attachments || []
+                    };
+                }
+
+                const message = await Message.create(createData);
+
+                const populated = await Message.findById(message._id)
+                    .populate('sender', 'username personal_info role')
+                    .populate('replyTo.sender', 'username personal_info role');
 
                 const messageData = {
-                    message: message,
+                    message: populated || message,
                     sender: {
                         _id: socket.user._id,
                         username: socket.user.username,
@@ -209,7 +224,7 @@ const initializeSocket = (server) => {
                 // socket.to(`user_${userId}`).emit('new_message', messageData);
 
                 if (typeof callback === 'function') {
-                    callback({ success: true, data: message });
+                    callback({ success: true, data: populated || message });
                 }
 
             } catch (err) {

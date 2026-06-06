@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Send, Smile, Paperclip, XCircle, FileIcon, Loader2, MessageSquare, ChevronLeft, CheckCircle2, ArrowLeft } from "lucide-react";
+import { Send, Smile, Paperclip, XCircle, FileIcon, Loader2, MessageSquare, ChevronLeft, CheckCircle2, ArrowLeft, Reply, CornerUpRight, X } from "lucide-react";
 import EmojiPicker, { Theme } from 'emoji-picker-react';
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,8 @@ export function OwnerChatArea({
     const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
     const [messageToEdit, setMessageToEdit] = useState<{ id: string, content: string } | null>(null);
     const [isProcessingAction, setIsProcessingAction] = useState(false);
+    const [replyToMessage, setReplyToMessage] = useState<any>(null);
+    const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const emojiPickerRef = useRef<HTMLDivElement>(null);
@@ -57,14 +59,24 @@ export function OwnerChatArea({
         setChatInput("");
         const currentFiles = [...pendingFiles];
         setPendingFiles([]);
+        const currentReply = replyToMessage;
+        setReplyToMessage(null);
         setSendingMsg(true);
+
+        const replyPayload = currentReply ? {
+            _id: currentReply._id,
+            content: currentReply.content || '',
+            sender: { _id: currentReply.sender?._id || currentReply.sender },
+            attachments: currentReply.attachments || []
+        } : undefined;
 
         try {
             const res = await api.post("/messages", {
                 recipient: selectedContact._id,
                 content,
                 attachments: currentFiles,
-                org_id: selectedContact.org_id?._id || selectedContact.org_id
+                org_id: selectedContact.org_id?._id || selectedContact.org_id,
+                replyTo: replyPayload
             });
             if (res.data.success) {
                 setChatMessages((prev: any) => [...prev, res.data.data]);
@@ -126,6 +138,24 @@ export function OwnerChatArea({
             handleSendMessage();
         }
     };
+
+    const handleReplyMessage = useCallback((msg: any) => {
+        setReplyToMessage(msg);
+        setMessageToEdit(null);
+    }, []);
+
+    const cancelReply = useCallback(() => {
+        setReplyToMessage(null);
+    }, []);
+
+    const scrollToMessage = useCallback((messageId: string) => {
+        const el = document.getElementById(`msg-${messageId}`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setHighlightedMsgId(messageId);
+            setTimeout(() => setHighlightedMsgId(null), 2000);
+        }
+    }, []);
 
     const confirmDeleteMessage = async () => {
         if (!messageToDelete) return;
@@ -300,6 +330,9 @@ export function OwnerChatArea({
                                             token={token || undefined}
                                             onEdit={(id, content) => setMessageToEdit({ id, content })}
                                             onDelete={(id) => setMessageToDelete(id)}
+                                            onReply={(m) => handleReplyMessage(m)}
+                                            onReplyClick={scrollToMessage}
+                                            highlighted={highlightedMsgId === msg._id}
                                         />
                                     );
                                 })}
@@ -353,6 +386,27 @@ export function OwnerChatArea({
                 </div>
 
                 <div className="flex-1 relative flex flex-col gap-2 min-w-0">
+                    {replyToMessage && (
+                        <div className="absolute bottom-full left-0 mb-2 flex items-center gap-2 px-3 py-2 bg-accent/80 backdrop-blur-md border rounded-2xl shadow-lg z-10 min-w-0 max-w-full">
+                            <CornerUpRight className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <div className="flex-1 min-w-0">
+                                <p className="text-[11px] font-semibold text-primary truncate">
+                                    {replyToMessage.sender?.personal_info?.first_name || replyToMessage.sender?.personal_info?.last_name
+                                        ? `${replyToMessage.sender.personal_info.first_name || ''} ${replyToMessage.sender.personal_info.last_name || ''}`.trim()
+                                        : replyToMessage.sender?.username || 'Replying'}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground truncate">
+                                    {replyToMessage.content || (replyToMessage.attachments?.length ? '📎 Attachment' : '')}
+                                </p>
+                            </div>
+                            <button
+                                onClick={cancelReply}
+                                className="shrink-0 p-1 rounded-full hover:bg-accent transition-colors"
+                            >
+                                <X className="w-3.5 h-3.5 text-muted-foreground" />
+                            </button>
+                        </div>
+                    )}
                     {pendingFiles.length > 0 && (
                         <div className="absolute bottom-full left-0 mb-4 flex flex-wrap gap-2 p-2 bg-background/95 backdrop-blur-md border rounded-2xl shadow-xl animate-in slide-in-from-bottom-2 duration-300 z-10">
                             {pendingFiles.map((file, i) => (
@@ -362,7 +416,7 @@ export function OwnerChatArea({
                                     ) : (
                                         <div className="w-full h-full flex flex-col items-center justify-center p-1 text-center">
                                             <FileIcon className="w-6 h-6 text-primary opacity-60" />
-                                            <p className="text-[7px] truncate w-full mt-1">{file.name}</p>
+                                            <p className="text-[7px] truncate w-full mt-1 text-foreground/80">{file.name}</p>
                                         </div>
                                     )}
                                     <button

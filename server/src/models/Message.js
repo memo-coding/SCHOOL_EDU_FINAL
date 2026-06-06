@@ -38,6 +38,12 @@ const messageSchema = new mongoose.Schema({
         name: String,
         file_type: String
     }],
+    replyTo: {
+        _id: { type: mongoose.Schema.Types.ObjectId, ref: 'Message' },
+        content: String,
+        sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        attachments: [{ url: String, name: String, file_type: String }]
+    },
     read: {
         type: Boolean,
         default: false

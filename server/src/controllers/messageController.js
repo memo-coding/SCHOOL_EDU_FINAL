@@ -6,7 +6,7 @@ const { asyncHandler, AppError } = require('../middleware/errorHandler');
 // @route   POST /api/messages
 // @access  Private
 exports.sendMessage = asyncHandler(async (req, res) => {
-    const { recipient, content, org_id, attachments } = req.body;
+    const { recipient, content, org_id, attachments, replyTo } = req.body;
 
     if (!recipient) {
         throw new AppError('Recipient is required', 400);
@@ -21,17 +21,29 @@ exports.sendMessage = asyncHandler(async (req, res) => {
     // For system_owner messages, org_id is the org of the recipient
     const messageOrgId = org_id || req.org_id || null;
 
-    const message = await Message.create({
+    const messageData = {
         sender: senderId,
         recipient,
         content: content ? content.trim() : '',
         org_id: messageOrgId,
         attachments: attachments || []
-    });
+    };
+
+    if (replyTo) {
+        messageData.replyTo = {
+            _id: replyTo._id,
+            content: replyTo.content,
+            sender: replyTo.sender._id,
+            attachments: replyTo.attachments || []
+        };
+    }
+
+    const message = await Message.create(messageData);
 
     const populated = await Message.findById(message._id)
         .populate('sender', 'username personal_info role')
-        .populate('recipient', 'username personal_info role');
+        .populate('recipient', 'username personal_info role')
+        .populate('replyTo.sender', 'username personal_info role');
 
     res.status(201).json({
         success: true,
@@ -117,7 +129,8 @@ exports.getConversation = asyncHandler(async (req, res) => {
     })
     .sort({ createdAt: 1 })
     .populate('sender', 'username personal_info role')
-    .populate('recipient', 'username personal_info role');
+    .populate('recipient', 'username personal_info role')
+    .populate('replyTo.sender', 'username personal_info role');
 
     // Auto-mark messages sent to currentUser as read
     await Message.updateMany(

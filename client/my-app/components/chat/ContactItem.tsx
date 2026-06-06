@@ -2,6 +2,7 @@
 
 import React, { memo } from 'react';
 import { cn } from '@/lib/utils';
+import { Pin } from 'lucide-react';
 import { getRoleColor, formatMessageTime } from '@/lib/chat-utils';
 import { ChatAvatar } from './ChatAvatar';
 import type { User } from '@/lib/types/chat';
@@ -14,6 +15,8 @@ export interface ContactItemProps {
     lastMessageTime?: string;
     unreadCount?: number;
     onClick?: () => void;
+    isPinned?: boolean;
+    onPin?: () => void;
 }
 
 /**
@@ -27,6 +30,8 @@ export const ContactItem = memo(function ContactItem({
     lastMessageTime,
     unreadCount = 0,
     onClick,
+    isPinned = false,
+    onPin,
 }: ContactItemProps) {
     const { text: roleTextColor } = getRoleColor(contact.role);
     const hasUnread = unreadCount > 0;
@@ -39,6 +44,18 @@ export const ContactItem = memo(function ContactItem({
                 isActive && 'bg-accent/60 shadow-sm shadow-primary/5'
             )}
         >
+            {onPin && (
+                <button
+                    onClick={(e) => { e.stopPropagation(); onPin(); }}
+                    className={cn(
+                        "absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-accent",
+                        isPinned && "opacity-100"
+                    )}
+                    title={isPinned ? "Unpin chat" : "Pin chat"}
+                >
+                    <Pin className={cn("w-3.5 h-3.5", isPinned && "fill-primary text-primary rotate-45")} />
+                </button>
+            )}
             <ChatAvatar
                 firstName={contact.personal_info?.first_name}
                 lastName={contact.personal_info?.last_name}

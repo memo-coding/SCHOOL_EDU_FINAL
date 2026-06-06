@@ -19,6 +19,13 @@ interface User {
     unreadCount?: number;
 }
 
+interface ReplyTo {
+    _id: string;
+    content: string;
+    sender: { _id: string; username: string; personal_info?: { first_name: string; last_name: string } };
+    attachments?: { url: string; name: string; file_type: string }[];
+}
+
 interface Message {
     _id: string;
     sender: string | User;
@@ -29,18 +36,23 @@ interface Message {
         name: string;
         file_type: string;
     }[];
+    replyTo?: ReplyTo;
     read: boolean;
     createdAt: string;
+    isDeleted?: boolean;
+    isEdited?: boolean;
 }
 
 interface ChatContextType {
     socket: Socket | null;
     onlineUsers: string[];
     contacts: User[];
+    pinnedChats: string[];
+    togglePin: (userId: string) => void;
     messages: Record<string, Message[]>; // Map recipientId -> messages
     activeChat: string | null;
     setActiveChat: (userId: string | null) => void;
-    sendMessage: (recipientId: string, content: string, attachments?: any[]) => void;
+    sendMessage: (recipientId: string, content: string, attachments?: any[], replyTo?: ReplyTo) => void;
     editMessage: (messageId: string, recipientId: string, newContent: string) => void;
     deleteMessage: (messageId: string, recipientId: string) => void;
     markRead: (senderId: string) => void;
@@ -66,6 +78,39 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const [isContactsLoading, setIsContactsLoading] = useState(false);
     const loadedChats = useRef<Set<string>>(new Set());
+
+    const [pinnedChats, setPinnedChats] = useState<string[]>(() => {
+        if (typeof window !== 'undefined') {
+            const stored = localStorage.getItem('pinnedChats');
+            return stored ? JSON.parse(stored) : [];
+        }
+        return [];
+    });
+
+    useEffect(() => {
+        localStorage.setItem('pinnedChats', JSON.stringify(pinnedChats));
+    }, [pinnedChats]);
+
+    const togglePin = useCallback((userId: string) => {
+        setPinnedChats(prev =>
+            prev.includes(userId)
+                ? prev.filter(id => id !== userId)
+                : [...prev, userId]
+        );
+    }, []);
+
+    // Sort contacts: pinned first, then by lastMessageTime
+    const sortedContacts = useMemo(() => {
+        return [...contacts].sort((a, b) => {
+            const aPinned = pinnedChats.includes(a._id);
+            const bPinned = pinnedChats.includes(b._id);
+            if (aPinned && !bPinned) return -1;
+            if (!aPinned && bPinned) return 1;
+            const aTime = a.lastMessage?.createdAt || '';
+            const bTime = b.lastMessage?.createdAt || '';
+            return bTime.localeCompare(aTime);
+        });
+    }, [contacts, pinnedChats]);
 
     useEffect(() => {
         if (token && user) {
@@ -178,7 +223,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
     };
 
-    const sendMessage = (recipientId: string, content: string, attachments: any[] = []) => {
+    const sendMessage = (recipientId: string, content: string, attachments: any[] = [], replyTo?: ReplyTo) => {
         if (socket) {
             // Optimistic update
             const tempMessage: Message = {
@@ -190,12 +235,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 createdAt: new Date().toISOString()
             };
 
+            if (replyTo) tempMessage.replyTo = replyTo;
+
             setMessages((prev) => ({
                 ...prev,
                 [recipientId]: [...(prev[recipientId] || []), { ...tempMessage, attachments }]
             }));
 
-            socket.emit('send_message', { recipientId, content, attachments }, (response: any) => {
+            socket.emit('send_message', { recipientId, content, attachments, replyTo }, (response: any) => {
                 if (response.success) {
                     // Update the last message with real data
                     setMessages((prev) => {
@@ -308,7 +355,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const contextValue = useMemo(() => ({
         socket,
         onlineUsers,
-        contacts,
+        contacts: sortedContacts,
+        pinnedChats,
+        togglePin,
         messages,
         activeChat,
         setActiveChat,
@@ -321,7 +370,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }), [
         socket,
         onlineUsers,
-        contacts,
+        sortedContacts,
+        pinnedChats,
+        togglePin,
         messages,
         activeChat,
         setActiveChat,
