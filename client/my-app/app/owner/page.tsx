@@ -6,7 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingSpinner, FilterMenu } from "@/components/shared"
-import { useAppSelector } from "@/store/hooks"
+import { useAppSelector, useAppDispatch } from "@/store/hooks"
+import { logout } from "@/store/slices/authSlice"
 import api from "@/lib/axios"
 import { toast } from "sonner"
 import {
@@ -23,7 +24,7 @@ import {
     Trash2, RotateCcw, DollarSign, CheckCircle2, XCircle,
     AlertTriangle, Search, RefreshCw, Wallet, Ban, Eye,
     MoreHorizontal, LayoutDashboard, ArrowUpRight, TrendingUp, Copy, Check, Smartphone, Download,
-    MessageSquare, Send, ChevronLeft, Palette, FileText, BarChart2, Pin, Activity, MapPin, Map, PlusCircle
+    MessageSquare, Send, ChevronLeft, Palette, FileText, BarChart2, Pin, Activity, MapPin, Map, PlusCircle, LogOut, UserCircle
 } from "lucide-react"
 import {
     Table, TableBody, TableCell, TableHead, TableHeader, TableRow
@@ -788,6 +789,7 @@ function LoggerTable() {
 
 export default function OwnerDashboardPage() {
     const router = useRouter()
+    const dispatch = useAppDispatch()
     const { user, token, initialized } = useAppSelector((state) => state.auth)
     const [activeTab, setActiveTab] = useState("overview")
     const handleTabChange = (tab: string) => {
@@ -1323,6 +1325,29 @@ export default function OwnerDashboardPage() {
                         <Button className="rounded-xl shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-shadow" onClick={() => setAddOrgOpen(true)}>
                             <Plus className="h-4 w-4 mr-2" /> New Organization
                         </Button>
+
+                        {/* Profile / Logout */}
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" className="rounded-full h-10 w-10 p-0 bg-primary/10 hover:bg-primary/20 border-2 border-primary/20">
+                                    <UserCircle className="h-5 w-5 text-primary" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="rounded-2xl border-0 shadow-2xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl p-2 min-w-[200px]">
+                                <DropdownMenuLabel className="font-normal text-xs text-muted-foreground px-2">
+                                    {user?.email || user?.username}
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className="rounded-xl cursor-pointer font-medium" onClick={() => router.push('/account')}>
+                                    <UserCircle className="h-4 w-4 mr-3 text-muted-foreground" />
+                                    Profile
+                                </DropdownMenuItem>
+                                <DropdownMenuItem className="rounded-xl cursor-pointer font-medium text-red-500 focus:text-red-600" onClick={() => { dispatch(logout()); router.push('/login'); }}>
+                                    <LogOut className="h-4 w-4 mr-3 text-red-400" />
+                                    Logout
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 </div>
 
