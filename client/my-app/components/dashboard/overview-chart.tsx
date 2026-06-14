@@ -26,15 +26,16 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 
-const chartConfig = {
-    absences: {
-        label: "Absences",
-        color: "var(--chart-1)",
-    },
-} satisfies ChartConfig
-
 export function OverviewChart() {
     const { t } = useLanguage()
+
+    const chartConfig = {
+        absences: {
+            label: t("absences") || "Absences",
+            color: "var(--chart-1)",
+        },
+    } satisfies ChartConfig
+
     const [data, setData] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [range, setRange] = useState("monthly")

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 
 import { ChevronDown, ChevronRight, AlertCircle, BookOpen, GraduationCap, BookMarked, Users, Pencil, Trash, Plus, Search, X, Loader2 } from "lucide-react"
+import { StatCard } from "@/components/dashboard/StatCard"
 import { FilterMenu, LoadingSpinner, EmptyState, SearchInput, StatusBadge } from "@/components/shared"
 import { cn } from "@/lib/utils"
 import api from "@/lib/axios"
@@ -336,50 +337,10 @@ export default function SubjectsPage() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Total Subjects
-                        </CardTitle>
-                        <BookOpen className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.totalSubjects}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Core Subjects
-                        </CardTitle>
-                        <BookMarked className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.coreSubjects}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Elective Subjects
-                        </CardTitle>
-                        <GraduationCap className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.electiveSubjects}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">
-                            Total Enrollments
-                        </CardTitle>
-                        <Users className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.totalEnrollments}</div>
-                    </CardContent>
-                </Card>
+                <StatCard title="Total Subjects" value={stats.totalSubjects} sub="All subjects" icon={BookOpen} colorClass="text-blue-500" />
+                <StatCard title="Core Subjects" value={stats.coreSubjects} sub="Mandatory subjects" icon={BookMarked} colorClass="text-indigo-500" />
+                <StatCard title="Elective Subjects" value={stats.electiveSubjects} sub="Optional subjects" icon={GraduationCap} colorClass="text-amber-500" />
+                <StatCard title="Total Enrollments" value={stats.totalEnrollments} sub="Student enrollments" icon={Users} colorClass="text-violet-500" />
             </div>
 
             <div className="flex flex-col md:flex-row gap-4 mb-6">

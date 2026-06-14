@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Fee, Student, Class, Shift } = require('../models');
+const { Fee, Student, Class, Shift, User } = require('../models');
 const logActivity = require('../utils/activityLogger');
 const logger = require('../utils/logger');
 const { asyncHandler } = require('../middleware/errorHandler');
@@ -497,7 +497,7 @@ async function updateStudentFeeStatus(studentId, org_id) {
 
 const requestManualPaymentApproval = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
-  const { sender_phone, notes } = req.body;
+  const { sender_phone, sender_name, payment_method, notes } = req.body;
 
   const fee = await Fee.findOne({ _id: id, org_id: req.org_id });
 
@@ -517,8 +517,34 @@ const requestManualPaymentApproval = asyncHandler(async (req, res, next) => {
     });
   }
 
+  // If vodafone_cash, bank_transfer, or no method, enforce screenshot and sender info
+  if (payment_method === 'vodafone_cash' || payment_method === 'bank_transfer' || !payment_method) {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Screenshot upload is required for manual payment',
+        errors: ['Screenshot file is required']
+      });
+    }
+    if (!sender_phone || !sender_name) {
+      return res.status(400).json({
+        success: false,
+        message: 'Sender phone number and name are required',
+        errors: ['Sender phone and name are required']
+      });
+    }
+  }
+
   fee.status = 'pending_approval';
-  fee.notes = `${fee.notes ? fee.notes + '\n' : ''}Manual Payment Request: Sender ${sender_phone}. ${notes || ''}`;
+  fee.payment_method = payment_method || 'vodafone_cash';
+  fee.sender_phone = sender_phone;
+  fee.sender_name = sender_name;
+  if (req.file) {
+    fee.screenshot_image = `/uploads/receipts/${req.file.filename}`;
+  }
+  
+  const methodLabel = payment_method === 'bank_transfer' ? 'Bank Transfer' : 'Vodafone Cash';
+  fee.notes = `${fee.notes ? fee.notes + '\n' : ''}Manual ${methodLabel} Request: Sender Account "${sender_phone}", Name "${sender_name}". ${notes || ''}`;
   
   await fee.save();
 
@@ -526,6 +552,336 @@ const requestManualPaymentApproval = asyncHandler(async (req, res, next) => {
     success: true,
     message: 'Manual payment request submitted successfully',
     data: fee
+  });
+});
+
+const approveManualPayment = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+  const { notes } = req.body;
+
+  const fee = await Fee.findOne({ _id: id, org_id: req.org_id });
+  if (!fee) {
+    return res.status(404).json({
+      success: false,
+      message: 'Fee not found',
+      errors: ['No fee found with this ID']
+    });
+  }
+
+  if (fee.status !== 'pending_approval') {
+    return res.status(400).json({
+      success: false,
+      message: 'Fee is not pending approval',
+      errors: ['Fee status is not pending_approval']
+    });
+  }
+
+  const amountToPay = fee.amount - fee.paid_amount;
+
+  await fee.addPayment({
+    amount: amountToPay,
+    payment_method: fee.payment_method || 'vodafone_cash',
+    transaction_id: fee.sender_phone,
+    received_by: req.user._id,
+    notes: `Approved manual payment. ${notes || ''}`
+  });
+
+  fee.status = 'paid';
+  await fee.save();
+
+  // Update Shift if exists
+  const shift = await Shift.findOne({
+    employee_id: req.user._id,
+    org_id: req.org_id,
+    status: 'OPEN'
+  });
+
+  if (shift) {
+    if (fee.payment_method === 'cash') {
+      shift.cash_collected += amountToPay;
+    } else if (fee.payment_method === 'bank_transfer') {
+      shift.bank_transfer_collected += amountToPay;
+    } else if (['mobile_wallet', 'vodafone_cash', 'fawry'].includes(fee.payment_method)) {
+      shift.mobile_wallet_collected += amountToPay;
+    }
+    await shift.save();
+  }
+
+  await logActivity(req, 'RECORD_PAYMENT', 'Fee', fee, {
+    amount: amountToPay,
+    payment_method: fee.payment_method,
+    shift_id: shift ? shift._id : undefined
+  });
+
+  await updateStudentFeeStatus(fee.student_id, req.org_id);
+
+  res.status(200).json({
+    success: true,
+    message: 'Manual payment request approved successfully',
+    data: fee
+  });
+});
+
+const rejectManualPayment = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+  const { rejection_reason } = req.body;
+
+  const fee = await Fee.findOne({ _id: id, org_id: req.org_id });
+  if (!fee) {
+    return res.status(404).json({
+      success: false,
+      message: 'Fee not found',
+      errors: ['No fee found with this ID']
+    });
+  }
+
+  if (fee.status !== 'pending_approval') {
+    return res.status(400).json({
+      success: false,
+      message: 'Fee is not pending approval',
+      errors: ['Fee status is not pending_approval']
+    });
+  }
+
+  const now = new Date();
+  if (now > fee.due_date) {
+    fee.status = 'overdue';
+  } else {
+    fee.status = 'pending';
+  }
+
+  fee.rejection_reason = rejection_reason || 'Rejected by admin';
+  fee.notes = `${fee.notes ? fee.notes + '\n' : ''}Vodafone Cash transfer rejected by admin. Reason: ${rejection_reason || 'None'}`;
+  
+  await fee.save();
+
+  await logActivity(req, 'REJECT_MANUAL_PAYMENT', 'Fee', fee, {
+    rejection_reason
+  });
+
+  await updateStudentFeeStatus(fee.student_id, req.org_id);
+
+  res.status(200).json({
+    success: true,
+    message: 'Manual payment request rejected successfully',
+    data: fee
+  });
+});
+
+const getApprovals = asyncHandler(async (req, res, next) => {
+  const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
+  const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
+  const skip = (page - 1) * limit;
+
+  const filter = { org_id: req.org_id };
+
+  // Status filter: pending_approval for pending, or processed ones
+  if (req.query.fee_status) {
+    filter.status = req.query.fee_status;
+    if (req.query.status !== 'pending') {
+      filter.sender_phone = { $exists: true, $ne: '' };
+    }
+  } else if (req.query.status === 'processed') {
+    filter.status = { $in: ['paid', 'pending', 'overdue'] };
+    filter.sender_phone = { $exists: true, $ne: '' };
+  } else {
+    filter.status = 'pending_approval';
+  }
+
+  if (req.query.search) {
+    const students = await Student.find({
+      org_id: req.org_id,
+      $or: [
+        { student_code: { $regex: req.query.search, $options: 'i' } }
+      ]
+    }).select('_id').lean();
+
+    const studentIds = students.map(s => s._id);
+
+    const users = await User.find({
+      org_id: req.org_id,
+      $or: [
+        { 'personal_info.first_name': { $regex: req.query.search, $options: 'i' } },
+        { 'personal_info.last_name': { $regex: req.query.search, $options: 'i' } }
+      ]
+    }).select('_id').lean();
+
+    const userStudentMap = await Student.find({
+      org_id: req.org_id,
+      user_id: { $in: users.map(u => u._id) }
+    }).select('_id').lean();
+
+    filter.student_id = {
+      $in: [...studentIds, ...userStudentMap.map(s => s._id)]
+    };
+  }
+
+  // Payment method filter
+  if (req.query.payment_method) {
+    filter.payment_method = req.query.payment_method;
+  }
+
+  // Fee type filter
+  if (req.query.fee_type) {
+    filter.fee_type = req.query.fee_type;
+  }
+
+  // Date range filter
+  if (req.query.startDate || req.query.endDate) {
+    filter.createdAt = {};
+    if (req.query.startDate) {
+      filter.createdAt.$gte = new Date(req.query.startDate);
+    }
+    if (req.query.endDate) {
+      const end = new Date(req.query.endDate);
+      end.setHours(23, 59, 59, 999);
+      filter.createdAt.$lte = end;
+    }
+  }
+
+  const [approvals, total] = await Promise.all([
+    Fee.find(filter)
+      .populate({
+        path: 'student_id',
+        populate: {
+          path: 'user_id',
+          select: 'personal_info email'
+        }
+      })
+      .populate('created_by', 'personal_info')
+      .skip(skip)
+      .limit(limit)
+      .sort({ updatedAt: -1 })
+      .lean(),
+    Fee.countDocuments(filter)
+  ]);
+
+  // Enhance with rejection info for rejected ones
+  const enhanced = approvals.map(a => ({
+    ...a,
+    student_name: a.student_id?.user_id?.personal_info
+      ? `${a.student_id.user_id.personal_info.first_name} ${a.student_id.user_id.personal_info.last_name}`
+      : 'Unknown',
+    student_code: a.student_id?.student_code || '',
+  }));
+
+  res.status(200).json({
+    success: true,
+    data: {
+      approvals: enhanced,
+      pagination: {
+        current_page: page,
+        total_pages: Math.ceil(total / limit),
+        total_records: total,
+        per_page: limit
+      }
+    }
+  });
+});
+
+const getPaymentHistory = asyncHandler(async (req, res, next) => {
+  const page = parseInt(req.query.page) || PAGINATION.DEFAULT_PAGE;
+  const limit = Math.min(parseInt(req.query.limit) || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
+  const skip = (page - 1) * limit;
+
+  const match = { org_id: req.org_id, 'payments.0': { $exists: true } };
+
+  if (req.query.search) {
+    const students = await Student.find({
+      org_id: req.org_id,
+      $or: [
+        { student_code: { $regex: req.query.search, $options: 'i' } }
+      ]
+    }).select('_id').lean();
+    const studentIds = students.map(s => s._id);
+
+    const users = await User.find({
+      org_id: req.org_id,
+      $or: [
+        { 'personal_info.first_name': { $regex: req.query.search, $options: 'i' } },
+        { 'personal_info.last_name': { $regex: req.query.search, $options: 'i' } }
+      ]
+    }).select('_id').lean();
+
+    const userStudentMap = await Student.find({
+      org_id: req.org_id,
+      user_id: { $in: users.map(u => u._id) }
+    }).select('_id').lean();
+
+    match.student_id = { $in: [...studentIds, ...userStudentMap.map(s => s._id)] };
+  }
+
+  if (req.query.status) {
+    match.status = req.query.status;
+  }
+  if (req.query.fee_type) {
+    match.fee_type = req.query.fee_type;
+  }
+
+  const pipeline = [
+    { $match: match },
+    { $unwind: '$payments' },
+    { $lookup: { from: 'students', localField: 'student_id', foreignField: '_id', as: 'student' } },
+    { $unwind: { path: '$student', preserveNullAndEmptyArrays: true } },
+    { $lookup: { from: 'users', localField: 'student.user_id', foreignField: '_id', as: 'studentUser' } },
+    { $unwind: { path: '$studentUser', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 1,
+        fee_id: '$_id',
+        fee_type: 1,
+        fee_amount: '$amount',
+        due_date: 1,
+        status: 1,
+        payment_amount: '$payments.amount',
+        payment_date: '$payments.payment_date',
+        payment_method: '$payments.payment_method',
+        transaction_id: '$payments.transaction_id',
+        payment_notes: '$payments.notes',
+        sender_phone: 1,
+        sender_name: 1,
+        screenshot_image: 1,
+        student_id: 1,
+        student_name: {
+          $concat: [
+            { $ifNull: ['$studentUser.personal_info.first_name', ''] },
+            ' ',
+            { $ifNull: ['$studentUser.personal_info.last_name', ''] }
+          ]
+        },
+        student_code: '$student.student_code',
+        student_class: '$student.class_id'
+      }
+    },
+    { $sort: { payment_date: -1 } },
+    { $skip: skip },
+    { $limit: limit }
+  ];
+
+  const countPipeline = [
+    { $match: match },
+    { $unwind: '$payments' },
+    { $count: 'total' }
+  ];
+
+  const [records, countResult] = await Promise.all([
+    Fee.aggregate(pipeline),
+    Fee.aggregate(countPipeline)
+  ]);
+
+  const total = countResult[0]?.total || 0;
+
+  res.status(200).json({
+    success: true,
+    data: {
+      records,
+      pagination: {
+        current_page: page,
+        total_pages: Math.ceil(total / limit),
+        total_records: total,
+        per_page: limit
+      }
+    }
   });
 });
 
@@ -539,5 +895,9 @@ module.exports = {
   updateFee,
   deleteFee,
   updateStudentFeeStatus,
-  requestManualPaymentApproval
+  requestManualPaymentApproval,
+  approveManualPayment,
+  rejectManualPayment,
+  getApprovals,
+  getPaymentHistory
 };

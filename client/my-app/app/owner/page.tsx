@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { StatCard } from "@/components/dashboard/StatCard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingSpinner, FilterMenu } from "@/components/shared"
@@ -72,7 +73,7 @@ const EGYPT_CITIES_BY_GOV: Record<string, string[]> = {
     "New Valley": ["Kharga", "Dakhla", "Farafra", "Baris"],
 }
 
-function BroadcastDialog({ open, onOpenChange, organizations = [] }) {
+function BroadcastDialog({ open, onOpenChange, organizations = [] }: { open: boolean; onOpenChange: (v: boolean) => void; organizations?: any[] }) {
     const [form, setForm] = useState({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info", org_id: "all" });
     const [sending, setSending] = useState(false);
 
@@ -83,7 +84,7 @@ function BroadcastDialog({ open, onOpenChange, organizations = [] }) {
             onOpenChange(false);
             setForm({ titleEn: "", titleAr: "", messageEn: "", messageAr: "", type: "info", org_id: "all" });
             toast.success("Announcement sent successfully");
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
             toast.error(err.response?.data?.message || "Failed to send announcement");
         } finally {
@@ -148,7 +149,7 @@ function BroadcastDialog({ open, onOpenChange, organizations = [] }) {
     );
 }
 
-function ConfirmDeleteDialog({ org, open, onOpenChange, onConfirm }) {
+function ConfirmDeleteDialog({ org, open, onOpenChange, onConfirm }: { org: any; open: boolean; onOpenChange: (v: boolean) => void; onConfirm: (id: string) => Promise<void> }) {
     const [confirmName, setConfirmName] = useState("")
     const [deleting, setDeleting] = useState(false)
 
@@ -204,7 +205,7 @@ function ConfirmDeleteDialog({ org, open, onOpenChange, onConfirm }) {
     )
 }
 
-function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
+function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }: { open: boolean; onOpenChange: (v: boolean) => void; plans: any[]; onOrgCreated: (org: any) => void }) {
     const [form, setForm] = useState({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "", governorate: "", city: "" })
     const [creating, setCreating] = useState(false)
 
@@ -235,10 +236,10 @@ function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
                     }
                     onOrgCreated(res.data.data.organization)
                     onOpenChange(false)
-                    setForm({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "" })
+                    setForm({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "", governorate: "", city: "" })
                     toast.success(`Organization "${res.data.data.organization.name}" created successfully`)
                 }
-            } catch (err) {
+            } catch (err: any) {
                 console.error(err)
                 toast.error(err.response?.data?.message || "Failed to create organization")
         } finally {
@@ -247,7 +248,7 @@ function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
     }
 
     return (
-        <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setForm({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "" }) }}>
+        <Dialog open={open} onOpenChange={(v: boolean) => { onOpenChange(v); if (!v) setForm({ name: "", plan_id: "", admin_username: "", admin_email: "", admin_password: "", admin_first_name: "", admin_last_name: "", governorate: "", city: "" }) }}>
             <DialogContent className="max-w-2xl sm:rounded-3xl border-0 shadow-2xl p-0 overflow-hidden">
                 <form onSubmit={(e) => { e.preventDefault(); handleCreate(); }}>
                 <div className="bg-gradient-to-r from-primary/10 to-transparent p-6 border-b">
@@ -352,32 +353,32 @@ function AddOrgDialog({ open, onOpenChange, plans, onOrgCreated }) {
     )
 }
 
-function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentRecorded }) {
+function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentRecorded }: { open: boolean; onOpenChange: (v: boolean) => void; orgId: string; orgName: string; onPaymentRecorded: (payment: any) => void }) {
     const [form, setForm] = useState({ amount: "", payment_method: "cash", notes: "", receipt_image: "" })
-    const [subs, setSubs] = useState([])
+    const [subs, setSubs] = useState<any[]>([])
     const [selectedSub, setSelectedSub] = useState("")
     const [recording, setRecording] = useState(false)
-    const [errors, setErrors] = useState({})
+    const [errors, setErrors] = useState<Record<string, any>>({})
 
     useEffect(() => {
         if (open && orgId) {
-            api.get(`/subscriptions/org/${orgId}/history`).then(r => {
-                if (r.data.success) setSubs(r.data.data.filter(s => ["active", "expired", "suspended"].includes(s.status)))
+            api.get(`/subscriptions/org/${orgId}/history`).then((r: any) => {
+                if (r.data.success) setSubs(r.data.data.filter((s: any) => ["active", "expired", "suspended"].includes(s.status)))
             }).catch(() => {})
         }
     }, [open, orgId])
 
-    const handleFileChange = (e) => {
-        const file = e.target.files[0];
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
         if (file) {
             const reader = new FileReader();
-            reader.onloadend = () => setForm({ ...form, receipt_image: reader.result });
+            reader.onloadend = () => setForm({ ...form, receipt_image: reader.result as string });
             reader.readAsDataURL(file);
         }
     }
 
     const handleRecord = async () => {
-        const newErrors = {}
+        const newErrors: Record<string, any> = {}
         if (!selectedSub) newErrors.selectedSub = "Subscription is required"
         if (!form.amount || parseFloat(form.amount) <= 0) newErrors.amount = "Amount must be greater than 0"
         if (!form.payment_method) newErrors.payment_method = "Payment method is required"
@@ -404,7 +405,7 @@ function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentReco
                 setSelectedSub("")
                 toast.success(`Payment of $${form.amount} recorded successfully`)
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
             toast.error(err.response?.data?.message || "Failed to record payment")
         } finally {
@@ -413,7 +414,7 @@ function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentReco
     }
 
     return (
-        <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) { setForm({ amount: "", payment_method: "cash", notes: "", receipt_image: "" }); setSelectedSub(""); setErrors({}) } }}>
+        <Dialog open={open} onOpenChange={(v: boolean) => { onOpenChange(v); if (!v) { setForm({ amount: "", payment_method: "cash", notes: "", receipt_image: "" }); setSelectedSub(""); setErrors({}) } }}>
             <DialogContent className="sm:rounded-3xl border-0 shadow-2xl">
                 <form onSubmit={(e) => { e.preventDefault(); handleRecord(); }}>
                 <DialogHeader>
@@ -486,15 +487,15 @@ function RecordPaymentDialog({ open, onOpenChange, orgId, orgName, onPaymentReco
     )
 }
 
-function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }) {
+function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }: { open: boolean; onOpenChange: (v: boolean) => void; subscription: any; onRenewed: (data: any) => void }) {
     const [form, setForm] = useState({ payment_method: "cash", receipt_image: "" })
     const [renewing, setRenewing] = useState(false)
 
-    const handleFileChange = (e) => {
-        const file = e.target.files[0];
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
         if (file) {
             const reader = new FileReader();
-            reader.onloadend = () => setForm({ ...form, receipt_image: reader.result });
+            reader.onloadend = () => setForm({ ...form, receipt_image: reader.result as string });
             reader.readAsDataURL(file);
         }
     }
@@ -502,7 +503,7 @@ function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }
     const handleRenew = async () => {
         setRenewing(true)
         try {
-            const res = await api.post(`/subscriptions/${subscription._id}/renew`, { 
+            const res = await api.post(`/subscriptions/${subscription._id}/renew`, {
                 payment_method: form.payment_method,
                 receipt_image: form.receipt_image
             })
@@ -510,7 +511,7 @@ function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }
                 onRenewed(res.data.data)
                 onOpenChange(false)
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setRenewing(false)
@@ -518,7 +519,7 @@ function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }
     }
 
     return (
-        <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setForm({ payment_method: "cash", receipt_image: "" }) }}>
+        <Dialog open={open} onOpenChange={(v: boolean) => { onOpenChange(v); if (!v) setForm({ payment_method: "cash", receipt_image: "" }) }}>
             <DialogContent className="sm:rounded-3xl border-0 shadow-2xl">
                 <form onSubmit={(e) => { e.preventDefault(); handleRenew(); }}>
                 <DialogHeader>
@@ -573,36 +574,6 @@ function RenewSubscriptionDialog({ open, onOpenChange, subscription, onRenewed }
                 </form>
             </DialogContent>
         </Dialog>
-    )
-}
-
-function StatCard({ title, value, sub, icon: Icon, trend, trendUp, colorClass = "text-primary" }) {
-    return (
-        <Card className="relative overflow-hidden group hover:shadow-md transition-all duration-500">
-            <div className={cn("absolute -top-4 -right-4 p-4 opacity-10 group-hover:opacity-20 transition-all duration-500 transform group-hover:scale-110 group-hover:rotate-12", colorClass)}>
-                <Icon className="w-32 h-32" style={{ color: '#ffffff' }} />
-            </div>
-            <CardContent className="p-6 relative z-10">
-                <div className="flex items-center justify-between mb-4">
-                    <p className="text-sm font-semibold uppercase tracking-wider" style={{ color: '#9ca3af' }}>{title}</p>
-                    <div className="p-2 rounded-xl bg-white/10 shadow-sm border border-white/10 backdrop-blur-md">
-                        <Icon className="h-5 w-5" style={{ color: '#ffffff' }} />
-                    </div>
-                </div>
-                <div className="space-y-1">
-                    <h3 className="text-3xl font-extrabold tracking-tight" style={{ color: '#ffffff' }}>{value}</h3>
-                    <div className="flex items-center text-xs gap-2 mt-2">
-                        {trend && (
-                            <span className={cn("inline-flex items-center gap-1 font-bold rounded-full px-2.5 py-0.5 backdrop-blur-md", trendUp ? "bg-emerald-500/20" : "bg-red-500/20")} style={{ color: trendUp ? '#34d399' : '#f87171' }}>
-                                {trendUp ? <TrendingUp className="h-3.5 w-3.5" /> : null}
-                                {trend}
-                            </span>
-                        )}
-                        <span className="font-medium" style={{ color: '#d1d5db' }}>{sub}</span>
-                    </div>
-                </div>
-            </CardContent>
-        </Card>
     )
 }
 
@@ -795,25 +766,25 @@ export default function OwnerDashboardPage() {
     const handleTabChange = (tab: string) => {
         setActiveTab(tab)
     }
-    const [stats, setStats] = useState(null)
-    const [organizations, setOrganizations] = useState([])
-    const [subscriptions, setSubscriptions] = useState([])
-    const [payments, setPayments] = useState([])
-    const [plans, setPlans] = useState([])
+    const [stats, setStats] = useState<any>(null)
+    const [organizations, setOrganizations] = useState<any[]>([])
+    const [subscriptions, setSubscriptions] = useState<any[]>([])
+    const [payments, setPayments] = useState<any[]>([])
+    const [plans, setPlans] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
-    const [actionLoading, setActionLoading] = useState(null)
-    const [deleteTarget, setDeleteTarget] = useState(null)
+    const [actionLoading, setActionLoading] = useState<string | null>(null)
+    const [deleteTarget, setDeleteTarget] = useState<any>(null)
     const [addOrgOpen, setAddOrgOpen] = useState(false)
     const [broadcastOpen, setBroadcastOpen] = useState(false)
-    const [payTarget, setPayTarget] = useState(null)
-    const [renewTarget, setRenewTarget] = useState(null)
+    const [payTarget, setPayTarget] = useState<any>(null)
+    const [renewTarget, setRenewTarget] = useState<any>(null)
     const [searchQuery, setSearchQuery] = useState("")
     const [selectedPlan, setSelectedPlan] = useState("all")
     const [subSearchQuery, setSubSearchQuery] = useState("")
     const [subStatusFilter, setSubStatusFilter] = useState("all")
     const [subPlanFilter, setSubPlanFilter] = useState("all")
-    const [copiedId, setCopiedId] = useState(null)
-    const [editPlanTarget, setEditPlanTarget] = useState(null)
+    const [copiedId, setCopiedId] = useState<string | null>(null)
+    const [editPlanTarget, setEditPlanTarget] = useState<any>(null)
     const [cancelTarget, setCancelTarget] = useState<string | null>(null)
     const [suspendTarget, setSuspendTarget] = useState<string | null>(null)
     const [createPlanOpen, setCreatePlanOpen] = useState(false)
@@ -821,12 +792,12 @@ export default function OwnerDashboardPage() {
     const [payStatusFilter, setPayStatusFilter] = useState("all")
     const [payMethodFilter, setPayMethodFilter] = useState("all")
     const [orgStatusFilter, setOrgStatusFilter] = useState("all")
-    const [chartData, setChartData] = useState([])
-    // Messaging state
-    const [conversations, setConversations] = useState([])
-    const [contacts, setContacts] = useState([])
+    const [chartData, setChartData] = useState<any[]>([])
+
+    const [conversations, setConversations] = useState<any[]>([])
+    const [contacts, setContacts] = useState<any[]>([])
     const [selectedContact, setSelectedContact] = useState<any>(null)
-    const [chatMessages, setChatMessages] = useState([])
+    const [chatMessages, setChatMessages] = useState<any[]>([])
     const [chatLoading, setChatLoading] = useState(false)
     const [contactSearch, setContactSearch] = useState("")
     const [pinnedChats, setPinnedChats] = useState<string[]>(() => {
@@ -891,7 +862,7 @@ export default function OwnerDashboardPage() {
             if (paymentsRes.data.success) {
                 setPayments(paymentsRes.data.data.payments || [])
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setLoading(false)
@@ -902,7 +873,7 @@ export default function OwnerDashboardPage() {
         try {
             const res = await api.get("/subscriptions/plans?all=true")
             if (res.data.success) setPlans(res.data.data)
-        } catch (err) { console.error(err) }
+        } catch (err: any) { console.error(err) }
     }, [])
 
     const fetchContactsAndConversations = useCallback(async () => {
@@ -913,7 +884,7 @@ export default function OwnerDashboardPage() {
             ])
             if (contactsRes.data.success) setContacts(contactsRes.data.data)
             if (convsRes.data.success) setConversations(convsRes.data.data)
-        } catch (err) { console.error(err) }
+        } catch (err: any) { console.error(err) }
     }, [])
 
     const openChat = useCallback(async (contact: any) => {
@@ -922,7 +893,7 @@ export default function OwnerDashboardPage() {
         try {
             const res = await api.get(`/messages/conversation/${contact._id}`)
             if (res.data.success) setChatMessages(res.data.data)
-        } catch (err) { console.error(err) }
+        } catch (err: any) { console.error(err) }
         finally { setChatLoading(false) }
     }, [])
 
@@ -931,7 +902,7 @@ export default function OwnerDashboardPage() {
     useEffect(() => {
         if (!initialized) return
         if (!token || user?.role !== "system_owner") {
-            router.push("/dashboard")
+            router.push("/login")
             return
         }
         fetchData()
@@ -950,56 +921,56 @@ export default function OwnerDashboardPage() {
         document.body.scrollTop = 0
     }, [activeTab])
 
-    const handleBlock = async (orgId) => {
+    const handleBlock = async (orgId: string) => {
         setActionLoading(orgId)
         try {
             const res = await api.patch(`/organizations/${orgId}/block`)
             if (res.data.success) {
-                setOrganizations(prev => prev.map(o => o._id === orgId ? { ...o, status: "blocked", subscription_status: "suspended" } : o))
+                setOrganizations((prev: any[]) => prev.map((o: any) => o._id === orgId ? { ...o, status: "blocked", subscription_status: "suspended" } : o))
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setActionLoading(null)
         }
     }
 
-    const handleUnblock = async (orgId) => {
+    const handleUnblock = async (orgId: string) => {
         setActionLoading(orgId)
         try {
             const res = await api.patch(`/organizations/${orgId}/unblock`)
             if (res.data.success) {
-                setOrganizations(prev => prev.map(o => o._id === orgId ? { ...o, status: "active", subscription_status: "active" } : o))
+                setOrganizations((prev: any[]) => prev.map((o: any) => o._id === orgId ? { ...o, status: "active", subscription_status: "active" } : o))
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setActionLoading(null)
         }
     }
 
-    const handleApprove = async (orgId) => {
+    const handleApprove = async (orgId: string) => {
         setActionLoading(orgId)
         try {
             const res = await api.patch(`/organizations/${orgId}/approve`)
             if (res.data.success) {
-                setOrganizations(prev => prev.map(o => o._id === orgId ? { ...res.data.data } : o))
+                setOrganizations((prev: any[]) => prev.map((o: any) => o._id === orgId ? { ...res.data.data } : o))
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setActionLoading(null)
         }
     }
 
-    const handleDelete = async (orgId) => {
+    const handleDelete = async (orgId: string) => {
         setActionLoading(orgId)
         try {
-            const res = await api.delete(`/organizations/${orgId}`, { data: { confirm_name: organizations.find(o => o._id === orgId)?.name } })
+            const res = await api.delete(`/organizations/${orgId}`, { data: { confirm_name: organizations.find((o: any) => o._id === orgId)?.name } })
             if (res.data.success) {
-                setOrganizations(prev => prev.map(o => o._id === orgId ? { ...o, status: "cancelled", deleted_at: new Date().toISOString() } : o))
+                setOrganizations((prev: any[]) => prev.map((o: any) => o._id === orgId ? { ...o, status: "cancelled", deleted_at: new Date().toISOString() } : o))
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setActionLoading(null)
@@ -1007,57 +978,57 @@ export default function OwnerDashboardPage() {
         }
     }
 
-    const handlePlanChange = async (orgId, newPlan) => {
+    const handlePlanChange = async (orgId: string, newPlan: string) => {
         setActionLoading(orgId)
         try {
             const res = await api.patch(`/organizations/${orgId}`, { subscription_plan: newPlan })
             if (res.data.success) {
-                setOrganizations(prev => prev.map(o => o._id === orgId ? { ...o, subscription_plan: newPlan } : o))
+                setOrganizations((prev: any[]) => prev.map((o: any) => o._id === orgId ? { ...o, subscription_plan: newPlan } : o))
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setActionLoading(null)
         }
     }
 
-    const handleSuspendSubscription = async (subId) => {
+    const handleSuspendSubscription = async (subId: string) => {
         setActionLoading(subId)
         try {
             const res = await api.patch(`/subscriptions/${subId}/suspend`)
             if (res.data.success) {
-                setSubscriptions(prev => prev.map(s => s._id === subId ? { ...s, status: "suspended" } : s))
+                setSubscriptions((prev: any[]) => prev.map((s: any) => s._id === subId ? { ...s, status: "suspended" } : s))
                 toast.success("Subscription suspended")
             }
-        } catch (err) {
+        } catch (err: any) {
             toast.error(err.response?.data?.message || "Failed to suspend subscription")
         } finally {
             setActionLoading(null)
         }
     }
 
-    const handleCancelSubscription = async (subId) => {
+    const handleCancelSubscription = async (subId: string) => {
         setActionLoading(subId)
         try {
             const res = await api.patch(`/subscriptions/${subId}/cancel`)
             if (res.data.success) {
-                setSubscriptions(prev => prev.map(s => s._id === subId ? { ...s, status: "cancelled" } : s))
+                setSubscriptions((prev: any[]) => prev.map((s: any) => s._id === subId ? { ...s, status: "cancelled" } : s))
                 toast.success("Subscription cancelled")
             }
-        } catch (err) {
+        } catch (err: any) {
             toast.error(err.response?.data?.message || "Failed to cancel subscription")
         } finally {
             setActionLoading(null)
         }
     }
 
-    const copyToClipboard = (text) => {
+    const copyToClipboard = (text: string) => {
         navigator.clipboard.writeText(text)
         setCopiedId(text)
         setTimeout(() => setCopiedId(null), 2000)
     }
 
-    const exportToCSV = (data, filename) => {
+    const exportToCSV = (data: any[], filename: string) => {
         if (!data || !data.length) return;
         const keys = Object.keys(data[0]);
         const csvContent = [
@@ -1115,15 +1086,25 @@ export default function OwnerDashboardPage() {
     };
 
     // ---- PDF Export Utilities ----
-    const exportToPDF = (title: string, headers: string[], rows: string[][], filename: string) => {
+    const exportToPDF = (title: string, headers: string[], rows: string[][], filename: string, headers2?: string[], rows2?: string[][]) => {
         const tableRows = rows.map(row =>
             `<tr>${row.map(cell => `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#374151">${cell || '-'}</td>`).join('')}</tr>`
         ).join('');
+        const secondTable = headers2 && rows2 ? `
+            <h2 style="font-size:16px;font-weight:600;margin-top:32px;margin-bottom:12px;color:#111827">Organizations</h2>
+            <table>
+                <thead><tr>${headers2.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+                <tbody>${rows2.map(row =>
+                    `<tr>${row.map(cell => `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#374151">${cell || '-'}</td>`).join('')}</tr>`
+                ).join('')}</tbody>
+            </table>
+        ` : '';
         const html = `
             <html><head><title>${title}</title>
             <style>
                 body{font-family:sans-serif;padding:24px;color:#111827}
                 h1{font-size:22px;font-weight:700;margin-bottom:4px;color:#0070f3}
+                h2{font-size:16px;font-weight:600;margin-top:32px;margin-bottom:12px;color:#111827}
                 p{font-size:12px;color:#6b7280;margin-bottom:20px}
                 table{width:100%;border-collapse:collapse;border-radius:8px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)}
                 thead tr{background:#0070f3}
@@ -1138,6 +1119,7 @@ export default function OwnerDashboardPage() {
                     <thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
                     <tbody>${tableRows}</tbody>
                 </table>
+                ${secondTable}
             </body></html>
         `;
         const win = window.open('', '_blank', 'width=900,height=700');
@@ -1186,25 +1168,38 @@ export default function OwnerDashboardPage() {
     };
 
     const handleExportOverviewPDF = () => {
+        const summaryRows = [
+            ['Total Organizations', String(stats?.totalOrgs || 0)],
+            ['Active Organizations', String(stats?.activeOrgs || 0)],
+            ['Pending Approvals', String(organizations.filter(o => o.status === 'pending').length)],
+            ['Total Subscriptions', String(stats?.subscriptions?.total || 0)],
+            ['Paid Subscriptions', String(stats?.subscriptions?.paid || 0)],
+            ['Unpaid Subscriptions', String(stats?.subscriptions?.unpaid || 0)],
+            ['Total Revenue', `$${stats?.revenue || 0}`],
+            ['Report Date', new Date().toLocaleDateString()],
+        ];
+        const orgRows = organizations.map(o => [
+            o.name,
+            o.settings?.address || '-',
+            o.governorate || '-',
+            o.city || '-',
+            o.latitude?.toString() || '-',
+            o.longitude?.toString() || '-',
+            o.status,
+            o.subscription_plan || '-',
+        ]);
         exportToPDF(
             'Platform Overview Report',
             ['Metric', 'Value'],
-            [
-                ['Total Organizations', String(stats?.totalOrgs || 0)],
-                ['Active Organizations', String(stats?.activeOrgs || 0)],
-                ['Pending Approvals', String(organizations.filter(o => o.status === 'pending').length)],
-                ['Total Subscriptions', String(stats?.subscriptions?.total || 0)],
-                ['Paid Subscriptions', String(stats?.subscriptions?.paid || 0)],
-                ['Unpaid Subscriptions', String(stats?.subscriptions?.unpaid || 0)],
-                ['Total Revenue', `$${stats?.revenue || 0}`],
-                ['Report Date', new Date().toLocaleDateString()],
-            ],
-            'overview_report.pdf'
+            summaryRows,
+            'overview_report.pdf',
+            ['Organization', 'Address', 'Governorate', 'City', 'Latitude', 'Longitude', 'Status', 'Plan'],
+            orgRows
         );
     };
 
     const handleExportOverviewCSV = () => {
-        exportToCSV([
+        const summaryData = [
             { Metric: 'Total Organizations', Value: stats?.totalOrgs || 0 },
             { Metric: 'Active Organizations', Value: stats?.activeOrgs || 0 },
             { Metric: 'Pending Approvals', Value: organizations.filter(o => o.status === 'pending').length },
@@ -1213,7 +1208,50 @@ export default function OwnerDashboardPage() {
             { Metric: 'Unpaid Subscriptions', Value: stats?.subscriptions?.unpaid || 0 },
             { Metric: 'Total Revenue', Value: `$${stats?.revenue || 0}` },
             { Metric: 'Report Date', Value: new Date().toLocaleDateString() },
-        ], 'overview_report.csv');
+        ];
+        const orgData = organizations.map(o => ({
+            Organization: o.name,
+            Address: o.settings?.address || '-',
+            Governorate: o.governorate || '-',
+            City: o.city || '-',
+            Latitude: o.latitude || '-',
+            Longitude: o.longitude || '-',
+            Status: o.status,
+            Plan: o.subscription_plan || '-',
+        }));
+        exportToCSV([...summaryData, ...orgData], 'overview_report.csv');
+    };
+
+    const handleExportMapCSV = () => {
+        const data = organizations.map(o => ({
+            Name: o.name,
+            Address: o.settings?.address || '-',
+            Governorate: o.governorate || '-',
+            City: o.city || '-',
+            Latitude: o.latitude || '-',
+            Longitude: o.longitude || '-',
+            Status: o.status,
+            Plan: o.subscription_plan || '-',
+        }));
+        exportToCSV(data, 'schools_map_export.csv');
+    };
+
+    const handleExportMapPDF = () => {
+        exportToPDF(
+            'Schools Map Report',
+            ['Name', 'Address', 'Governorate', 'City', 'Latitude', 'Longitude', 'Status', 'Plan'],
+            organizations.map(o => [
+                o.name,
+                o.settings?.address || '-',
+                o.governorate || '-',
+                o.city || '-',
+                o.latitude?.toString() || '-',
+                o.longitude?.toString() || '-',
+                o.status,
+                o.subscription_plan || '-',
+            ]),
+            'schools_map_report.pdf'
+        );
     };
 
     const filteredOrgs = organizations.filter(o => {
@@ -1251,7 +1289,7 @@ export default function OwnerDashboardPage() {
     useEffect(() => setSubPage(1), [subSearchQuery, subStatusFilter, subPlanFilter]);
     useEffect(() => setPayPage(1), [paySearchQuery, payStatusFilter, payMethodFilter]);
 
-    const getStatusBadge = (status) => {
+    const getStatusBadge = (status: string) => {
         if (!status) return null;
         
         const styleMap = {
@@ -1277,6 +1315,13 @@ export default function OwnerDashboardPage() {
         )
     }
 
+    // 1. Auth not initialized yet — show spinner while store hydrates
+    if (!initialized) return <div className="min-h-screen flex items-center justify-center bg-background"><LoadingSpinner /></div>
+
+    // 2. Auth initialized but user is not system_owner — redirect is handled in useEffect, return null to avoid flash
+    if (!token || user?.role !== "system_owner") return null
+
+    // 3. Authorized but data still loading
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-background"><LoadingSpinner /></div>
 
     const pendingCount = organizations.filter(o => o.status === 'pending').length
@@ -1313,10 +1358,22 @@ export default function OwnerDashboardPage() {
                         <Button variant="outline" className="rounded-xl bg-background/50 backdrop-blur border-dashed hover:bg-muted" onClick={fetchData}>
                             <RefreshCw className="h-4 w-4 mr-2" /> Refresh
                         </Button>
-                        <Button variant="outline" className="rounded-xl" onClick={handleExportOverviewCSV}>
+                        <Button variant="outline" className="rounded-xl" onClick={() => {
+                            if (activeTab === "map") handleExportMapCSV();
+                            else if (activeTab === "organizations") handleExportOrgs();
+                            else if (activeTab === "subscriptions") handleExportSubs();
+                            else if (activeTab === "payments") handleExportPayments();
+                            else handleExportOverviewCSV();
+                        }}>
                             <Download className="h-4 w-4 mr-2" /> Export CSV
                         </Button>
-                        <Button variant="outline" className="rounded-xl" onClick={handleExportOverviewPDF}>
+                        <Button variant="outline" className="rounded-xl" onClick={() => {
+                            if (activeTab === "map") handleExportMapPDF();
+                            else if (activeTab === "organizations") handleExportOrgsPDF();
+                            else if (activeTab === "subscriptions") handleExportSubsPDF();
+                            else if (activeTab === "payments") handleExportPaymentsPDF();
+                            else handleExportOverviewPDF();
+                        }}>
                             <Download className="h-4 w-4 mr-2" /> Export PDF
                         </Button>
                         <Button variant="secondary" className="rounded-xl shadow-sm border border-border" onClick={() => setBroadcastOpen(true)}>
@@ -1342,8 +1399,8 @@ export default function OwnerDashboardPage() {
                                     <UserCircle className="h-4 w-4 mr-3 text-muted-foreground" />
                                     Profile
                                 </DropdownMenuItem>
-                                <DropdownMenuItem className="rounded-xl cursor-pointer font-medium text-red-500 focus:text-red-600" onClick={() => { dispatch(logout()); router.push('/login'); }}>
-                                    <LogOut className="h-4 w-4 mr-3 text-red-400" />
+                                <DropdownMenuItem className="rounded-xl cursor-pointer font-semibold text-destructive focus:text-destructive bg-destructive/10 hover:bg-destructive/20" onClick={() => { dispatch(logout()); router.push('/login'); }}>
+                                    <LogOut className="h-4 w-4 mr-3 text-destructive" />
                                     Logout
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -2155,7 +2212,7 @@ export default function OwnerDashboardPage() {
                                     </CardHeader>
                                     <CardContent>
                                         <div className="h-[600px] w-full rounded-2xl overflow-hidden border">
-                                            <OwnerMap />
+                                            <OwnerMap organizations={organizations} />
                                         </div>
                                     </CardContent>
                                 </Card>
@@ -2249,7 +2306,7 @@ export default function OwnerDashboardPage() {
     )
 }
 
-function EditPlanDialog({ open, onOpenChange, plan, onSaved }) {
+function EditPlanDialog({ open, onOpenChange, plan, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; plan: any; onSaved: (data: any) => void }) {
     const [form, setForm] = useState<any>({})
     const [saving, setSaving] = useState(false)
     const [featureInput, setFeatureInput] = useState("")
@@ -2274,7 +2331,7 @@ function EditPlanDialog({ open, onOpenChange, plan, onSaved }) {
         try {
             const res = await api.patch(`/subscriptions/plans/${plan._id}`, form)
             if (res.data.success) onSaved(res.data.data)
-        } catch (err) {
+        } catch (err: any) {
             console.error(err)
         } finally {
             setSaving(false)
@@ -2532,18 +2589,21 @@ function CreatePlanDialog({ open, onOpenChange, onCreated }: { open: boolean; on
     );
 }
 
-function OwnerMap() {
-    const [orgs, setOrgs] = useState<any[]>([]);
+function OwnerMap({ organizations }: { organizations: any[] }) {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        api.get("/organizations/map-data").then(r => {
-            if (r.data.success) setOrgs(r.data.data);
-        }).catch(() => {}).finally(() => setLoading(false));
-    }, []);
+        if (organizations.length) setLoading(false);
+    }, [organizations]);
+
+    const mapRef = useRef<any>(null);
 
     useEffect(() => {
         if (typeof window === 'undefined' || loading) return;
+        if (mapRef.current) return;
+
+        let cancelled = false;
+
         (async () => {
             const L = await import('leaflet');
             await import('leaflet/dist/leaflet.css');
@@ -2556,10 +2616,14 @@ function OwnerMap() {
                 shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
             });
 
+            if (cancelled) return;
+
             const container = document.getElementById('owner-map-container');
             if (!container) return;
+            if ((container as any)._leaflet_id) return;
 
             const map = L.map(container).setView([26.8206, 30.8025], 6); // Egypt center
+            mapRef.current = map;
 
             // Satellite base with dark filter
             L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
@@ -2649,7 +2713,7 @@ function OwnerMap() {
                 L.marker([lat, lng], { icon, interactive: false }).addTo(map);
             });
 
-            orgs.forEach(org => {
+            organizations.forEach(org => {
                 if (org.latitude && org.longitude) {
                     const color = org.status === 'active' ? '#22c55e' : org.status === 'pending' ? '#f59e0b' : '#ef4444';
                     const marker = L.circleMarker([org.latitude, org.longitude], {
@@ -2673,10 +2737,16 @@ function OwnerMap() {
                     });
                 }
             });
-
-            return () => { map.remove(); };
         })();
-    }, [orgs, loading]);
+
+        return () => {
+            cancelled = true;
+            if (mapRef.current) {
+                mapRef.current.remove();
+                mapRef.current = null;
+            }
+        };
+    }, [organizations, loading]);
 
     if (loading) {
         return (

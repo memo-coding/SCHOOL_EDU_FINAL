@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation"
 import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
+import { StatCard } from "@/components/dashboard/StatCard"
 import {
     Calendar,
     User,
@@ -726,42 +727,10 @@ export default function AttendancePage() {
 
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Total Absences</CardTitle>
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.total}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Pending Approval</CardTitle>
-                        <Clock className="h-4 w-4 text-yellow-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.pending}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Approved</CardTitle>
-                        <CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.approved}</div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Rejected</CardTitle>
-                        <XCircle className="h-4 w-4 text-red-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.rejected}</div>
-                    </CardContent>
-                </Card>
+                <StatCard title="Total Absences" value={stats.total} sub="Absences recorded" icon={Calendar} colorClass="text-blue-500" />
+                <StatCard title="Pending Approval" value={stats.pending} sub="Awaiting review" icon={Clock} colorClass="text-amber-500" />
+                <StatCard title="Approved" value={stats.approved} sub="Confirmed absences" icon={CheckCircle2} colorClass="text-green-500" />
+                <StatCard title="Rejected" value={stats.rejected} sub="Declined requests" icon={XCircle} colorClass="text-red-500" />
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">

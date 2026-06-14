@@ -93,6 +93,9 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
     // Dialog 2: Manual transfer details
     const [isManualOpen, setIsManualOpen] = useState(false);
     const [senderPhone, setSenderPhone] = useState("");
+    const [senderName, setSenderName] = useState("");
+    const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
+    const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
     const currency = dir === 'rtl' ? 'ج.م' : '£';
 
@@ -109,7 +112,7 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
                 setCurrentFeeId(res.data.data.feeId);
             }
 
-            if (paymentMethod === 'manual_transfer') {
+            if (paymentMethod === 'manual_transfer' || paymentMethod === 'vodafone_cash') {
                 setIsPurchaseOpen(false);
                 setIsManualOpen(true);
             } else {
@@ -138,24 +141,56 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
             toast.error("Process error: Fee ID missing");
             return;
         }
-        if (!senderPhone) {
-            toast.error("Please enter the sender phone number");
+
+        const newErrors: Record<string, string> = {}
+        if (!senderPhone.trim()) {
+            newErrors.senderPhone = dir === 'rtl' ? "رقم الهاتف مطلوب" : "Sender phone number is required"
+        } else if (!/^[0-9+]{10,15}$/.test(senderPhone.trim())) {
+            newErrors.senderPhone = dir === 'rtl' ? "رقم هاتف غير صحيح" : "Invalid phone number format"
+        }
+
+        if (!senderName.trim()) {
+            newErrors.senderName = dir === 'rtl' ? "اسم صاحب المحفظة مطلوب" : "Wallet registered name is required"
+        }
+
+        if (!screenshotFile) {
+            newErrors.screenshot = dir === 'rtl' ? "صورة التحويل مطلوبة" : "Screenshot of transfer is required"
+        }
+
+        if (Object.keys(newErrors).length > 0) {
+            setValidationErrors(newErrors);
+            toast.error(dir === 'rtl' ? "يرجى ملء جميع الحقول المطلوبة بشكل صحيح" : "Please fill all required fields correctly");
             return;
         }
 
+        setValidationErrors({});
+
         try {
             setIsProcessing(true);
-            const res = await api.post(`/fees/${feeId}/request-approval`, {
-                sender_phone: senderPhone
+            const formData = new FormData();
+            formData.append('sender_phone', senderPhone.trim());
+            formData.append('sender_name', senderName.trim());
+            formData.append('payment_method', paymentMethod || 'vodafone_cash');
+            if (screenshotFile) {
+                formData.append('screenshot', screenshotFile);
+            }
+
+            const res = await api.post(`/fees/${feeId}/request-approval`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
             });
 
             if (res.data.success) {
-                toast.success("Transfer request submitted! Pending admin approval.");
+                toast.success(dir === 'rtl' 
+                    ? "تم إرسال طلب التحقق بنجاح! في انتظار موافقة الإدارة." 
+                    : "Transfer verification request submitted! Pending admin approval.");
                 setIsManualOpen(false);
+                setSenderPhone("");
+                setSenderName("");
+                setScreenshotFile(null);
                 onRefresh();
             }
-        } catch (error) {
-            toast.error("Failed to submit transfer request");
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || "Failed to submit transfer request");
         } finally {
             setIsProcessing(false);
         }
@@ -345,12 +380,20 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
             </Dialog>
 
             {/* Dialog 2: Manual Transfer Details */}
-            <Dialog open={isManualOpen} onOpenChange={setIsManualOpen}>
+            <Dialog open={isManualOpen} onOpenChange={(open) => {
+                setIsManualOpen(open);
+                if (!open) {
+                    setSenderPhone("");
+                    setSenderName("");
+                    setScreenshotFile(null);
+                    setValidationErrors({});
+                }
+            }}>
                 <DialogContent className="max-w-md">
                     <DialogHeader>
-                        <DialogTitle>Manual Transfer Request</DialogTitle>
+                        <DialogTitle>{paymentMethod === 'vodafone_cash' ? "Vodafone Cash Transfer Verification" : "Manual Transfer Verification"}</DialogTitle>
                         <DialogDescription>
-                            Please transfer the exact amount and provide the transaction reference.
+                            Please transfer the exact amount and upload the screenshot along with your wallet details for manual verification.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -366,19 +409,73 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
                             <label className="text-sm font-medium">1. Transfer To Number:</label>
                             <div className="flex bg-secondary p-3 rounded-lg border items-center justify-between">
                                 <span className="font-mono font-bold tracking-widest text-lg">010 1234 5678</span>
-                                <Badge variant="outline" className="bg-background">Vodafone Cash</Badge>
+                                <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-200">Vodafone Cash</Badge>
                             </div>
                         </div>
 
-                        <div className="space-y-2 pt-2">
-                            <label className="text-sm font-medium">2. Enter Sender Mobile Number:</label>
-                            <Input
+                        <div className="space-y-1">
+                            <label className="text-sm font-medium">Sender Mobile Number / رقم الهاتف المحول منه:</label>
+                            <input
                                 type="text"
+                                className={cn(
+                                    "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+                                    validationErrors.senderPhone ? "border-destructive focus-visible:ring-destructive focus-visible:ring-offset-2 focus-visible:ring-red-500" : "border-input focus-visible:ring-ring"
+                                )}
                                 placeholder="01X XXXX XXXX"
                                 value={senderPhone}
-                                onChange={(e) => setSenderPhone(e.target.value)}
+                                onChange={(e) => {
+                                    setSenderPhone(e.target.value);
+                                    if (validationErrors.senderPhone) {
+                                        setValidationErrors(prev => ({ ...prev, senderPhone: "" }));
+                                    }
+                                }}
                             />
-                            <p className="text-xs text-muted-foreground">Enter the phone number you transferred the money from so admin can identify it.</p>
+                            {validationErrors.senderPhone && (
+                                <p className="text-xs text-red-500 font-medium mt-1">{validationErrors.senderPhone}</p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1">
+                            <label className="text-sm font-medium">Wallet Registered Name / الإسم المسجل بالمحفظة:</label>
+                            <input
+                                type="text"
+                                className={cn(
+                                    "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+                                    validationErrors.senderName ? "border-destructive focus-visible:ring-destructive focus-visible:ring-offset-2 focus-visible:ring-red-500" : "border-input focus-visible:ring-ring"
+                                )}
+                                placeholder="John Doe / محمد أحمد"
+                                value={senderName}
+                                onChange={(e) => {
+                                    setSenderName(e.target.value);
+                                    if (validationErrors.senderName) {
+                                        setValidationErrors(prev => ({ ...prev, senderName: "" }));
+                                    }
+                                }}
+                            />
+                            {validationErrors.senderName && (
+                                <p className="text-xs text-red-500 font-medium mt-1">{validationErrors.senderName}</p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1">
+                            <label className="text-sm font-medium">Upload Screenshot / إرفاق صورة التحويل:</label>
+                            <input
+                                type="file"
+                                accept="image/*"
+                                className={cn(
+                                    "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium",
+                                    validationErrors.screenshot ? "border-destructive focus-visible:ring-destructive focus-visible:ring-offset-2 focus-visible:ring-red-500" : "border-input focus-visible:ring-ring"
+                                )}
+                                onChange={(e) => {
+                                    setScreenshotFile(e.target.files?.[0] || null);
+                                    if (validationErrors.screenshot) {
+                                        setValidationErrors(prev => ({ ...prev, screenshot: "" }));
+                                    }
+                                }}
+                            />
+                            {validationErrors.screenshot && (
+                                <p className="text-xs text-red-500 font-medium mt-1">{validationErrors.screenshot}</p>
+                            )}
                         </div>
                     </div>
 
@@ -386,7 +483,7 @@ const CourseCard = memo(function CourseCard({ course, t, dir, token, onEdit, onD
                         <Button variant="ghost" onClick={() => setIsManualOpen(false)}>Cancel</Button>
                         <Button
                             className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            disabled={!senderPhone || isProcessing}
+                            disabled={isProcessing}
                             onClick={handleManualSubmit}
                         >
                             {isProcessing ? (

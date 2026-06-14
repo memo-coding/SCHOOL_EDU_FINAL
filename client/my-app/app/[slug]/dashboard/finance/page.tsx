@@ -24,6 +24,7 @@ import {
     DialogTitle
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
+import { StatCard } from "@/components/dashboard/StatCard"
 import {
     Select,
     SelectContent,
@@ -174,8 +175,7 @@ export default function FinancePage() {
 
     const totalExpenses = currentShift?.expenses.reduce((sum, e) => sum + e.amount, 0) || 0
     const totalSales = currentShift?.total_sales || 0
-    const cashSales = currentShift?.sales?.filter(s => s.payment_method === 'cash').reduce((sum, s) => sum + s.total_price, 0) || 0
-    const expectedCash = (currentShift?.initial_cash || 0) + (currentShift?.cash_collected || 0) + cashSales - totalExpenses
+    const expectedCash = (currentShift?.initial_cash || 0) + (currentShift?.cash_collected || 0) - totalExpenses
 
     // Sales pagination
     const totalSalesPages = Math.ceil((currentShift?.sales?.length || 0) / SALES_PER_PAGE)
@@ -556,74 +556,12 @@ export default function FinancePage() {
                             </CardContent>
                         </Card>
 
-                        <Card>
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground">{t("initialCash")}</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold">LE {currentShift.initial_cash.toLocaleString()}</div>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-green-200 dark:border-green-900/50">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
-                                    {t("cashCollected")}
-                                    <ArrowUpRight className="w-4 h-4 text-green-500 dark:text-green-400" />
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold text-green-600 dark:text-green-400">LE {currentShift.cash_collected.toLocaleString()}</div>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-blue-200 dark:border-blue-900/50">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
-                                    {t("bankTransferCollected")}
-                                    <Landmark className="w-4 h-4 text-blue-500 dark:text-blue-400" />
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">LE {(currentShift.bank_transfer_collected || 0).toLocaleString()}</div>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-purple-200 dark:border-purple-900/50">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
-                                    {t("mobileWalletCollected")}
-                                    <Smartphone className="w-4 h-4 text-purple-500 dark:text-purple-400" />
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">LE {(currentShift.mobile_wallet_collected || 0).toLocaleString()}</div>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-emerald-200 dark:border-emerald-900/50">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
-                                    {t("sales")}
-                                    <ShoppingCart className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">LE {totalSales.toLocaleString()}</div>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border-red-200 dark:border-red-900/50">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium text-muted-foreground flex justify-between">
-                                    {t("expenses")}
-                                    <ArrowDownRight className="w-4 h-4 text-red-500 dark:text-red-400" />
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold text-red-600">LE {totalExpenses.toLocaleString()}</div>
-                            </CardContent>
-                        </Card>
+                        <StatCard title={t("initialCash")} value={`LE ${currentShift.initial_cash.toLocaleString()}`} sub="Starting cash" icon={Wallet} colorClass="text-blue-500" />
+                        <StatCard title={t("cashCollected")} value={`LE ${currentShift.cash_collected.toLocaleString()}`} sub="Cash payments" icon={Wallet} colorClass="text-green-500" />
+                        <StatCard title={t("bankTransferCollected")} value={`LE ${(currentShift.bank_transfer_collected || 0).toLocaleString()}`} sub="Bank transfers" icon={Landmark} colorClass="text-blue-500" />
+                        <StatCard title={t("mobileWalletCollected")} value={`LE ${(currentShift.mobile_wallet_collected || 0).toLocaleString()}`} sub="Mobile wallet" icon={Smartphone} colorClass="text-purple-500" />
+                        <StatCard title={t("sales")} value={`LE ${totalSales.toLocaleString()}`} sub="Product sales" icon={ShoppingCart} colorClass="text-emerald-500" />
+                        <StatCard title={t("expenses")} value={`LE ${totalExpenses.toLocaleString()}`} sub="Recorded expenses" icon={Wallet} colorClass="text-red-500" />
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -638,7 +576,7 @@ export default function FinancePage() {
                             </CardContent>
                             <CardFooter>
                                 <p className="text-xs text-muted-foreground">
-                                    {t("initialCash")} + {t("cashCollected")} + {t("cashSales")} - {t("expenses")}
+                                    {t("initialCash")} + {t("cashCollected")} - {t("expenses")}
                                 </p>
                             </CardFooter>
                         </Card>

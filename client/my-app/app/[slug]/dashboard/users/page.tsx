@@ -6,6 +6,7 @@ import { ColumnDef } from "@tanstack/react-table"
 import { DataTable } from "@/components/ui/table"
 import { toast } from "sonner"
 import { Pencil, Trash, Check, Users, GraduationCap, School, ShieldAlert, Plus, ChevronDown } from "lucide-react"
+import { StatCard } from "@/components/dashboard/StatCard"
 import api from "@/lib/axios"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
@@ -312,42 +313,10 @@ export default function UsersPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <Card className="border-border/40 shadow-sm">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                        <CardTitle className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Total Users</CardTitle>
-                        <Users className="h-4 w-4 text-primary" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold">{stats.totalUsers}</div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/40 shadow-sm">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                        <CardTitle className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Students</CardTitle>
-                        <GraduationCap className="h-4 w-4 text-emerald-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-emerald-600">{stats.students}</div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/40 shadow-sm">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                        <CardTitle className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Teachers</CardTitle>
-                        <School className="h-4 w-4 text-orange-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-orange-600">{stats.teachers}</div>
-                    </CardContent>
-                </Card>
-                <Card className="border-border/40 shadow-sm">
-                    <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                        <CardTitle className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Admins</CardTitle>
-                        <ShieldAlert className="h-4 w-4 text-rose-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-3xl font-bold text-rose-600">{stats.admins}</div>
-                    </CardContent>
-                </Card>
+                <StatCard title="Total Users" value={stats.totalUsers} sub="All registered users" icon={Users} colorClass="text-blue-500" />
+                <StatCard title="Students" value={stats.students} sub="Student accounts" icon={GraduationCap} colorClass="text-emerald-500" />
+                <StatCard title="Teachers" value={stats.teachers} sub="Teacher accounts" icon={School} colorClass="text-orange-500" />
+                <StatCard title="Admins" value={stats.admins} sub="Admin accounts" icon={ShieldAlert} colorClass="text-rose-500" />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-2 bg-secondary/10 p-2 rounded-xl border border-border/40">

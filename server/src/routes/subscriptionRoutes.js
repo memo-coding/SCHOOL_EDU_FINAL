@@ -13,10 +13,12 @@ const {
     getSubscriptionPlans,
     updateSubscriptionPlan
 } = require('../controllers/subscriptionController');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, requireSystemOwner, ownerRateLimiter } = require('../middleware/auth');
 
 router.use(protect);
 router.use(authorize('system_owner'));
+router.use(requireSystemOwner);
+router.use(ownerRateLimiter);
 
 router.get('/plans', getSubscriptionPlans);
 router.post('/plans', createSubscriptionPlan);

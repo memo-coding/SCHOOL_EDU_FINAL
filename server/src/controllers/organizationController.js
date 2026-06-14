@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { Organization, User, SubscriptionPlan, Subscription, Payment } = require('../models');
 const Notification = require('../models/Notification');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
+const { encrypt, decrypt } = require('../utils/encryption');
 
 // @desc    Get global platform stats for system owner
 // @route   GET /api/organizations/global-stats
@@ -426,6 +427,73 @@ const unblockOrganization = asyncHandler(async (req, res) => {
     res.status(200).json({ success: true, data: organization });
 });
 
+// @desc    Get current organization's Paymob payment config (masked)
+// @route   GET /api/organizations/payment-config
+// @access  Private/SuperAdmin,Admin
+const getPaymentConfig = asyncHandler(async (req, res) => {
+    if (!req.org_id) {
+        throw new AppError('No organization associated with this user', 400);
+    }
+
+    const organization = await Organization.findById(req.org_id).select('settings.paymob');
+
+    if (!organization) {
+        throw new AppError('Organization not found', 404);
+    }
+
+    const paymob = organization.settings?.paymob || {};
+    const mask = (val) => {
+        if (!val || val.length <= 8) return '********';
+        return val.substring(0, 4) + '....' + val.substring(val.length - 4);
+    };
+
+    res.status(200).json({
+        success: true,
+        data: {
+            api_key: paymob.api_key ? mask(decrypt(paymob.api_key)) : '',
+            hmac_secret: paymob.hmac_secret ? '********' : '',
+            iframe_id: paymob.iframe_id || '',
+            card_integration_id: paymob.card_integration_id || '',
+            vodafone_integration_id: paymob.vodafone_integration_id || '',
+            fawry_integration_id: paymob.fawry_integration_id || ''
+        }
+    });
+});
+
+// @desc    Update current organization's Paymob payment config
+// @route   PUT /api/organizations/payment-config
+// @access  Private/SuperAdmin,Admin
+const updatePaymentConfig = asyncHandler(async (req, res) => {
+    if (!req.org_id) {
+        throw new AppError('No organization associated with this user', 400);
+    }
+
+    const { api_key, hmac_secret, iframe_id, card_integration_id, vodafone_integration_id, fawry_integration_id } = req.body;
+
+    const paymobUpdate = {};
+    if (api_key !== undefined) paymobUpdate['settings.paymob.api_key'] = api_key ? encrypt(api_key) : '';
+    if (hmac_secret !== undefined) paymobUpdate['settings.paymob.hmac_secret'] = hmac_secret ? encrypt(hmac_secret) : '';
+    if (iframe_id !== undefined) paymobUpdate['settings.paymob.iframe_id'] = iframe_id;
+    if (card_integration_id !== undefined) paymobUpdate['settings.paymob.card_integration_id'] = card_integration_id;
+    if (vodafone_integration_id !== undefined) paymobUpdate['settings.paymob.vodafone_integration_id'] = vodafone_integration_id;
+    if (fawry_integration_id !== undefined) paymobUpdate['settings.paymob.fawry_integration_id'] = fawry_integration_id;
+
+    const organization = await Organization.findByIdAndUpdate(
+        req.org_id,
+        { $set: paymobUpdate },
+        { new: true }
+    );
+
+    if (!organization) {
+        throw new AppError('Organization not found', 404);
+    }
+
+    res.status(200).json({
+        success: true,
+        message: 'Payment configuration updated successfully'
+    });
+});
+
 // @desc    Get current user's organization
 // @route   GET /api/organizations/my-organization
 // @access  Private/Admin
@@ -529,7 +597,7 @@ const getMapData = asyncHandler(async (req, res) => {
     const orgs = await Organization.find({
         latitude: { $exists: true, $ne: null },
         longitude: { $exists: true, $ne: null }
-    }).select('name slug status governorate city latitude longitude subscription_plan');
+    }).select('name slug status governorate city latitude longitude subscription_plan settings.address');
 
     res.status(200).json({ success: true, data: orgs });
 });
@@ -599,6 +667,8 @@ module.exports = {
     unblockOrganization,
     getMyOrganization,
     updateMyOrganization,
+    getPaymentConfig,
+    updatePaymentConfig,
     registerOrganization,
     approveOrganization
 };

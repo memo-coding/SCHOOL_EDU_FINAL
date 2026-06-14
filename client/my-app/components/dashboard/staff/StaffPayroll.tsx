@@ -27,6 +27,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { Receipt, Plus, Play, CheckCircle, Clock, AlertTriangle, DollarSign, Users } from "lucide-react"
+import { StatCard } from "@/components/dashboard/StatCard"
 import { LoadingSpinner } from "@/components/shared"
 import {
     Dialog,
@@ -128,36 +129,9 @@ export function StaffPayroll() {
         <div className="space-y-4">
             {unpaidSummary && unpaidSummary.count > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <Card className="border-yellow-200 bg-yellow-50/50 dark:bg-yellow-950/10 dark:border-yellow-900">
-                        <CardHeader className="pb-2 flex flex-row items-center justify-between">
-                            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'الرواتب غير المدفوعة' : 'Unpaid Salaries'}</CardTitle>
-                            <AlertTriangle className="h-4 w-4 text-yellow-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-yellow-600">{unpaidSummary.count}</div>
-                            <p className="text-xs text-muted-foreground">{language === 'ar' ? 'موظف بانتظار الدفع' : 'Employees awaiting payment'}</p>
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2 flex flex-row items-center justify-between">
-                            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'إجمالي المستحق' : 'Total Due'}</CardTitle>
-                            <DollarSign className="h-4 w-4 text-muted-foreground" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">${unpaidSummary.total_unpaid.toLocaleString()}</div>
-                            <p className="text-xs text-muted-foreground">{language === 'ar' ? 'قيمة الرواتب غير المدفوعة' : 'Total unpaid salary amount'}</p>
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2 flex flex-row items-center justify-between">
-                            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'إجمالي الرواتب' : 'Total Payrolls'}</CardTitle>
-                            <Users className="h-4 w-4 text-muted-foreground" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold">{payrolls.length}</div>
-                            <p className="text-xs text-muted-foreground">{language === 'ar' ? 'سجل رواتب' : 'Payroll records'}</p>
-                        </CardContent>
-                    </Card>
+                    <StatCard title={language === 'ar' ? 'الرواتب غير المدفوعة' : 'Unpaid Salaries'} value={unpaidSummary.count} sub={language === 'ar' ? 'موظف بانتظار الدفع' : 'Employees awaiting payment'} icon={AlertTriangle} colorClass="text-amber-500" />
+                    <StatCard title={language === 'ar' ? 'إجمالي المستحق' : 'Total Due'} value={`$${unpaidSummary.total_unpaid.toLocaleString()}`} sub={language === 'ar' ? 'قيمة الرواتب غير المدفوعة' : 'Total unpaid salary amount'} icon={DollarSign} colorClass="text-red-500" />
+                    <StatCard title={language === 'ar' ? 'إجمالي الرواتب' : 'Total Payrolls'} value={payrolls.length} sub={language === 'ar' ? 'سجل رواتب' : 'Payroll records'} icon={Users} colorClass="text-blue-500" />
                 </div>
             )}
 

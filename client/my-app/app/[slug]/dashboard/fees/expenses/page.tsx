@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { StatCard } from "@/components/dashboard/StatCard"
 import {
   Dialog,
   DialogContent,
@@ -37,7 +38,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Plus, Search, Receipt, Loader2 } from "lucide-react"
+import { Plus, Search, Receipt, Loader2, Clock, CheckCircle2, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { LoadingSpinner } from "@/components/shared"
 
@@ -196,33 +197,18 @@ export default function StudentExpensesPage() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         {['pending', 'paid', 'cancelled'].map(status => {
           const s = summary.find(x => x._id === status)
+          const label = status === 'pending' ? (language === 'ar' ? 'معلق' : 'Pending') :
+                        status === 'paid' ? (language === 'ar' ? 'مدفوع' : 'Paid') :
+                        (language === 'ar' ? 'ملغي' : 'Cancelled')
+          const color = status === 'pending' ? 'text-amber-500' :
+                        status === 'paid' ? 'text-emerald-500' : 'text-red-500'
+          const icon = status === 'pending' ? Clock :
+                        status === 'paid' ? CheckCircle2 : XCircle
           return (
-            <Card key={status}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">
-                  {status === 'pending' ? (language === 'ar' ? 'معلق' : 'Pending') :
-                   status === 'paid' ? (language === 'ar' ? 'مدفوع' : 'Paid') :
-                   (language === 'ar' ? 'ملغي' : 'Cancelled')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold">{s ? `${s.total.toLocaleString()}` : '0'}</div>
-                <p className="text-xs text-muted-foreground">{s ? `${s.count} ${language === 'ar' ? 'مصروف' : 'expenses'}` : `0 ${language === 'ar' ? 'مصروف' : 'expenses'}`}</p>
-              </CardContent>
-            </Card>
+            <StatCard key={status} title={label} value={s ? s.total.toLocaleString() : '0'} sub={s ? `${s.count} ${language === 'ar' ? 'مصروف' : 'expenses'}` : `0 ${language === 'ar' ? 'مصروف' : 'expenses'}`} icon={icon} colorClass={color} />
           )
         })}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">{language === 'ar' ? 'الإجمالي' : 'Total'}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {summary.reduce((sum, s) => sum + s.total, 0).toLocaleString()}
-            </div>
-            <p className="text-xs text-muted-foreground">{pagination.total_records} {language === 'ar' ? 'مصروف' : 'total expenses'}</p>
-          </CardContent>
-        </Card>
+        <StatCard title={language === 'ar' ? 'الإجمالي' : 'Total'} value={summary.reduce((sum, s) => sum + s.total, 0).toLocaleString()} sub={`${pagination.total_records} ${language === 'ar' ? 'مصروف' : 'total expenses'}`} icon={Receipt} colorClass="text-blue-500" />
       </div>
 
       <div className="flex flex-wrap gap-4 mb-4">

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { useLanguage } from "@/context/LanguageContext"
 import { useParams } from "next/navigation"
+import Link from "next/link"
 import { useAppSelector } from "@/store/hooks"
 import api from "@/lib/axios"
 import {
@@ -25,12 +26,15 @@ import {
 import { Badge } from "@/components/ui/badge"
 import {
     CreditCard, LayoutGrid, List, Receipt, AlertCircle,
-    ArrowRight, Wallet, Landmark, History, Banknote, Check
+    ArrowRight, Wallet, Landmark, History, Banknote, Check, Smartphone, Building2
 } from "lucide-react"
 import { toast } from "sonner"
 import { format } from "date-fns"
 import { PaymentMethodSelector, PaymentType } from "@/components/dashboard/fees/PaymentMethodSelector"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Label } from "@/components/ui/label"
+import { cn } from "@/lib/utils"
 
 import Image from "next/image"
 
@@ -116,7 +120,7 @@ function FeeCard({ fee, onPay, getStatusBadge, t, dir }: { fee: Fee, onPay: () =
 export default function FeesPage() {
     const { t, dir } = useLanguage()
     const { slug } = useParams()
-    const { user } = useAppSelector((state) => state.auth)
+    const { user, student } = useAppSelector((state) => state.auth)
     const [fees, setFees] = useState<Fee[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [selectedFee, setSelectedFee] = useState<Fee | null>(null)
@@ -124,7 +128,13 @@ export default function FeesPage() {
     const [isProcessing, setIsProcessing] = useState(false)
     const [schoolPaymentInfo, setSchoolPaymentInfo] = useState({
         vodafone_cash: "010 1234 5678",
-        instapay: "school@instapay"
+        vodafone_cash_name: "",
+        instapay: "school@instapay",
+        instapay_name: "",
+        bank_name: "",
+        bank_account_number: "",
+        bank_account_holder: "",
+        bank_notes: ""
     })
 
     const currency = dir === 'rtl' ? 'ج.م' : '£'
@@ -138,7 +148,7 @@ export default function FeesPage() {
             }
         } catch (error: any) {
             console.error("Failed to fetch fees", error)
-            const studentId = (user as { student_profile?: { _id: string } })?.student_profile?._id
+            const studentId = student?._id
             if (error.response?.status === 404 && studentId) {
                 const res = await api.get(`/fees/student/${studentId}`)
                 if (res.data.success) setFees(res.data.data.fees)
@@ -146,7 +156,7 @@ export default function FeesPage() {
         } finally {
             setIsLoading(false)
         }
-    }, [user])
+    }, [user, student])
 
     useEffect(() => {
         fetchFees()
@@ -155,14 +165,26 @@ export default function FeesPage() {
 
     const fetchSchoolPaymentInfo = async () => {
         try {
-            const [vCashRes, instaRes] = await Promise.all([
+            const [vCashRes, vCashNameRes, instaRes, instaNameRes, bankNameRes, bankAccountRes, bankHolderRes, bankNotesRes] = await Promise.all([
                 api.get("/dashboard/settings/manual_payment_vodafone_cash"),
-                api.get("/dashboard/settings/manual_payment_instapay")
+                api.get("/dashboard/settings/manual_payment_vodafone_cash_name"),
+                api.get("/dashboard/settings/manual_payment_instapay"),
+                api.get("/dashboard/settings/manual_payment_instapay_name"),
+                api.get("/dashboard/settings/manual_payment_bank_name"),
+                api.get("/dashboard/settings/manual_payment_bank_account_number"),
+                api.get("/dashboard/settings/manual_payment_bank_account_holder"),
+                api.get("/dashboard/settings/manual_payment_bank_notes")
             ])
 
             setSchoolPaymentInfo({
                 vodafone_cash: vCashRes.data.data?.value || "010 1234 5678",
-                instapay: instaRes.data.data?.value || "school@instapay"
+                vodafone_cash_name: vCashNameRes.data.data?.value || "",
+                instapay: instaRes.data.data?.value || "school@instapay",
+                instapay_name: instaNameRes.data.data?.value || "",
+                bank_name: bankNameRes.data.data?.value || "",
+                bank_account_number: bankAccountRes.data.data?.value || "",
+                bank_account_holder: bankHolderRes.data.data?.value || "",
+                bank_notes: bankNotesRes.data.data?.value || ""
             })
         } catch (error) {
             console.error("Failed to fetch school payment info", error)
@@ -170,28 +192,69 @@ export default function FeesPage() {
     }
 
     const [isManualModalOpen, setIsManualModalOpen] = useState(false)
+    const [manualFee, setManualFee] = useState<Fee | null>(null)
+    const [manualMethod, setManualMethod] = useState<'vodafone_cash' | 'instapay' | 'bank_transfer'>('vodafone_cash')
     const [senderPhone, setSenderPhone] = useState("")
+    const [senderName, setSenderName] = useState("")
+    const [screenshotFile, setScreenshotFile] = useState<File | null>(null)
+    const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
 
     const handleManualSubmit = async () => {
-        if (!selectedFee || !senderPhone) {
-            toast.error("Please enter the sender phone number")
+        if (!manualFee) return
+
+        const newErrors: Record<string, string> = {}
+        if (!senderPhone.trim()) {
+            newErrors.senderPhone = dir === 'rtl' 
+                ? (manualMethod === 'instapay' ? "يوزر انستا باي مطلوب" : manualMethod === 'bank_transfer' ? "رقم الحساب مطلوب" : "رقم الهاتف مطلوب")
+                : (manualMethod === 'instapay' ? "InstaPay username is required" : manualMethod === 'bank_transfer' ? "Account number is required" : "Sender phone number is required")
+        } else if (manualMethod === 'vodafone_cash' && !/^[0-9+]{10,15}$/.test(senderPhone.trim())) {
+            newErrors.senderPhone = dir === 'rtl' ? "رقم هاتف غير صحيح" : "Invalid phone number format"
+        }
+
+        if (!senderName.trim()) {
+            newErrors.senderName = dir === 'rtl' ? "اسم صاحب الحساب مطلوب" : "Account registered name is required"
+        }
+
+        if (!screenshotFile) {
+            newErrors.screenshot = dir === 'rtl' ? "صورة التحويل مطلوبة" : "Screenshot of transfer is required"
+        }
+
+        if (Object.keys(newErrors).length > 0) {
+            setValidationErrors(newErrors)
+            toast.error(dir === 'rtl' ? "يرجى ملء جميع الحقول المطلوبة بشكل صحيح" : "Please fill all required fields correctly")
             return
         }
 
+        setValidationErrors({})
+
         try {
             setIsProcessing(true)
-            const res = await api.post(`/fees/${selectedFee._id}/request-approval`, {
-                sender_phone: senderPhone
+            const formData = new FormData()
+            formData.append('sender_phone', senderPhone.trim())
+            formData.append('sender_name', senderName.trim())
+            formData.append('payment_method', manualMethod === 'instapay' ? 'manual_transfer' : manualMethod === 'bank_transfer' ? 'bank_transfer' : 'vodafone_cash')
+            if (screenshotFile) {
+                formData.append('screenshot', screenshotFile)
+            }
+
+            const res = await api.post(`/fees/${manualFee._id}/request-approval`, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
             })
 
             if (res.data.success) {
-                toast.success("Transfer request submitted successfully! Pending admin approval.")
+                toast.success(dir === 'rtl' 
+                    ? "تم إرسال طلب التحقق بنجاح! في انتظار موافقة الإدارة." 
+                    : "Transfer verification request submitted! Pending admin approval.")
                 setIsManualModalOpen(false)
-                setSelectedFee(null)
-                fetchFees() // Refresh the list
+                setManualFee(null)
+                setSenderPhone("")
+                setSenderName("")
+                setManualMethod('vodafone_cash')
+                setScreenshotFile(null)
+                fetchFees()
             }
-        } catch (error) {
-            toast.error("Failed to submit transfer request")
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || (dir === 'rtl' ? "فشل إرسال طلب التحقق" : "Failed to submit verification request"))
         } finally {
             setIsProcessing(false)
         }
@@ -200,7 +263,9 @@ export default function FeesPage() {
     const handlePayment = async () => {
         if (!selectedFee || !paymentMethod) return
 
-        if (paymentMethod === 'manual_transfer') {
+        if (paymentMethod === 'manual_transfer' || paymentMethod === 'vodafone_cash') {
+            setManualFee(selectedFee)
+            setSelectedFee(null)
             setIsManualModalOpen(true)
             return
         }
@@ -261,12 +326,20 @@ export default function FeesPage() {
                             <p className="text-xs text-muted-foreground">{t("adminFeeManagementDesc")}</p>
                         </div>
                     </div>
-                    <a href={`/${slug}/dashboard/fees/manage`}>
-                        <Button size="sm" className="gap-2">
-                            <Receipt className="w-4 h-4" />
-                            {t("manageFees")}
-                        </Button>
-                    </a>
+                    <div className="flex gap-2">
+                        <Link href={`/${slug}/dashboard/fees/payments`}>
+                            <Button variant="outline" size="sm" className="gap-2">
+                                <Receipt className="w-4 h-4" />
+                                {dir === 'rtl' ? 'سجل المدفوعات' : 'Payment Ledger'}
+                            </Button>
+                        </Link>
+                        <Link href={`/${slug}/dashboard/fees/manage`}>
+                            <Button size="sm" className="gap-2">
+                                <Receipt className="w-4 h-4" />
+                                {t("manageFees")}
+                            </Button>
+                        </Link>
+                    </div>
                 </div>
             )}
 
@@ -397,64 +470,258 @@ export default function FeesPage() {
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={isManualModalOpen} onOpenChange={setIsManualModalOpen}>
+            <Dialog open={isManualModalOpen} onOpenChange={(open) => {
+                setIsManualModalOpen(open);
+                if (!open) {
+                    setManualFee(null);
+                    setSenderPhone("");
+                    setSenderName("");
+                    setScreenshotFile(null);
+                    setValidationErrors({});
+                    setManualMethod('vodafone_cash');
+                }
+            }}>
                 <DialogContent className="max-w-md">
                     <DialogHeader>
-                        <DialogTitle>Manual Transfer Request</DialogTitle>
+                        <DialogTitle>{dir === 'rtl' ? "التحقق من التحويل اليدوي" : "Manual Transfer Verification"}</DialogTitle>
                         <DialogDescription>
-                            Please transfer the exact amount and provide the transaction reference.
+                            {dir === 'rtl' 
+                                ? "حول المبلغ إلى أحد الحسابات التالية ثم ارفع صورة التحويل وأدخل بياناتك للموافقة."
+                                : "Transfer the amount to one of the accounts below, then upload the screenshot and enter your details for approval."}
                         </DialogDescription>
                     </DialogHeader>
 
                     <div className="space-y-4 py-4">
+                        {/* Amount */}
                         <div className="bg-muted p-4 rounded-xl flex items-center justify-between border">
-                            <span className="text-sm font-medium text-muted-foreground">Amount to Transfer:</span>
+                            <span className="text-sm font-medium text-muted-foreground">
+                                {dir === 'rtl' ? "المبلغ المطلوب:" : "Amount to Transfer:"}
+                            </span>
                             <span className="text-2xl font-bold font-mono text-primary">
-                                {currency}{(selectedFee ? selectedFee.amount - selectedFee.paid_amount : 0).toLocaleString()}
+                                {currency}{(manualFee ? manualFee.amount - manualFee.paid_amount : 0).toLocaleString()}
                             </span>
                         </div>
 
-                        <div className="flex gap-4 justify-center py-2">
-                            <div className="flex flex-col items-center gap-1">
-                                <div className="w-16 h-16 rounded-2xl bg-white border shadow-sm p-2 flex items-center justify-center">
-                                    <Image src="/vodafone.svg" alt="Vodafone Cash" width={60} height={60} className="object-contain" />
+                        {/* Method Selection */}
+                        <div className="space-y-3">
+                            <Label className="text-sm font-medium">
+                                {dir === 'rtl' ? "اختر طريقة الدفع:" : "Choose payment method:"}
+                            </Label>
+                            <RadioGroup 
+                                value={manualMethod} 
+                                onValueChange={(v) => setManualMethod(v as 'vodafone_cash' | 'instapay' | 'bank_transfer')}
+                                className="grid grid-cols-2 gap-3"
+                            >
+                                <div className={cn(
+                                    "flex items-center gap-3 rounded-xl border-2 p-4 cursor-pointer transition-all",
+                                    manualMethod === 'vodafone_cash' 
+                                        ? "border-red-500 bg-red-50 dark:bg-red-950/20" 
+                                        : "border-border hover:border-red-200"
+                                )}>
+                                    <RadioGroupItem value="vodafone_cash" id="vodafone_cash" className="sr-only" />
+                                    <div className="flex items-center gap-3 w-full" onClick={() => setManualMethod('vodafone_cash')}>
+                                        <div className="w-10 h-10 rounded-lg bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
+                                            <Smartphone className="w-5 h-5 text-red-600" />
+                                        </div>
+                                        <div>
+                                            <p className="font-bold text-sm">{dir === 'rtl' ? 'محفظة' : 'Wallet'}</p>
+                                            <p className="text-xs text-muted-foreground">Vodafone Cash</p>
+                                        </div>
+                                        {manualMethod === 'vodafone_cash' && (
+                                            <Check className="w-4 h-4 text-red-600 ms-auto" />
+                                        )}
+                                    </div>
                                 </div>
-                                <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Vodafone Cash</span>
-                            </div>
-                            <div className="flex flex-col items-center gap-1">
-                                <div className="w-16 h-16 rounded-2xl bg-white border shadow-sm p-2 flex items-center justify-center overflow-hidden">
-                                    <Image src="/images/instapay.png" alt="InstaPay" width={60} height={60} className="object-contain scale-110" />
+                                <div className={cn(
+                                    "flex items-center gap-3 rounded-xl border-2 p-4 cursor-pointer transition-all",
+                                    manualMethod === 'instapay' 
+                                        ? "border-blue-500 bg-blue-50 dark:bg-blue-950/20" 
+                                        : "border-border hover:border-blue-200"
+                                )}>
+                                    <RadioGroupItem value="instapay" id="instapay" className="sr-only" />
+                                    <div className="flex items-center gap-3 w-full" onClick={() => setManualMethod('instapay')}>
+                                        <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
+                                            <Landmark className="w-5 h-5 text-blue-600" />
+                                        </div>
+                                        <div>
+                                            <p className="font-bold text-sm">InstaPay</p>
+                                            <p className="text-xs text-muted-foreground">{dir === 'rtl' ? 'انستا باي' : 'InstaPay'}</p>
+                                        </div>
+                                        {manualMethod === 'instapay' && (
+                                            <Check className="w-4 h-4 text-blue-600 ms-auto" />
+                                        )}
+                                    </div>
                                 </div>
-                                <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">InstaPay</span>
-                            </div>
+                                <div className={cn(
+                                    "flex items-center gap-3 rounded-xl border-2 p-4 cursor-pointer transition-all",
+                                    manualMethod === 'bank_transfer' 
+                                        ? "border-green-500 bg-green-50 dark:bg-green-950/20" 
+                                        : "border-border hover:border-green-200"
+                                )}>
+                                    <RadioGroupItem value="bank_transfer" id="bank_transfer" className="sr-only" />
+                                    <div className="flex items-center gap-3 w-full" onClick={() => setManualMethod('bank_transfer')}>
+                                        <div className="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                                            <Building2 className="w-5 h-5 text-green-600" />
+                                        </div>
+                                        <div>
+                                            <p className="font-bold text-sm">{dir === 'rtl' ? 'تحويل بنكي' : 'Bank Transfer'}</p>
+                                            <p className="text-xs text-muted-foreground">{dir === 'rtl' ? 'بنك' : 'Bank'}</p>
+                                        </div>
+                                        {manualMethod === 'bank_transfer' && (
+                                            <Check className="w-4 h-4 text-green-600 ms-auto" />
+                                        )}
+                                    </div>
+                                </div>
+                            </RadioGroup>
                         </div>
 
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">1. Transfer To Number:</label>
-                            <div className="flex bg-secondary p-3 rounded-lg border items-center justify-between">
-                                <span className="font-mono font-bold tracking-widest text-lg">{schoolPaymentInfo.vodafone_cash}</span>
-                                <Badge variant="outline" className="bg-background">Vodafone Cash</Badge>
+                        {/* School Account Details */}
+                        {manualMethod === 'vodafone_cash' ? (
+                            <div className="space-y-2">
+                                <Label className="text-sm font-medium">
+                                    {dir === 'rtl' ? "حول إلى رقم فودافون كاش:" : "Transfer to Vodafone Cash:"}
+                                </Label>
+                                <div className="bg-secondary p-3 rounded-xl border space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <span className="font-mono font-bold tracking-widest text-lg">{schoolPaymentInfo.vodafone_cash}</span>
+                                        <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-200">Vodafone Cash</Badge>
+                                    </div>
+                                    {schoolPaymentInfo.vodafone_cash_name && (
+                                        <div className="text-xs text-muted-foreground border-t pt-2 mt-1">
+                                            {dir === 'rtl' ? "الاسم:" : "Account Holder:"} <span className="font-bold text-foreground">{schoolPaymentInfo.vodafone_cash_name}</span>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                        </div>
-
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">2. Or Transfer To InstaPay:</label>
-                            <div className="flex bg-secondary p-3 rounded-lg border items-center justify-between">
-                                <span className="font-mono font-bold tracking-widest text-lg">{schoolPaymentInfo.instapay}</span>
-                                <Badge variant="outline" className="bg-background">InstaPay</Badge>
+                        ) : manualMethod === 'instapay' ? (
+                            <div className="space-y-2">
+                                <Label className="text-sm font-medium">
+                                    {dir === 'rtl' ? "حول إلى حساب انستا باي:" : "Transfer to InstaPay:"}
+                                </Label>
+                                <div className="bg-secondary p-3 rounded-xl border space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <span className="font-mono font-bold tracking-widest text-lg">{schoolPaymentInfo.instapay}</span>
+                                        <Badge variant="outline" className="bg-blue-500/10 text-blue-600 border-blue-200">InstaPay</Badge>
+                                    </div>
+                                    {schoolPaymentInfo.instapay_name && (
+                                        <div className="text-xs text-muted-foreground border-t pt-2 mt-1">
+                                            {dir === 'rtl' ? "الاسم:" : "Account Holder:"} <span className="font-bold text-foreground">{schoolPaymentInfo.instapay_name}</span>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                        </div>
+                        ) : (
+                            <div className="space-y-2">
+                                <Label className="text-sm font-medium">
+                                    {dir === 'rtl' ? "حول إلى الحساب البنكي:" : "Transfer to Bank Account:"}
+                                </Label>
+                                <div className="bg-secondary p-3 rounded-xl border space-y-2">
+                                    {schoolPaymentInfo.bank_name && (
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-bold text-sm">{schoolPaymentInfo.bank_name}</span>
+                                            <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-200">{dir === 'rtl' ? 'تحويل بنكي' : 'Bank Transfer'}</Badge>
+                                        </div>
+                                    )}
+                                    {schoolPaymentInfo.bank_account_number && (
+                                        <div className="text-xs text-muted-foreground border-t pt-2 mt-1">
+                                            {dir === 'rtl' ? "رقم الحساب:" : "Account Number:"} <span className="font-mono font-bold text-foreground tracking-widest">{schoolPaymentInfo.bank_account_number}</span>
+                                        </div>
+                                    )}
+                                    {schoolPaymentInfo.bank_account_holder && (
+                                        <div className="text-xs text-muted-foreground border-t pt-2 mt-1">
+                                            {dir === 'rtl' ? "صاحب الحساب:" : "Account Holder:"} <span className="font-bold text-foreground">{schoolPaymentInfo.bank_account_holder}</span>
+                                        </div>
+                                    )}
+                                    {schoolPaymentInfo.bank_notes && (
+                                        <div className="text-xs text-muted-foreground border-t pt-2 mt-1">
+                                            {dir === 'rtl' ? "ملاحظات:" : "Notes:"} <span className="font-medium text-foreground">{schoolPaymentInfo.bank_notes}</span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
 
-                        <div className="space-y-2 pt-2">
-                            <label className="text-sm font-medium">3. Enter Sender Mobile Number:</label>
+                        {/* Sender Details */}
+                        <div className="space-y-1">
+                            <Label className="text-sm font-medium">
+                                {manualMethod === 'instapay' 
+                                    ? (dir === 'rtl' ? "يوزر انستا باي المحول منه:" : "Your InstaPay Username:")
+                                    : manualMethod === 'bank_transfer'
+                                    ? (dir === 'rtl' ? "رقم الحساب المحول منه:" : "Your Account Number:")
+                                    : (dir === 'rtl' ? "رقم المحفظة المحول منها:" : "Your Wallet Number:")}
+                            </Label>
                             <input
                                 type="text"
-                                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                                placeholder="01X XXXX XXXX"
+                                className={cn(
+                                    "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+                                    validationErrors.senderPhone 
+                                        ? "border-destructive focus-visible:ring-destructive" 
+                                        : "border-input focus-visible:ring-ring"
+                                )}
+                                placeholder={manualMethod === 'instapay' ? "username@instapay" : manualMethod === 'bank_transfer' ? "EGXXXXXXXXXXXX" : "01X XXXX XXXX"}
                                 value={senderPhone}
-                                onChange={(e) => setSenderPhone(e.target.value)}
+                                onChange={(e) => {
+                                    setSenderPhone(e.target.value);
+                                    if (validationErrors.senderPhone) {
+                                        setValidationErrors(prev => ({ ...prev, senderPhone: "" }));
+                                    }
+                                }}
                             />
-                            <p className="text-xs text-muted-foreground">Enter the phone number you transferred the money from so admin can identify it.</p>
+                            {validationErrors.senderPhone && (
+                                <p className="text-xs text-red-500 font-medium mt-1">{validationErrors.senderPhone}</p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label className="text-sm font-medium">
+                                {dir === 'rtl' ? "الاسم المسجل بالحساب المحول منه:" : "Account Registered Name:"}
+                            </Label>
+                            <input
+                                type="text"
+                                className={cn(
+                                    "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+                                    validationErrors.senderName 
+                                        ? "border-destructive focus-visible:ring-destructive" 
+                                        : "border-input focus-visible:ring-ring"
+                                )}
+                                placeholder={dir === 'rtl' ? "محمد أحمد" : "John Doe"}
+                                value={senderName}
+                                onChange={(e) => {
+                                    setSenderName(e.target.value);
+                                    if (validationErrors.senderName) {
+                                        setValidationErrors(prev => ({ ...prev, senderName: "" }));
+                                    }
+                                }}
+                            />
+                            {validationErrors.senderName && (
+                                <p className="text-xs text-red-500 font-medium mt-1">{validationErrors.senderName}</p>
+                            )}
+                        </div>
+
+                        {/* Screenshot */}
+                        <div className="space-y-1">
+                            <Label className="text-sm font-medium">
+                                {dir === 'rtl' ? "إرفاق صورة التحويل:" : "Upload Screenshot:"}
+                            </Label>
+                            <input
+                                type="file"
+                                accept="image/*"
+                                className={cn(
+                                    "flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium",
+                                    validationErrors.screenshot 
+                                        ? "border-destructive focus-visible:ring-destructive" 
+                                        : "border-input focus-visible:ring-ring"
+                                )}
+                                onChange={(e) => {
+                                    setScreenshotFile(e.target.files?.[0] || null);
+                                    if (validationErrors.screenshot) {
+                                        setValidationErrors(prev => ({ ...prev, screenshot: "" }));
+                                    }
+                                }}
+                            />
+                            {validationErrors.screenshot && (
+                                <p className="text-xs text-red-500 font-medium mt-1">{validationErrors.screenshot}</p>
+                            )}
                         </div>
                     </div>
 
@@ -462,18 +729,18 @@ export default function FeesPage() {
                         <Button variant="ghost" onClick={() => setIsManualModalOpen(false)}>{t("cancel")}</Button>
                         <Button
                             className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            disabled={!senderPhone || isProcessing}
+                            disabled={isProcessing}
                             onClick={handleManualSubmit}
                         >
                             {isProcessing ? (
                                 <>
                                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                    Submitting...
+                                    {dir === 'rtl' ? "جاري الإرسال..." : "Submitting..."}
                                 </>
                             ) : (
                                 <>
                                     <Check className="w-4 h-4 mr-2" />
-                                    Submit Verification Request
+                                    {dir === 'rtl' ? "إرسال طلب التحقق" : "Submit Verification Request"}
                                 </>
                             )}
                         </Button>

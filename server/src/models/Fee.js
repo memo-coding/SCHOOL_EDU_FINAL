@@ -55,7 +55,7 @@ const feeSchema = new mongoose.Schema({
   },
   payment_method: {
     type: String,
-    enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet']
+    enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet', 'manual_transfer']
   },
   transaction_id: {
     type: String,
@@ -67,6 +67,22 @@ const feeSchema = new mongoose.Schema({
     index: true
   },
   notes: {
+    type: String,
+    trim: true
+  },
+  screenshot_image: {
+    type: String,
+    trim: true
+  },
+  sender_phone: {
+    type: String,
+    trim: true
+  },
+  sender_name: {
+    type: String,
+    trim: true
+  },
+  rejection_reason: {
     type: String,
     trim: true
   },
@@ -86,7 +102,7 @@ const feeSchema = new mongoose.Schema({
   payments: [{
     amount: { type: Number, required: true },
     payment_date: { type: Date, default: Date.now },
-    payment_method: { type: String, enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet'] },
+    payment_method: { type: String, enum: ['cash', 'bank_transfer', 'credit_card', 'check', 'online', 'vodafone_cash', 'fawry', 'paymob_card', 'mobile_wallet', 'manual_transfer'] },
     transaction_id: { type: String },
     received_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     notes: { type: String }

@@ -2,14 +2,14 @@
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Activity, UserPlus, AlertCircle, Clock } from "lucide-react"
-import { useRouter } from "next/navigation"
+import { Activity, UserPlus, AlertCircle, Clock, ShoppingCart, CreditCard, DollarSign, LogIn, LogOut, Package } from "lucide-react"
+import { useRouter, useParams } from "next/navigation"
 import { useLanguage } from "@/context/LanguageContext"
 import { formatDistanceToNow } from 'date-fns'
 import { ar, enUS } from 'date-fns/locale'
 
 interface ActivityItem {
-    type: 'new_student' | 'absence_report' | 'new_user'
+    type: string
     title: string
     description: string
     time: string
@@ -23,12 +23,19 @@ interface RecentActivityProps {
 
 export function RecentActivity({ activities }: RecentActivityProps) {
     const router = useRouter()
+    const { slug } = useParams() || {}
     const { t, language } = useLanguage()
 
     const getIcon = (type: string) => {
         switch (type) {
+            case 'create':
             case 'new_student': return <UserPlus className="h-4 w-4 text-blue-500" />
             case 'absence_report': return <AlertCircle className="h-4 w-4 text-orange-500" />
+            case 'create_product': return <Package className="h-4 w-4 text-emerald-500" />
+            case 'record_payment': return <CreditCard className="h-4 w-4 text-green-500" />
+            case 'record_expense': return <DollarSign className="h-4 w-4 text-red-500" />
+            case 'login': return <LogIn className="h-4 w-4 text-violet-500" />
+            case 'logout': return <LogOut className="h-4 w-4 text-gray-500" />
             default: return <Activity className="h-4 w-4 text-muted-foreground" />
         }
     }
@@ -59,7 +66,7 @@ export function RecentActivity({ activities }: RecentActivityProps) {
                     <CardTitle>{t("recentActivity") || "Recent Activity"}</CardTitle>
                     <CardDescription>{t("recentActivityDesc") || "Latest actions in the system"}</CardDescription>
                 </div>
-                <Button variant="link" className="text-xs" onClick={() => router.push('/dashboard/activities')}>
+                <Button variant="link" className="text-xs" onClick={() => router.push(slug ? `/${slug}/dashboard/activities` : '/dashboard/activities')}>
                     {t("seeAll") || "See All"}
                 </Button>
             </CardHeader>
@@ -71,20 +78,17 @@ export function RecentActivity({ activities }: RecentActivityProps) {
                     {activities.map((activity, index) => (
                         <div
                             key={index}
-                            className="flex items-center cursor-pointer hover:bg-muted/50 p-2 rounded-md transition-colors"
+                            className="flex items-start gap-3 cursor-pointer hover:bg-muted/50 p-3 rounded-xl transition-colors"
                             onClick={() => handleActivityClick(activity)}
                         >
-                            <span className="relative flex h-2 w-2 mr-4">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500"></span>
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted/40">
+                                {getIcon(activity.type)}
                             </span>
-                            <div className="ml-4 space-y-1">
-                                <p className="text-sm font-medium leading-none">{activity.title}</p>
-                                <p className="text-sm text-muted-foreground mr-2 inline">
-                                    {activity.description}
-                                </p>
+                            <div className="flex-1 min-w-0 space-y-0.5">
+                                <p className="text-sm font-medium leading-none truncate uppercase">{activity.title}</p>
+                                <p className="text-xs text-muted-foreground truncate">{activity.description}</p>
                             </div>
-                            <div className="ml-auto font-medium text-xs text-muted-foreground flex items-center">
+                            <div className="shrink-0 flex items-center text-xs text-muted-foreground">
                                 <Clock className="mr-1 h-3 w-3" />
                                 {formatTime(activity.time)}
                             </div>

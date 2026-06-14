@@ -31,7 +31,13 @@ const identifyOrganization = asyncHandler(async (req, res, next) => {
     }
 
     if (subdomain && !['www', 'api', 'admin'].includes(subdomain.toLowerCase())) {
-        const org = await Organization.findOne({ subdomain: subdomain.toLowerCase(), status: 'active' });
+        const org = await Organization.findOne({
+            $or: [
+                { subdomain: subdomain.toLowerCase() },
+                { slug: subdomain.toLowerCase() }
+            ],
+            status: 'active'
+        });
         if (org) {
             req.org = org;
             // Also set req.org_id for compatibility with existing controllers

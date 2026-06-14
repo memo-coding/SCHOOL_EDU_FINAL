@@ -109,15 +109,15 @@ hr {
   accent-color: auto !important;
 }
 
+/* Note: We do NOT override --tw-gradient-from/to/via here because that would
+   kill all gradient backgrounds in the app. These variables are set per-element
+   by Tailwind classes like from-amber-50/80 to-white and must not be overridden
+   globally. We only set interpolation to empty to avoid oklab color space. */
 *,
 ::before,
 ::after,
 ::backdrop {
-  --tw-gradient-from: transparent;
-  --tw-gradient-to: transparent;
-  --tw-gradient-via: transparent;
   --tw-gradient-interpolation: ;
-  /* Ensure interpolation is empty to avoid oklab */
 }
 
 :root {

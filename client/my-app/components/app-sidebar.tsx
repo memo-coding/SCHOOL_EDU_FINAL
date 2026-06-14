@@ -34,6 +34,7 @@ import {
     ShoppingBag,
     Receipt,
     Shield,
+    ShieldCheck,
     Globe
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -109,7 +110,7 @@ const sidebarItems = [
         title: "activities",
         href: "/dashboard/activities",
         icon: Activity,
-        allowedRoles: ["super_admin"],
+        allowedRoles: ["super_admin", "student"],
     },
     {
         title: "reports",
@@ -175,6 +176,12 @@ const sidebarItems = [
         title: "studentExpenses",
         href: "/dashboard/fees/expenses",
         icon: Receipt,
+        allowedRoles: ["super_admin", "admin"],
+    },
+    {
+        title: "paymentApprovals",
+        href: "/dashboard/fees/approvals",
+        icon: ShieldCheck,
         allowedRoles: ["super_admin", "admin"],
     },
     {
@@ -368,7 +375,7 @@ export function AppSidebar({ className, ...props }: React.HTMLAttributes<HTMLDiv
                                 variant="ghost"
                                 size="sm"
                                 className={cn(
-                                    "w-full justify-start text-muted-foreground hover:text-destructive hover:bg-destructive/10",
+                                    "w-full justify-start text-red-500 hover:text-red-600 hover:bg-destructive/10",
                                     dir === "rtl" ? "flex-row-reverse" : ""
                                 )}
                                 onClick={handleLogout}

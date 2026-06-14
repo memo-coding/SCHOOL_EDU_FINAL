@@ -15,7 +15,7 @@ export { LoadingSpinner, InlineLoader, TableSkeleton } from './LoadingSpinner';
 export type { LoadingSpinnerProps } from './LoadingSpinner';
 
 // Empty States
-export { EmptyState, NoResultsState, ErrorState } from './EmptyState';
+export { EmptyState, NoResultsState, ErrorState, ForbiddenState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';
 // Filters
 export { FilterMenu } from './FilterMenu';

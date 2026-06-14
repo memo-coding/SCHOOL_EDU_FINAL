@@ -125,3 +125,27 @@ export const ErrorState = memo(function ErrorState({
 });
 
 ErrorState.displayName = 'ErrorState';
+
+export const ForbiddenState = memo(function ForbiddenState({
+    title = 'Access Denied',
+    message,
+    onReturn,
+    className,
+}: {
+    title?: string;
+    message?: string;
+    onReturn?: () => void;
+    className?: string;
+}) {
+    return (
+        <EmptyState
+            icon="error"
+            title={title}
+            description={message || 'You do not have permission to access this page.'}
+            action={onReturn ? { label: 'Go to Dashboard', onClick: onReturn } : undefined}
+            className={className}
+        />
+    );
+});
+
+ForbiddenState.displayName = 'ForbiddenState';

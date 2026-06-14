@@ -78,22 +78,31 @@ exports.getCurrentShift = asyncHandler(async (req, res, next) => {
         }
     ]);
 
-    const cashFromPayments = feesCollected.find(f => f._id === 'cash')?.total || 0;
-    const bankFromPayments = feesCollected.find(f => f._id === 'bank_transfer')?.total || 0;
-    const walletFromPayments = feesCollected.filter(f => ['mobile_wallet', 'vodafone_cash', 'fawry'].includes(f._id)).reduce((sum, f) => sum + f.total, 0);
+    const cashFromFees = feesCollected.find(f => f._id === 'cash')?.total || 0;
+    const bankFromFees = feesCollected.find(f => f._id === 'bank_transfer')?.total || 0;
+    const walletFromFees = feesCollected.filter(f => ['mobile_wallet', 'vodafone_cash', 'fawry'].includes(f._id)).reduce((sum, f) => sum + f.total, 0);
+
+    // Include cash from this shift's own product sales as well
+    const cashFromSales = shift.sales.filter(s => s.payment_method === 'cash').reduce((sum, s) => sum + s.total_price, 0);
+    const bankFromSales = shift.sales.filter(s => s.payment_method === 'bank_transfer').reduce((sum, s) => sum + s.total_price, 0);
+    const walletFromSales = shift.sales.filter(s => ['mobile_wallet', 'vodafone_cash', 'fawry'].includes(s.payment_method)).reduce((sum, s) => sum + s.total_price, 0);
+
+    const totalCash = cashFromFees + cashFromSales;
+    const totalBank = bankFromFees + bankFromSales;
+    const totalWallet = walletFromFees + walletFromSales;
 
     // Sync collected fields if they differ
     let needsSave = false;
-    if (shift.cash_collected !== cashFromPayments) {
-        shift.cash_collected = cashFromPayments;
+    if (shift.cash_collected !== totalCash) {
+        shift.cash_collected = totalCash;
         needsSave = true;
     }
-    if (shift.bank_transfer_collected !== bankFromPayments) {
-        shift.bank_transfer_collected = bankFromPayments;
+    if (shift.bank_transfer_collected !== totalBank) {
+        shift.bank_transfer_collected = totalBank;
         needsSave = true;
     }
-    if (shift.mobile_wallet_collected !== walletFromPayments) {
-        shift.mobile_wallet_collected = walletFromPayments;
+    if (shift.mobile_wallet_collected !== totalWallet) {
+        shift.mobile_wallet_collected = totalWallet;
         needsSave = true;
     }
 
@@ -171,21 +180,10 @@ exports.endShift = asyncHandler(async (req, res, next) => {
         });
     }
 
-    // Calculate totals
-    // In a real scenario, we would query all transactions (Fees, etc.) processed by this user
-    // For this implementation, let's assume 'cash_collected' is updated via other endpoints 
-    // or we calculate it here based on 'Fee' records.
-
-    // NOTE: We need to ensure we link Fees to the user who collected them.
-    // For now, let's assume `cash_collected` is manually tracked or 0 if not implemented.
-    // To make this robust, we should calculate expected cash.
-
+    // Calculate expected cash: initial cash + all cash collected (fees + sales) - expenses
+    // cash_collected is synced from both Fee payments and shift product sales on each load
     const totalExpenses = shift.expenses.reduce((sum, exp) => sum + exp.amount, 0);
-    const cashSales = shift.sales.filter(s => s.payment_method === 'cash').reduce((sum, s) => sum + s.total_price, 0);
-    const expectedCash = shift.initial_cash + shift.cash_collected + cashSales - totalExpenses;
-
-    // We will update this logic when we link Fees to Users properly. 
-    // For now, we'll calculate based on what we have.
+    const expectedCash = shift.initial_cash + shift.cash_collected - totalExpenses;
 
     shift.end_time = new Date();
     shift.status = 'CLOSED';

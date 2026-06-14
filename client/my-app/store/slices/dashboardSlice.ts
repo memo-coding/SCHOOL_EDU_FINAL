@@ -16,6 +16,18 @@ interface DashboardStats {
         total: number;
     };
     fees?: any;
+    financialHealth?: {
+        paid: number;
+        pending: number;
+        overdue: number;
+        partial: number;
+        totalExpected: number;
+        totalCollected: number;
+        totalExpenses: number;
+    };
+    attendance?: {
+        todayCount: number;
+    };
     classCapacity?: any[];
     recentActivity?: any[];
     hasScheduleUpdate?: boolean;

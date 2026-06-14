@@ -2,33 +2,57 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { asyncHandler, AppError } = require('../middleware/errorHandler');
 const Fee = require('../models/Fee');
+const Organization = require('../models/Organization');
 const { ROLES } = require('../config/constants');
+const { decrypt } = require('../utils/encryption');
 const logger = require('../utils/logger');
 
 // Paymob API Endpoints
 const PAYMOB_BASE_URL = 'https://egypt.paymob.com/api';
 
-// These should be in environment variables
-const PAYMOB_API_KEY = process.env.PAYMOB_API_KEY || 'mock_api_key';
-const PAYMOB_HMAC_SECRET = process.env.PAYMOB_HMAC_SECRET || 'mock_hmac_secret';
-const PAYMOB_IFRAME_ID = process.env.PAYMOB_IFRAME_ID || 'mock_iframe_id';
+/**
+ * Resolve Paymob credentials for a given org_id.
+ * Falls back to global env vars when org has no config.
+ */
+const getOrgPaymobConfig = async (orgId) => {
+    let apiKey = process.env.PAYMOB_API_KEY || 'mock_api_key';
+    let hmacSecret = process.env.PAYMOB_HMAC_SECRET || 'mock_hmac_secret';
+    let iframeId = process.env.PAYMOB_IFRAME_ID || 'mock_iframe_id';
+    let integrationIds = {
+        paymob_card: process.env.PAYMOB_CARD_INTEGRATION_ID || 'mock_card_id',
+        vodafone_cash: process.env.PAYMOB_VALU_INTEGRATION_ID || 'mock_vc_id',
+        fawry: process.env.PAYMOB_FAWRY_INTEGRATION_ID || 'mock_fawry_id'
+    };
 
-// Integration IDs
-const INTEGRATION_IDS = {
-    paymob_card: process.env.PAYMOB_CARD_INTEGRATION_ID || 'mock_card_id',
-    vodafone_cash: process.env.PAYMOB_VALU_INTEGRATION_ID || 'mock_vc_id', // VC often uses Wallet integration
-    fawry: process.env.PAYMOB_FAWRY_INTEGRATION_ID || 'mock_fawry_id'
+    if (orgId) {
+        try {
+            const org = await Organization.findById(orgId).select('settings.paymob').lean();
+            const pm = org?.settings?.paymob;
+            if (pm) {
+                if (pm.api_key) apiKey = decrypt(pm.api_key) || apiKey;
+                if (pm.hmac_secret) hmacSecret = decrypt(pm.hmac_secret) || hmacSecret;
+                if (pm.iframe_id) iframeId = pm.iframe_id;
+                if (pm.card_integration_id) integrationIds.paymob_card = pm.card_integration_id;
+                if (pm.vodafone_integration_id) integrationIds.vodafone_cash = pm.vodafone_integration_id;
+                if (pm.fawry_integration_id) integrationIds.fawry = pm.fawry_integration_id;
+            }
+        } catch (err) {
+            logger.warn('[Paymob] Failed to fetch org config, using defaults:', err.message);
+        }
+    }
+
+    return { apiKey, hmacSecret, iframeId, integrationIds };
 };
 
 /**
  * Step 1: Authentication
  */
-const getAuthToken = async () => {
-    if (PAYMOB_API_KEY === 'mock_api_key') return 'mock_auth_token';
+const getAuthToken = async (apiKey) => {
+    if (apiKey === 'mock_api_key') return 'mock_auth_token';
 
     try {
         const res = await axios.post(`${PAYMOB_BASE_URL}/auth/tokens`, {
-            api_key: PAYMOB_API_KEY
+            api_key: apiKey
         });
         return res.data.token;
     } catch (error) {
@@ -40,8 +64,8 @@ const getAuthToken = async () => {
 /**
  * Step 2: Order Registration
  */
-const registerOrder = async (token, amountCents, feeId) => {
-    if (PAYMOB_API_KEY === 'mock_api_key') return { id: `mock_order_${Date.now()}` };
+const registerOrder = async (token, amountCents, feeId, apiKey) => {
+    if (apiKey === 'mock_api_key') return { id: `mock_order_${Date.now()}` };
 
     try {
         const res = await axios.post(`${PAYMOB_BASE_URL}/ecommerce/orders`, {
@@ -102,7 +126,9 @@ const getPaymentKey = async (token, orderId, amountCents, integrationId, userInf
 const createPaymentIntent = asyncHandler(async (req, res) => {
     const { feeId, method } = req.body; // method: 'card', 'vodafone_cash', 'fawry'
 
-    if (!INTEGRATION_IDS[method]) {
+    const { apiKey, iframeId, integrationIds } = await getOrgPaymobConfig(req.org_id);
+
+    if (!integrationIds[method]) {
         throw new AppError('Invalid payment method for Paymob', 400);
     }
 
@@ -131,17 +157,17 @@ const createPaymentIntent = asyncHandler(async (req, res) => {
     const amountCents = Math.round(fee.amount * 100);
 
     // 1. Get Auth Token
-    const token = await getAuthToken();
+    const token = await getAuthToken(apiKey);
 
     // 2. Register Order
-    const order = await registerOrder(token, amountCents, fee._id);
+    const order = await registerOrder(token, amountCents, fee._id, apiKey);
 
     // 3. Get Payment Key
     const paymentKey = await getPaymentKey(
         token,
         order.id,
         amountCents,
-        INTEGRATION_IDS[method],
+        integrationIds[method],
         {
             first_name: req.user.personal_info.first_name,
             last_name: req.user.personal_info.last_name,
@@ -156,7 +182,7 @@ const createPaymentIntent = asyncHandler(async (req, res) => {
 
     let paymentUrl = '';
     if (method === 'paymob_card') {
-        paymentUrl = `https://egypt.paymob.com/api/acceptance/iframes/${PAYMOB_IFRAME_ID}?payment_token=${paymentKey}`;
+        paymentUrl = `https://egypt.paymob.com/api/acceptance/iframes/${iframeId}?payment_token=${paymentKey}`;
     } else {
         // Redirection for wallet (Vodafone Cash) and fawry reference
         paymentUrl = `https://egypt.paymob.com/api/acceptance/payments/pay?payment_token=${paymentKey}`;

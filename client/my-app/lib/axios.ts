@@ -105,6 +105,13 @@ api.interceptors.response.use(
                 }
             }
         }
+        if (error.response?.status === 403) {
+            if (typeof window !== "undefined") {
+                import("sonner").then(({ toast }) => {
+                    toast.error(error.response?.data?.message || "Unauthorized access");
+                });
+            }
+        }
         return Promise.reject(error);
     }
 );

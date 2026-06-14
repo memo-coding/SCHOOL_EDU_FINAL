@@ -3,16 +3,19 @@
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PlusCircle, Users, BookOpen, FileText, ShoppingBag, CreditCard } from "lucide-react"
-import { useRouter } from "next/navigation"
+import { useRouter, useParams } from "next/navigation"
 import { useLanguage } from "@/context/LanguageContext"
 import { useAppSelector } from "@/store/hooks"
 
 export function QuickActions() {
     const router = useRouter()
+    const { slug } = useParams() || {}
     const { t } = useLanguage()
     const { user } = useAppSelector((state) => state.auth)
 
     const isStudent = user?.role === 'student'
+
+    const nav = (path: string) => router.push(slug ? `/${slug}${path}` : path)
 
     return (
         <Card>
@@ -26,7 +29,7 @@ export function QuickActions() {
                         <Button
                             className="w-full justify-start"
                             variant="outline"
-                            onClick={() => router.push('/dashboard/store')}
+                            onClick={() => nav('/dashboard/store')}
                         >
                             <ShoppingBag className="mr-2 h-4 w-4" />
                             {t("store") || "School Store"}
@@ -34,7 +37,7 @@ export function QuickActions() {
                         <Button
                             className="w-full justify-start"
                             variant="outline"
-                            onClick={() => router.push('/dashboard/fees')}
+                            onClick={() => nav('/dashboard/fees')}
                         >
                             <CreditCard className="mr-2 h-4 w-4" />
                             {t("fees") || "My Fees"}
@@ -45,7 +48,7 @@ export function QuickActions() {
                         <Button
                             className="w-full justify-start"
                             variant="outline"
-                            onClick={() => router.push('/dashboard/students')}
+                            onClick={() => nav('/dashboard/students')}
                         >
                             <PlusCircle className="mr-2 h-4 w-4" />
                             {t("addNewStudent") || "Add New Student"}
@@ -53,7 +56,7 @@ export function QuickActions() {
                         <Button
                             className="w-full justify-start"
                             variant="outline"
-                            onClick={() => router.push('/dashboard/classes')}
+                            onClick={() => nav('/dashboard/classes')}
                         >
                             <BookOpen className="mr-2 h-4 w-4" />
                             {t("manageClasses") || "Manage Classes"}
@@ -61,7 +64,7 @@ export function QuickActions() {
                         <Button
                             className="w-full justify-start"
                             variant="outline"
-                            onClick={() => router.push('/dashboard/users')}
+                            onClick={() => nav('/dashboard/users')}
                         >
                             <Users className="mr-2 h-4 w-4" />
                             {t("manageUsers") || "Manage Users"}
@@ -69,7 +72,7 @@ export function QuickActions() {
                         <Button
                             className="w-full justify-start"
                             variant="outline"
-                            onClick={() => router.push('/dashboard/reports')}
+                            onClick={() => nav('/dashboard/reports')}
                         >
                             <FileText className="mr-2 h-4 w-4" />
                             {t("viewReports") || "View Reports"}

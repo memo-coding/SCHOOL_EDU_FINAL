@@ -34,6 +34,7 @@ import {
 import { useLanguage } from "@/context/LanguageContext"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
 import { Button } from "@/components/ui/button"
+import { StatCard } from "@/components/dashboard/StatCard"
 
 interface FinancialHealth {
     paid: number;
@@ -167,60 +168,10 @@ export default function ReportsPage() {
 
             {/* Overview Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">{t("totalStudents")}</CardTitle>
-                        <Users className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats?.students.total || 0}</div>
-                        <p className="text-xs text-muted-foreground">
-                            {stats?.students.active || 0} {t("activeStudents")}
-                        </p>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">{t("attendanceTrend")}</CardTitle>
-                        <Activity className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">
-                            {attendanceData.length > 0 ? attendanceData[attendanceData.length - 1].absences : 0}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                            {t("monthlyAbsences")}
-                        </p>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">{t("totalFees")}</CardTitle>
-                        <DollarSign className="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">
-                            LE {(stats?.financialHealth?.totalCollected || 0).toLocaleString()}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                            {t("totalFeesDesc")}
-                        </p>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">{t("totalExpenses")}</CardTitle>
-                        <TrendingDown className="h-4 w-4 text-red-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">
-                            LE {(stats?.financialHealth?.totalExpenses || 0).toLocaleString()}
-                        </div>
-                        <p className="text-xs text-muted-foreground text-red-500">
-                            {t("shiftExpenses")}
-                        </p>
-                    </CardContent>
-                </Card>
+                <StatCard title={t("totalStudents")} value={stats?.students.total || 0} sub={`${stats?.students.active || 0} ${t("activeStudents")}`} icon={Users} colorClass="text-blue-500" />
+                <StatCard title={t("attendanceTrend")} value={attendanceData.length > 0 ? attendanceData[attendanceData.length - 1].absences : 0} sub={t("monthlyAbsences")} icon={Activity} colorClass="text-amber-500" />
+                <StatCard title={t("totalFees")} value={`LE ${(stats?.financialHealth?.totalCollected || 0).toLocaleString()}`} sub={t("totalFeesDesc")} icon={DollarSign} colorClass="text-emerald-500" />
+                <StatCard title={t("totalExpenses")} value={`LE ${(stats?.financialHealth?.totalExpenses || 0).toLocaleString()}`} sub={t("shiftExpenses")} icon={TrendingDown} colorClass="text-red-500" />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

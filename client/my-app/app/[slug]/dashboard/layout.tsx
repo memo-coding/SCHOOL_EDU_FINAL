@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { AppSidebar } from "@/components/app-sidebar"
 import { usePathname } from "next/navigation"
 import dynamic from "next/dynamic"
+import { DashboardRouteGuard } from "@/components/dashboard/DashboardRouteGuard"
 const ChatWidget = dynamic(() => import("@/components/ChatWidget"), { ssr: false })
 
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
@@ -32,7 +33,9 @@ export default function DashboardLayout({
                 <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-3xl -translate-x-1/2 -translate-y-1/2 pointer-events-none" />
                 <div className="absolute bottom-0 right-0 w-[600px] h-[600px] bg-blue-500/5 rounded-full blur-3xl translate-x-1/3 translate-y-1/3 pointer-events-none" />
                 <div className="relative z-10 max-w-[1400px] mx-auto h-full">
-                    {children}
+                    <DashboardRouteGuard>
+                        {children}
+                    </DashboardRouteGuard>
                 </div>
             </main>
             {!pathname?.includes('/dashboard/chat') && <ChatWidget />}

@@ -75,7 +75,15 @@ const organizationSchema = new mongoose.Schema({
         primary_color: { type: String, default: '#3b82f6' },
         contact_email: String,
         contact_phone: String,
-        address: String
+        address: String,
+        paymob: {
+            api_key: { type: String, default: '' },
+            hmac_secret: { type: String, default: '' },
+            iframe_id: { type: String, default: '' },
+            card_integration_id: { type: String, default: '' },
+            vodafone_integration_id: { type: String, default: '' },
+            fawry_integration_id: { type: String, default: '' }
+        }
     }
 }, {
     timestamps: true

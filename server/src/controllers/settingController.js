@@ -52,8 +52,12 @@ const getSetting = asyncHandler(async (req, res) => {
             };
         } else if (key === 'manual_payment_vodafone_cash') {
             setting = { key: 'manual_payment_vodafone_cash', value: '010 1234 5678' };
+        } else if (key === 'manual_payment_vodafone_cash_name') {
+            setting = { key: 'manual_payment_vodafone_cash_name', value: 'School Name' };
         } else if (key === 'manual_payment_instapay') {
             setting = { key: 'manual_payment_instapay', value: 'school@instapay' };
+        } else if (key === 'manual_payment_instapay_name') {
+            setting = { key: 'manual_payment_instapay_name', value: 'School Name' };
         }
     }
 

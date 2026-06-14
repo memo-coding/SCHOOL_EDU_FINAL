@@ -33,7 +33,8 @@ import {
     Plus,
     Tag,
     Globe,
-    Banknote
+    Banknote,
+    Landmark
 } from "lucide-react"
 import { useLanguage } from "@/context/LanguageContext"
 import { translations } from "@/lib/translations"
@@ -87,8 +88,13 @@ interface SchoolSettings {
     week_start: number;
     absent_deduction_multiplier: number;
     manual_payment_vodafone_cash: string;
-    manual_payment_vodafone_cash_2: string;
+    manual_payment_vodafone_cash_name: string;
     manual_payment_instapay: string;
+    manual_payment_instapay_name: string;
+    manual_payment_bank_name: string;
+    manual_payment_bank_account_number: string;
+    manual_payment_bank_account_holder: string;
+    manual_payment_bank_notes: string;
 }
 interface OrganizationData {
     _id: string;
@@ -123,8 +129,13 @@ export default function SettingsPage() {
         week_start: 0,
         absent_deduction_multiplier: 1,
         manual_payment_vodafone_cash: "",
-        manual_payment_vodafone_cash_2: "",
-        manual_payment_instapay: ""
+        manual_payment_vodafone_cash_name: "",
+        manual_payment_instapay: "",
+        manual_payment_instapay_name: "",
+        manual_payment_bank_name: "",
+        manual_payment_bank_account_number: "",
+        manual_payment_bank_account_holder: "",
+        manual_payment_bank_notes: ""
     })
     const [maleAvatars, setMaleAvatars] = useState<string[]>([])
     const [femaleAvatars, setFemaleAvatars] = useState<string[]>([])
@@ -153,11 +164,17 @@ export default function SettingsPage() {
                 api.get("/dashboard/settings/male_avatars"),
                 api.get("/dashboard/settings/female_avatars"),
                 api.get("/dashboard/settings/manual_payment_vodafone_cash"),
+                api.get("/dashboard/settings/manual_payment_vodafone_cash_name"),
                 api.get("/dashboard/settings/manual_payment_instapay"),
+                api.get("/dashboard/settings/manual_payment_instapay_name"),
+                api.get("/dashboard/settings/manual_payment_bank_name"),
+                api.get("/dashboard/settings/manual_payment_bank_account_number"),
+                api.get("/dashboard/settings/manual_payment_bank_account_holder"),
+                api.get("/dashboard/settings/manual_payment_bank_notes"),
                 api.get("/organizations/my-organization")
             ])
 
-            const [weekendRes, startRes, multiplierRes, maleRes, femaleRes, vCashRes, instaRes, orgRes] = results;
+            const [weekendRes, startRes, multiplierRes, maleRes, femaleRes, vCashRes, vCashNameRes, instaRes, instaNameRes, bankNameRes, bankAccountRes, bankHolderRes, bankNotesRes, orgRes] = results;
             const newSettings = { ...schoolSettings }
 
             if (weekendRes.data.success && weekendRes.data.data?.value) {
@@ -172,8 +189,26 @@ export default function SettingsPage() {
             if (vCashRes.data.success && vCashRes.data.data?.value !== undefined) {
                 newSettings.manual_payment_vodafone_cash = vCashRes.data.data.value
             }
+            if (vCashNameRes.data.success && vCashNameRes.data.data?.value !== undefined) {
+                newSettings.manual_payment_vodafone_cash_name = vCashNameRes.data.data.value
+            }
             if (instaRes.data.success && instaRes.data.data?.value !== undefined) {
                 newSettings.manual_payment_instapay = instaRes.data.data.value
+            }
+            if (instaNameRes.data.success && instaNameRes.data.data?.value !== undefined) {
+                newSettings.manual_payment_instapay_name = instaNameRes.data.data.value
+            }
+            if (bankNameRes.data.success && bankNameRes.data.data?.value !== undefined) {
+                newSettings.manual_payment_bank_name = bankNameRes.data.data.value
+            }
+            if (bankAccountRes.data.success && bankAccountRes.data.data?.value !== undefined) {
+                newSettings.manual_payment_bank_account_number = bankAccountRes.data.data.value
+            }
+            if (bankHolderRes.data.success && bankHolderRes.data.data?.value !== undefined) {
+                newSettings.manual_payment_bank_account_holder = bankHolderRes.data.data.value
+            }
+            if (bankNotesRes.data.success && bankNotesRes.data.data?.value !== undefined) {
+                newSettings.manual_payment_bank_notes = bankNotesRes.data.data.value
             }
             setSchoolSettings(newSettings)
 
@@ -357,7 +392,13 @@ export default function SettingsPage() {
                 api.post("/dashboard/settings", { key: "male_avatars", value: maleAvatars }),
                 api.post("/dashboard/settings", { key: "female_avatars", value: femaleAvatars }),
                 api.post("/dashboard/settings", { key: "manual_payment_vodafone_cash", value: schoolSettings.manual_payment_vodafone_cash }),
-                api.post("/dashboard/settings", { key: "manual_payment_instapay", value: schoolSettings.manual_payment_instapay })
+                api.post("/dashboard/settings", { key: "manual_payment_vodafone_cash_name", value: schoolSettings.manual_payment_vodafone_cash_name }),
+                api.post("/dashboard/settings", { key: "manual_payment_instapay", value: schoolSettings.manual_payment_instapay }),
+                api.post("/dashboard/settings", { key: "manual_payment_instapay_name", value: schoolSettings.manual_payment_instapay_name }),
+                api.post("/dashboard/settings", { key: "manual_payment_bank_name", value: schoolSettings.manual_payment_bank_name }),
+                api.post("/dashboard/settings", { key: "manual_payment_bank_account_number", value: schoolSettings.manual_payment_bank_account_number }),
+                api.post("/dashboard/settings", { key: "manual_payment_bank_account_holder", value: schoolSettings.manual_payment_bank_account_holder }),
+                api.post("/dashboard/settings", { key: "manual_payment_bank_notes", value: schoolSettings.manual_payment_bank_notes })
             ])
 
             if (organization) {
@@ -365,12 +406,6 @@ export default function SettingsPage() {
                     name: organization.name,
                     subdomain: organization.subdomain
                 })
-
-                // Redirect to new path-based slug if changed
-                if (organization.subdomain) {
-                    router.push(`/${organization.subdomain}/dashboard/settings`);
-                    return;
-                }
             }
 
             toast.success(t("successProfileUpdate"))
@@ -869,6 +904,17 @@ export default function SettingsPage() {
                                             </div>
                                             <div className="space-y-2">
                                                 <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
+                                                    {language === 'ar' ? "الاسم المسجل بيه رقم فودافون كاش" : "Vodafone Cash Account Holder Name"}
+                                                </Label>
+                                                <Input
+                                                    value={schoolSettings.manual_payment_vodafone_cash_name}
+                                                    onChange={(e) => setSchoolSettings({ ...schoolSettings, manual_payment_vodafone_cash_name: e.target.value })}
+                                                    placeholder="Ahmed Ali / أحمد علي"
+                                                    className="h-12 bg-muted/20 border-2 focus:border-primary/50"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
                                                     {language === 'ar' ? "يوزر نيم انستا باي" : "InstaPay Username"}
                                                 </Label>
                                                 <div className="relative">
@@ -880,6 +926,70 @@ export default function SettingsPage() {
                                                         className="h-12 pl-10 bg-muted/20 border-2 focus:border-primary/50 font-mono"
                                                     />
                                                 </div>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
+                                                    {language === 'ar' ? "الاسم المسجل بيه حساب انستا باي" : "InstaPay Account Holder Name"}
+                                                </Label>
+                                                <Input
+                                                    value={schoolSettings.manual_payment_instapay_name}
+                                                    onChange={(e) => setSchoolSettings({ ...schoolSettings, manual_payment_instapay_name: e.target.value })}
+                                                    placeholder="School Name / اسم المدرسة"
+                                                    className="h-12 bg-muted/20 border-2 focus:border-primary/50"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-6 pt-6 border-t">
+                                        <h3 className="text-lg font-bold flex items-center gap-2">
+                                            <Landmark className="w-5 h-5 text-primary" />
+                                            {language === 'ar' ? "التحويل البنكي" : "Bank Transfer"}
+                                        </h3>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
+                                                    {language === 'ar' ? "اسم البنك" : "Bank Name"}
+                                                </Label>
+                                                <Input
+                                                    value={schoolSettings.manual_payment_bank_name}
+                                                    onChange={(e) => setSchoolSettings({ ...schoolSettings, manual_payment_bank_name: e.target.value })}
+                                                    placeholder="Banque Misr / بنك مصر"
+                                                    className="h-12 bg-muted/20 border-2 focus:border-primary/50"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
+                                                    {language === 'ar' ? "رقم الحساب / IBAN" : "Account Number / IBAN"}
+                                                </Label>
+                                                <Input
+                                                    value={schoolSettings.manual_payment_bank_account_number}
+                                                    onChange={(e) => setSchoolSettings({ ...schoolSettings, manual_payment_bank_account_number: e.target.value })}
+                                                    placeholder="EGXXXXXXXXXXXX / 00123456789"
+                                                    className="h-12 bg-muted/20 border-2 focus:border-primary/50 font-mono"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
+                                                    {language === 'ar' ? "صاحب الحساب" : "Account Holder Name"}
+                                                </Label>
+                                                <Input
+                                                    value={schoolSettings.manual_payment_bank_account_holder}
+                                                    onChange={(e) => setSchoolSettings({ ...schoolSettings, manual_payment_bank_account_holder: e.target.value })}
+                                                    placeholder="School Name / اسم المؤسسة"
+                                                    className="h-12 bg-muted/20 border-2 focus:border-primary/50"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs uppercase font-bold tracking-widest text-muted-foreground">
+                                                    {language === 'ar' ? "ملاحظات التحويل" : "Transfer Notes"}
+                                                </Label>
+                                                <Input
+                                                    value={schoolSettings.manual_payment_bank_notes}
+                                                    onChange={(e) => setSchoolSettings({ ...schoolSettings, manual_payment_bank_notes: e.target.value })}
+                                                    placeholder={language === 'ar' ? "يرجى كتابة اسم الطالب في التحويل" : "Please write the student name in the transfer"}
+                                                    className="h-12 bg-muted/20 border-2 focus:border-primary/50"
+                                                />
                                             </div>
                                         </div>
                                     </div>

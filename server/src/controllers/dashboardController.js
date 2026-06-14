@@ -138,9 +138,9 @@ const getDashboardStats = asyncHandler(async (req, res) => {
 
     const orgMatch = req.user.role === ROLES.SYSTEM_OWNER ? {} : { org_id: req.org_id };
 
-    // Teacher Restricted Match
-    let teacherClassMatch = { ...orgMatch };
-    let teacherStudentMatch = { ...orgMatch };
+    // Role Restricted Match
+    let roleClassMatch = { ...orgMatch };
+    let roleStudentMatch = { ...orgMatch };
 
     if (req.user.role === ROLES.TEACHER) {
         const teacher = await Teacher.findOne({ user_id: req.user._id, org_id: req.org_id });
@@ -154,20 +154,31 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 ...ledClasses.map(c => c._id.toString())
             ])].map(id => new mongoose.Types.ObjectId(id));
 
-            teacherClassMatch._id = { $in: teacherClassIds };
-            teacherStudentMatch.class_id = { $in: teacherClassIds };
+            roleClassMatch._id = { $in: teacherClassIds };
+            roleStudentMatch.class_id = { $in: teacherClassIds };
         } else {
-            teacherClassMatch._id = { $in: [] };
-            teacherStudentMatch.class_id = { $in: [] };
+            roleClassMatch._id = { $in: [] };
+            roleStudentMatch.class_id = { $in: [] };
+        }
+    } else if (req.user.role === ROLES.STUDENT) {
+        const student = await Student.findOne({ user_id: req.user._id, org_id: req.org_id }).select('class_id _id').lean();
+        if (student) {
+            roleClassMatch._id = student.class_id;
+            roleStudentMatch._id = student._id;
+            roleStudentMatch.class_id = student.class_id;
+            req.studentRecordId = student._id;
+        } else {
+            roleClassMatch._id = null;
+            roleStudentMatch._id = null;
         }
     }
 
     const statsPromises = [
-        wrap('teachersCount', Teacher.countDocuments(orgMatch)),
-        wrap('classesCount', Class.countDocuments(teacherClassMatch)),
-        wrap('usersCount', User.countDocuments(orgMatch)),
+        wrap('teachersCount', req.user.role === ROLES.STUDENT ? Promise.resolve(0) : Teacher.countDocuments(orgMatch)),
+        wrap('classesCount', Class.countDocuments(roleClassMatch)),
+        wrap('usersCount', req.user.role === ROLES.STUDENT ? Promise.resolve(0) : User.countDocuments(orgMatch)),
         wrap('studentStatsAgg', Student.aggregate([
-            { $match: teacherStudentMatch },
+            { $match: roleStudentMatch },
             {
                 $group: {
                     _id: null,
@@ -191,7 +202,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
             }
         ]).then(res => res[0] || { total: 0, active: 0, paid: 0, pending: 0, overdue: 0, partial: 0 })),
         wrap('feesAgg', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : Fee.aggregate([
-            { $match: orgMatch },
+            { $match: req.user.role === ROLES.STUDENT && req.studentRecordId ? { student_id: req.studentRecordId, org_id: req.org_id } : orgMatch },
             {
                 $group: {
                     _id: '$status',
@@ -200,7 +211,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 }
             }
         ])),
-        wrap('shiftsAgg', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : Shift.aggregate([
+        wrap('shiftsAgg', req.user.role === ROLES.TEACHER || req.user.role === ROLES.STUDENT ? Promise.resolve([]) : Shift.aggregate([
             {
                 $match: {
                     createdAt: { $gte: thirtyDaysAgo }
@@ -215,7 +226,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         ])),
         wrap('classCapacityFind', (async () => {
             // Get all matching classes
-            const classes = await Class.find(teacherClassMatch)
+            const classes = await Class.find(roleClassMatch)
                 .select('class_name section capacity')
                 .lean();
             if (classes.length === 0) return [];
@@ -237,14 +248,14 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 .sort((a, b) => b.current_students - a.current_students)
                 .slice(0, 5);
         })()),
-        wrap('recentStudentsFind', Student.find(teacherStudentMatch)
+        wrap('recentStudentsFind', req.user.role === ROLES.STUDENT ? Promise.resolve([]) : Student.find(roleStudentMatch)
             .sort({ createdAt: -1 })
             .limit(3)
             .populate('user_id', 'personal_info.first_name personal_info.last_name')
             .select('student_code createdAt user_id')
             .lean()),
         wrap('recentAbsencesFind', Absence.aggregate([
-            { $match: teacherStudentMatch },
+            { $match: roleStudentMatch },
             { $sort: { createdAt: -1 } },
             { $limit: 3 },
             {
@@ -282,18 +293,26 @@ const getDashboardStats = asyncHandler(async (req, res) => {
                 { recipient: null, read_by: { $ne: req.user.id }, createdAt: { $gte: thirtyDaysAgo } }
             ]
         })),
-        wrap('productsCount', Product.countDocuments(orgMatch)),
+        wrap('productsCount', req.user.role === ROLES.STUDENT ? Promise.resolve(0) : Product.countDocuments(orgMatch)),
         wrap('attendanceToday', Attendance.countDocuments({
             ...orgMatch,
-            ...(req.user.role === ROLES.TEACHER ? { student_id: { $in: teacherStudentMatch.class_id ? (await Student.find({ class_id: teacherStudentMatch.class_id }).select('_id')).map(s => s._id) : [] } } : {}),
+            ...(req.user.role === ROLES.TEACHER ? { student_id: { $in: roleStudentMatch.class_id ? (await Student.find({ class_id: roleStudentMatch.class_id }).select('_id')).map(s => s._id) : [] } } : {}),
+            ...(req.user.role === ROLES.STUDENT && req.studentRecordId ? { student_id: req.studentRecordId } : {}),
             createdAt: { $gte: new Date().setHours(0, 0, 0, 0) }
         })),
-        wrap('recentLogsFind', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : ActivityLog.find({ ...orgMatch, createdAt: { $gte: thirtyDaysAgo } })
-            .sort({ createdAt: -1 })
-            .limit(5)
-            .populate('actor', 'username personal_info.first_name personal_info.last_name')
-            .select('action model target actor createdAt')
-            .lean()),
+        wrap('recentLogsFind', req.user.role === ROLES.TEACHER ? Promise.resolve([]) : (req.user.role === ROLES.STUDENT ?
+            ActivityLog.find({ actor: req.user._id, createdAt: { $gte: thirtyDaysAgo } })
+                .sort({ createdAt: -1 })
+                .limit(5)
+                .populate('actor', 'username personal_info.first_name personal_info.last_name')
+                .select('action model target actor createdAt')
+                .lean() :
+            ActivityLog.find({ ...orgMatch, createdAt: { $gte: thirtyDaysAgo } })
+                .sort({ createdAt: -1 })
+                .limit(5)
+                .populate('actor', 'username personal_info.first_name personal_info.last_name')
+                .select('action model target actor createdAt')
+                .lean())),
         wrap('scheduleCheck', checkScheduleUpdate(req.user)),
         wrap('unreadOtherCounts', getUnreadCounts(req, req.user))
     ];
@@ -370,6 +389,26 @@ const getDashboardStats = asyncHandler(async (req, res) => {
             case 'DELETE':
                 title = `${log.model} Deleted`;
                 description = `${actorName} deleted ${log.target}`;
+                break;
+            case 'CREATE_PRODUCT':
+                title = `New Product`;
+                description = `${actorName} created ${log.target}`;
+                break;
+            case 'RECORD_EXPENSE':
+                title = `Expense Recorded`;
+                description = `${actorName} recorded ${log.target} expense`;
+                break;
+            case 'RECORD_PAYMENT':
+                title = `Payment Received`;
+                description = `${actorName} received payment for ${log.target}`;
+                break;
+            case 'LOGIN':
+                title = `Login`;
+                description = `${actorName} logged in`;
+                break;
+            case 'LOGOUT':
+                title = `Logout`;
+                description = `${actorName} logged out`;
                 break;
             default:
                 title = `${log.action} ${log.model}`;
@@ -616,6 +655,11 @@ const getSystemActivities = asyncHandler(async (req, res) => {
     const orgMatch = req.user.role === 'system_owner' ? {} : { org_id: req.org_id };
     const filter = { ...orgMatch };
 
+    // For students and teachers, only show their own activities
+    if (req.user.role === ROLES.STUDENT || req.user.role === ROLES.TEACHER) {
+        filter.actor = req.user._id;
+    }
+
     // Date Filtering
     if (startDate || endDate) {
         filter.createdAt = {};
@@ -643,14 +687,17 @@ const getSystemActivities = asyncHandler(async (req, res) => {
     }
 
     // Actor filter (resolves user IDs by name)
-    if (actor) {
+    if (actor && req.user.role !== ROLES.STUDENT && req.user.role !== ROLES.TEACHER) {
         const matchingUsers = await User.find({
             $or: [
                 { 'personal_info.first_name': { $regex: actor, $options: 'i' } },
                 { 'personal_info.last_name': { $regex: actor, $options: 'i' } }
-            ]
+            ],
+            ...(req.user.role !== ROLES.SYSTEM_OWNER ? { org_id: req.org_id } : {})
         }).select('_id');
-        filter.actor = { $in: matchingUsers.map(u => u._id) };
+        if (matchingUsers.length > 0) {
+            filter.actor = { $in: matchingUsers.map(u => u._id) };
+        }
     }
 
     // Search (Actor name, Target name, Details) - combined fallback
@@ -670,7 +717,8 @@ const getSystemActivities = asyncHandler(async (req, res) => {
             $or: [
                 { 'personal_info.first_name': { $regex: search, $options: 'i' } },
                 { 'personal_info.last_name': { $regex: search, $options: 'i' } }
-            ]
+            ],
+            ...(req.user.role !== ROLES.SYSTEM_OWNER ? { org_id: req.org_id } : {})
         }).select('_id');
 
         if (users.length > 0) {

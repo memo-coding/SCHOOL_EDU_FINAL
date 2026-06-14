@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { useLanguage } from "@/context/LanguageContext"
 import { useAppSelector } from "@/store/hooks"
+import { useParams } from "next/navigation"
 import api from "@/lib/axios"
 import {
     Card,
@@ -61,6 +62,7 @@ interface Subject {
 export default function StorePage() {
     const { t, language, dir } = useLanguage()
     const { user } = useAppSelector((state) => state.auth)
+    const { slug } = useParams()
 
     const [products, setProducts] = useState<Product[]>([])
     const [subjects, setSubjects] = useState<Subject[]>([])
@@ -114,8 +116,15 @@ export default function StorePage() {
             setIsPurchasing(productId)
             const res = await api.post('/products/checkout', { productId })
             if (res.data.success) {
-                toast.success(language === 'ar' ? "تم إنشاء طلب الشراء. يرجى مراجعة الرسوم لإتمام الدفع." : "Purchase request created. Please check your fees to complete payment.")
-                // Optionally redirect to fees
+                toast.success(
+                    language === 'ar' ? "تم إنشاء طلب الشراء. يرجى مراجعة الرسوم لإتمام الدفع." : "Purchase request created. Please check your fees to complete payment.",
+                    {
+                        action: {
+                            label: language === 'ar' ? "الدفع الآن" : "Pay Now",
+                            onClick: () => window.location.href = `/${slug}/dashboard/fees`
+                        }
+                    }
+                )
             }
         } catch (error: any) {
             toast.error(error.response?.data?.message || t("operationFailed"))

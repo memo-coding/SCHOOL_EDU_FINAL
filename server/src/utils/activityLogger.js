@@ -46,7 +46,7 @@ const logActivity = async (req, action, target, details = {}, extraDetails = {})
         if (finalDetails.model && typeof finalDetails.model === 'string') {
             model = finalDetails.model;
         } else {
-            const knownModels = ['User', 'Class', 'Student', 'Teacher', 'Subject', 'Fee', 'Shift'];
+            const knownModels = ['User', 'Class', 'Student', 'Teacher', 'Subject', 'Fee', 'Shift', 'Product'];
             if (typeof target === 'string' && knownModels.includes(target)) {
                 model = target;
             }

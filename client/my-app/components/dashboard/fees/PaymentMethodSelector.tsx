@@ -44,7 +44,7 @@ const methods = [
     {
         id: 'manual_transfer' as const,
         title: 'Manual Transfer',
-        description: 'Direct transfer via Vodafone Cash or InstaPay',
+        description: 'Direct transfer via Vodafone Cash, InstaPay or Bank Transfer',
         icon: Landmark,
         color: 'text-emerald-500',
         bg: 'bg-emerald-50'
@@ -109,7 +109,8 @@ export function PaymentMethodSelector({ onSelect, selected }: PaymentMethodSelec
                 <div className="bg-blue-50 border border-blue-100 p-4 rounded-xl flex gap-3 text-blue-800 dark:bg-blue-950/30 dark:border-blue-900/50 dark:text-blue-300 animate-in fade-in slide-in-from-top-2">
                     <AlertCircle className="w-5 h-5 shrink-0" />
                     <p className="text-sm">
-                        You will be redirected to the secure wallet page. Please ensure you have sufficient balance in your mobile wallet.
+                        حول المبلغ إلى رقم فودافون كاش الظاهر أدناه، ثم ارفع صورة التحويل وأدخل بيانات المحفظة للموافقة على الدفع يدويًا. /
+                        Transfer the exact amount to the Vodafone Cash number shown below, then upload the transfer screenshot and enter your wallet details for manual approval.
                     </p>
                 </div>
             )}
@@ -127,7 +128,8 @@ export function PaymentMethodSelector({ onSelect, selected }: PaymentMethodSelec
                 <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-xl flex gap-3 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900/50 dark:text-emerald-300 animate-in fade-in slide-in-from-top-2">
                     <AlertCircle className="w-5 h-5 shrink-0" />
                     <p className="text-sm">
-                        You will be provided with a phone number to transfer money to via Vodafone Cash or InstaPay. The admin will verify the transfer manually.
+                        سيتم تزويدك ببيانات الحساب للتحويل عبر فودافون كاش أو إنستاباي أو التحويل البنكي. سيقوم المشرف بالتحقق من التحويل يدويًا. /
+                        You will be provided with account details to transfer via Vodafone Cash, InstaPay or Bank Transfer. An admin will verify the transfer manually.
                     </p>
                 </div>
             )}

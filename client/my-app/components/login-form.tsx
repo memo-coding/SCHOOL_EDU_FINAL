@@ -115,14 +115,12 @@ export function LoginForm({
               <FormItem>
                 <div className="flex items-center justify-between">
                   <FormLabel>Password</FormLabel>
-                  {slug && (
-                    <a
-                      href={`${slugPrefix}/forgot-password`}
-                      className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-                    >
-                      Forgot password?
-                    </a>
-                  )}
+                  <a
+                    href={`${slugPrefix}/forgot-password`}
+                    className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    Forgot password?
+                  </a>
                 </div>
                 <FormControl>
                   <Input type="password" {...field} />

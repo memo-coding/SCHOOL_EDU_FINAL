@@ -12,6 +12,7 @@ import {
     CardDescription,
     CardFooter
 } from "@/components/ui/card"
+import { StatCard } from "@/components/dashboard/StatCard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -46,13 +47,18 @@ import {
     Smartphone,
     Clock,
     ChevronDown,
-    X
+    X,
+    User,
+    XCircle,
+    Image as ImageIcon,
+    ShieldCheck
 } from "lucide-react"
 import { toast } from "sonner"
 import { format } from "date-fns"
 import { LoadingSpinner } from "@/components/shared"
 import { cn } from "@/lib/utils"
 import Link from "next/link"
+import Image from "next/image"
 
 interface StudentInfo {
     _id: string
@@ -100,6 +106,10 @@ interface Fee {
     academic_year: string
     term: string
     payments: Payment[]
+    sender_phone?: string
+    sender_name?: string
+    screenshot_image?: string
+    rejection_reason?: string
     created_by?: {
         personal_info: {
             first_name: string
@@ -127,6 +137,13 @@ export default function AdminFeesManagePage() {
     const [paymentMethod, setPaymentMethod] = useState("cash")
     const [transactionId, setTransactionId] = useState("")
     const [paymentNotes, setPaymentNotes] = useState("")
+
+    // Approval dialog
+    const [isApprovalDialogOpen, setIsApprovalDialogOpen] = useState(false)
+    const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false)
+    const [approvalRejectionReason, setApprovalRejectionReason] = useState("")
+    const [isProcessingApproval, setIsProcessingApproval] = useState(false)
+    const [isImageViewerOpen, setIsImageViewerOpen] = useState(false)
 
     // Pagination
     const [currentPage, setCurrentPage] = useState(1)
@@ -202,9 +219,61 @@ export default function AdminFeesManagePage() {
     }
 
     const openPaymentModal = (fee: Fee) => {
+        if (fee.status === 'pending_approval') {
+            setSelectedFee(fee)
+            setIsApprovalDialogOpen(true)
+            return
+        }
         setSelectedFee(fee)
         setPaymentAmount((fee.amount - fee.paid_amount).toString())
         setIsPaymentModalOpen(true)
+    }
+
+    const handleApproveManualPayment = async () => {
+        if (!selectedFee) return
+        try {
+            setIsProcessingApproval(true)
+            const res = await api.post(`/fees/${selectedFee._id}/approve`, {
+                notes: t("approvedByAdmin") || "Approved by admin"
+            })
+            if (res.data.success) {
+                toast.success(t("paymentApproved") || "Payment approved successfully")
+                setIsApprovalDialogOpen(false)
+                setSelectedFee(null)
+                fetchFees(currentPage)
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || t("operationFailed"))
+        } finally {
+            setIsProcessingApproval(false)
+        }
+    }
+
+    const handleRejectManualPayment = async () => {
+        if (!selectedFee || !approvalRejectionReason.trim()) return
+        try {
+            setIsProcessingApproval(true)
+            const res = await api.post(`/fees/${selectedFee._id}/reject`, {
+                rejection_reason: approvalRejectionReason
+            })
+            if (res.data.success) {
+                toast.success(t("paymentRejected") || "Payment rejected")
+                setIsRejectDialogOpen(false)
+                setSelectedFee(null)
+                setApprovalRejectionReason("")
+                fetchFees(currentPage)
+            }
+        } catch (error: any) {
+            toast.error(error.response?.data?.message || t("operationFailed"))
+        } finally {
+            setIsProcessingApproval(false)
+        }
+    }
+
+    const openRejectDialog = (fee: Fee) => {
+        setSelectedFee(fee)
+        setApprovalRejectionReason("")
+        setIsRejectDialogOpen(true)
     }
 
     const getStatusBadge = (status: string) => {
@@ -286,57 +355,10 @@ export default function AdminFeesManagePage() {
 
             {/* Stats Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="bg-gradient-to-br from-blue-500/5 to-blue-500/10 border-blue-500/20">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                            <Receipt className="w-4 h-4" />
-                            {t("totalFees")}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold">{stats.totalFees}</div>
-                    </CardContent>
-                </Card>
-
-                <Card className="bg-gradient-to-br from-amber-500/5 to-amber-500/10 border-amber-500/20">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                            <AlertCircle className="w-4 h-4" />
-                            {t("pendingOverdue")}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold text-amber-600">{stats.pendingCount}</div>
-                    </CardContent>
-                </Card>
-
-                <Card className="bg-gradient-to-br from-red-500/5 to-red-500/10 border-red-500/20">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                            <Banknote className="w-4 h-4" />
-                            {t("totalDue")}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold text-red-600">
-                            {stats.totalDue.toLocaleString()} {dir === 'rtl' ? 'ج.م' : 'LE'}
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card className="bg-gradient-to-br from-emerald-500/5 to-emerald-500/10 border-emerald-500/20">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                            <CheckCircle2 className="w-4 h-4" />
-                            {t("paid")}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="text-2xl font-bold text-emerald-600">
-                            {fees.filter(f => f.status === 'paid').length}
-                        </div>
-                    </CardContent>
-                </Card>
+                <StatCard title={t("totalFees")} value={stats.totalFees} sub="All fees" icon={Receipt} colorClass="text-blue-500" />
+                <StatCard title={t("pendingOverdue")} value={stats.pendingCount} sub="Pending or overdue" icon={AlertCircle} colorClass="text-amber-500" />
+                <StatCard title={t("totalDue")} value={`${stats.totalDue.toLocaleString()} ${dir === 'rtl' ? 'ج.م' : 'LE'}`} sub="Total due amount" icon={Banknote} colorClass="text-red-500" />
+                <StatCard title={t("paid")} value={fees.filter(f => f.status === 'paid').length} sub="Completed payments" icon={CheckCircle2} colorClass="text-emerald-500" />
             </div>
 
             {/* Filters */}
@@ -730,6 +752,201 @@ export default function AdminFeesManagePage() {
                             )}
                         </div>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Approve Manual Payment Dialog */}
+            <Dialog open={isApprovalDialogOpen} onOpenChange={(open) => { if (!open) { setIsApprovalDialogOpen(false); setSelectedFee(null) } }}>
+                <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-indigo-600">
+                            <CheckCircle2 className="w-5 h-5" />
+                            {t("approveManualTransfer") || "Approve Manual Transfer"}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t("approveTransferDesc") || "Verify the transfer details below before approving."}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {selectedFee && (
+                        <div className="space-y-4">
+                            <div className="bg-muted/30 rounded-xl p-4 space-y-2">
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground">{t("student")}:</span>
+                                    <span className="font-semibold">{getStudentName(selectedFee)}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground">{t("feeSummaryType")}:</span>
+                                    <span className="font-medium capitalize">{selectedFee.fee_type}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground">{t("totalAmount")}:</span>
+                                    <span className="font-bold text-lg">{(selectedFee.amount - selectedFee.paid_amount).toLocaleString()} {dir === 'rtl' ? 'ج.م' : 'LE'}</span>
+                                </div>
+                                <div className="border-t my-2" />
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground flex items-center gap-1">
+                                        <Smartphone className="w-3.5 h-3.5" />
+                                        {t("senderPhone") || "Sender Phone"}:
+                                    </span>
+                                    <span className="font-mono font-semibold" dir="ltr">{selectedFee.sender_phone}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground flex items-center gap-1">
+                                        <User className="w-3.5 h-3.5" />
+                                        {t("senderName") || "Sender Name"}:
+                                    </span>
+                                    <span className="font-semibold">{selectedFee.sender_name}</span>
+                                </div>
+                            </div>
+
+                            {selectedFee.screenshot_image && (
+                                <div className="space-y-2">
+                                    <Label className="text-sm font-medium">{t("transferScreenshot") || "Transfer Screenshot"}:</Label>
+                                    <div
+                                        className="bg-muted/20 rounded-xl border overflow-hidden cursor-pointer hover:border-primary/50 transition-colors"
+                                        onClick={() => setIsImageViewerOpen(true)}
+                                    >
+                                        <Image
+                                            src={selectedFee.screenshot_image}
+                                            alt="Transfer screenshot"
+                                            width={400}
+                                            height={300}
+                                            className="w-full h-48 object-contain bg-black/5"
+                                            unoptimized
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="flex gap-2 pt-2">
+                                <Button
+                                    variant="outline"
+                                    className="flex-1 gap-2 text-destructive border-destructive/50 hover:bg-destructive/5"
+                                    onClick={() => openRejectDialog(selectedFee)}
+                                >
+                                    <XCircle className="w-4 h-4" />
+                                    {t("reject") || "Reject"}
+                                </Button>
+                                <Button
+                                    className="flex-1 gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+                                    disabled={isProcessingApproval}
+                                    onClick={handleApproveManualPayment}
+                                >
+                                    {isProcessingApproval ? (
+                                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                    ) : (
+                                        <CheckCircle2 className="w-4 h-4" />
+                                    )}
+                                    {t("approve") || "Approve"}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Reject Manual Payment Dialog */}
+            <Dialog open={isRejectDialogOpen} onOpenChange={(open) => {
+                if (!open) {
+                    setIsRejectDialogOpen(false)
+                    setApprovalRejectionReason("")
+                }
+            }}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-destructive">
+                            <XCircle className="w-5 h-5" />
+                            {t("rejectPayment") || "Reject Payment"}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t("rejectPaymentDesc") || "Provide a reason for rejecting this payment request."}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {selectedFee && (
+                        <div className="space-y-4 py-2">
+                            <div className="bg-muted/30 p-4 rounded-xl space-y-2">
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground">{t("student")}:</span>
+                                    <span className="font-semibold">{getStudentName(selectedFee)}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground">{t("totalAmount")}:</span>
+                                    <span className="font-bold">{(selectedFee.amount - selectedFee.paid_amount).toLocaleString()} {dir === 'rtl' ? 'ج.م' : 'LE'}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-muted-foreground">{t("senderPhone") || "Sender Phone"}:</span>
+                                    <span className="font-mono text-sm">{selectedFee.sender_phone}</span>
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="rejection-reason" className="font-medium">
+                                    {t("rejectionReason") || "Rejection Reason"} <span className="text-destructive">*</span>
+                                </Label>
+                                <Textarea
+                                    id="rejection-reason"
+                                    value={approvalRejectionReason}
+                                    onChange={(e) => setApprovalRejectionReason(e.target.value)}
+                                    placeholder={t("rejectionReasonPlaceholder") || "e.g. Transfer amount does not match, screenshot is unclear..."}
+                                    rows={3}
+                                    className="border-destructive/30 focus-visible:ring-destructive"
+                                />
+                            </div>
+                        </div>
+                    )}
+
+                    <DialogFooter className="gap-2">
+                        <Button variant="ghost" onClick={() => { setIsRejectDialogOpen(false); setApprovalRejectionReason("") }} disabled={isProcessingApproval}>
+                            {t("cancel")}
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            className="gap-2"
+                            disabled={isProcessingApproval || !approvalRejectionReason.trim()}
+                            onClick={handleRejectManualPayment}
+                        >
+                            {isProcessingApproval ? (
+                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                                <XCircle className="w-4 h-4" />
+                            )}
+                            {t("confirmRejection") || "Confirm Rejection"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Screenshot Viewer Dialog */}
+            <Dialog open={isImageViewerOpen} onOpenChange={(open) => !open && setIsImageViewerOpen(false)}>
+                <DialogContent className="max-w-3xl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <ImageIcon className="w-5 h-5" />
+                            {t("transferScreenshot") || "Transfer Screenshot"}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {selectedFee && `${getStudentName(selectedFee)} — ${selectedFee.sender_name} (${selectedFee.sender_phone})`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex items-center justify-center bg-muted/30 rounded-xl p-4 min-h-[300px]">
+                        {selectedFee?.screenshot_image ? (
+                            <Image
+                                src={selectedFee.screenshot_image}
+                                alt="Transfer screenshot"
+                                width={600}
+                                height={800}
+                                className="max-w-full max-h-[70vh] object-contain rounded-lg"
+                                unoptimized
+                            />
+                        ) : (
+                            <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                                <ImageIcon className="w-12 h-12" />
+                                <p>{t("noScreenshot") || "No screenshot available"}</p>
+                            </div>
+                        )}
+                    </div>
                 </DialogContent>
             </Dialog>
         </div>

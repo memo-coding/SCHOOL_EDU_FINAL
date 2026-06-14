@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const { User, Permission } = require('../models');
 const logger = require('../utils/logger');
 const { ROLES } = require('../config/constants');
+const rateLimit = require('express-rate-limit');
 
 // In-memory user cache to avoid DB lookup on every request
 const userCache = new Map();
@@ -174,10 +175,77 @@ const isOwnerOrAdmin = (getResourceUserId) => {
   }
 };
 
+/**
+ * requireSystemOwner — Defense-in-depth guard for Owner-only routes.
+ * Always re-validates the role directly from the DB (bypasses cache) to prevent
+ * stale-cache escalation attacks. Use this AFTER protect() on sensitive endpoints.
+ */
+const requireSystemOwner = async (req, res, next) => {
+  try {
+    // req.user is already set by protect(), but we re-fetch from DB to bypass cache
+    const freshUser = await User.findById(req.user._id).select('role is_active').lean();
+
+    if (!freshUser) {
+      return res.status(401).json({
+        success: false,
+        message: 'User not found',
+        errors: ['Invalid session']
+      });
+    }
+
+    if (!freshUser.is_active) {
+      return res.status(403).json({
+        success: false,
+        message: 'Account deactivated',
+        errors: ['Your account has been deactivated']
+      });
+    }
+
+    if (freshUser.role !== ROLES.SYSTEM_OWNER) {
+      logger.warn(`[Security] Unauthorized owner access attempt by user ${req.user._id} (role: ${freshUser.role}) on ${req.method} ${req.originalUrl}`);
+      return res.status(403).json({
+        success: false,
+        message: 'Access restricted to system owner only',
+        errors: ['Forbidden']
+      });
+    }
+
+    next();
+  } catch (error) {
+    logger.error(`[requireSystemOwner] Error: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      message: 'Authorization check failed'
+    });
+  }
+};
+
+/**
+ * ownerRateLimiter — Strict rate limit for owner dashboard API endpoints.
+ * Protects against brute-force and enumeration attacks.
+ */
+const ownerRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 200,                  // max 200 requests per 15 min per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { default: false },
+  message: {
+    success: false,
+    message: 'Too many requests from this IP, please try again later.'
+  },
+  skip: (req) => {
+    // Only apply to authenticated system owner requests
+    return !req.user || req.user.role !== ROLES.SYSTEM_OWNER;
+  }
+});
+
 module.exports = {
   protect,
   authorize,
   checkPermission,
   isOwnerOrAdmin,
-  invalidateUserCache
+  invalidateUserCache,
+  requireSystemOwner,
+  ownerRateLimiter
 };
